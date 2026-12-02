@@ -204,6 +204,7 @@ pub struct SSHTerminal {
     channel: Option<Channel<Msg>>,
     handler: Arc<ClientHandler>,
     database_service: Option<Arc<tokio::sync::Mutex<crate::database::service::DatabaseService>>>,
+    latency_task: Option<tokio::task::AbortHandle>,
 }
 
 impl SSHTerminal {
@@ -231,6 +232,7 @@ impl SSHTerminal {
             channel: None,
             handler,
             database_service,
+            latency_task: None,
         })
     }
 
@@ -815,6 +817,10 @@ impl SSHTerminal {
 
     /// Disconnect from the SSH terminal
     pub async fn disconnect(&mut self) -> Result<(), AppError> {
+        if let Some(task) = self.latency_task.take() {
+            task.abort();
+        }
+
         if let Some(channel) = self.channel.take() {
             let _ = channel.eof().await;
             let _ = channel.close().await;
@@ -898,12 +904,15 @@ impl SSHTerminal {
         }
 
         // Spawn latency measurement task
+        if let Some(task) = self.latency_task.take() {
+            task.abort();
+        }
         if let Some(latency_sender) = latency_sender {
             if let Some(session) = &self.session {
                 let session_handle = session.clone();
                 let terminal_id = self.handler.terminal_id.lock().await.clone();
 
-                crate::utils::spawn(async move {
+                let handle = tokio::spawn(async move {
                     let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
                     loop {
                         interval.tick().await;
@@ -915,8 +924,13 @@ impl SSHTerminal {
                         let start = std::time::Instant::now();
                         // Use channel_open_session as a ping mechanism
                         // It involves a round-trip to the server
-                        match session_handle.channel_open_session().await {
-                            Ok(channel) => {
+                        match tokio::time::timeout(
+                            std::time::Duration::from_secs(5),
+                            session_handle.channel_open_session(),
+                        )
+                        .await
+                        {
+                            Ok(Ok(channel)) => {
                                 let latency = start.elapsed().as_millis() as u64;
                                 // Close the channel immediately
                                 let _ = channel.close().await;
@@ -929,7 +943,7 @@ impl SSHTerminal {
                                     break;
                                 }
                             }
-                            Err(_) => {
+                            Ok(Err(_)) | Err(_) => {
                                 if session_handle.is_closed() {
                                     break;
                                 }
@@ -937,9 +951,18 @@ impl SSHTerminal {
                         }
                     }
                 });
+                self.latency_task = Some(handle.abort_handle());
             }
         }
 
         Ok(())
+    }
+}
+
+impl Drop for SSHTerminal {
+    fn drop(&mut self) {
+        if let Some(task) = self.latency_task.take() {
+            task.abort();
+        }
     }
 }

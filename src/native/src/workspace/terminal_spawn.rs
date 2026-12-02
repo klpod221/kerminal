@@ -145,7 +145,7 @@ impl WorkspaceStore {
         let tm = app_state.terminal_manager.clone();
         let ssh_svc = app_state.ssh_service.clone();
         let em = emitter.clone();
-        tokio_rt.spawn(async move {
+        let handle = tokio_rt.spawn(async move {
             let out = tm
                 .create_ssh_terminal(&ssh_svc, profile_id, Some(em))
                 .await
@@ -153,6 +153,8 @@ impl WorkspaceStore {
                 .map_err(|e| e.to_string());
             let _ = res_tx.send(out).await;
         });
+        self.pending_connects
+            .insert(tab_id.clone(), handle.abort_handle());
 
         self.attach_async_terminal(
             panel_id,
@@ -193,7 +195,7 @@ impl WorkspaceStore {
         let tm = app_state.terminal_manager.clone();
         let em = emitter.clone();
         let pw_for_task = password.clone();
-        tokio_rt.spawn(async move {
+        let handle = tokio_rt.spawn(async move {
             let out = tm
                 .create_ssh_config_terminal(
                     host_name.clone(),
@@ -206,6 +208,8 @@ impl WorkspaceStore {
                 .map_err(|e| e.to_string());
             let _ = res_tx.send(out).await;
         });
+        self.pending_connects
+            .insert(tab_id.clone(), handle.abort_handle());
 
         self.attach_async_terminal(
             panel_id,
@@ -363,7 +367,7 @@ impl WorkspaceStore {
             let tm = app_state.terminal_manager.clone();
             let ssh_svc = app_state.ssh_service.clone();
             let em = emitter.clone();
-            tokio_rt.spawn(async move {
+            let handle = tokio_rt.spawn(async move {
                 let profile = ssh_svc.get_ssh_profile(&pid).await.ok();
                 let out = tm
                     .create_ssh_terminal(&ssh_svc, pid, Some(em))
@@ -372,6 +376,8 @@ impl WorkspaceStore {
                     .map_err(|e| e.to_string());
                 let _ = tx.send((profile, out)).await;
             });
+            self.pending_connects
+                .insert(tab_id.clone(), handle.abort_handle());
 
             cx.spawn(async move |this, cx| {
                 let Ok((profile, result)) = rx.recv().await else {
@@ -405,7 +411,7 @@ impl WorkspaceStore {
             let tm = app_state.terminal_manager.clone();
             let em = emitter.clone();
             let h_clone = host_name.clone();
-            tokio_rt.spawn(async move {
+            let handle = tokio_rt.spawn(async move {
                 let out = tm
                     .create_ssh_config_terminal(h_clone.clone(), Some(h_clone), None, Some(em))
                     .await
@@ -413,6 +419,8 @@ impl WorkspaceStore {
                     .map_err(|e| e.to_string());
                 let _ = res_tx.send(out).await;
             });
+            self.pending_connects
+                .insert(tab_id.to_string(), handle.abort_handle());
 
             self.attach_async_terminal(
                 panel_id.to_string(),
@@ -480,6 +488,30 @@ impl WorkspaceStore {
             let Ok(result) = res_rx.recv().await else {
                 return;
             };
+            let tab_still_exists = this
+                .update(cx, |store, _| {
+                    store.pending_connects.remove(&tab_id);
+                    store
+                        .layout
+                        .as_ref()
+                        .and_then(|l| l.find_panel_by_tab(&tab_id))
+                        .is_some()
+                })
+                .unwrap_or(false);
+
+            if !tab_still_exists {
+                if let Ok(backend_tid) = result {
+                    let _ = this.read_with(cx, |_, cx| {
+                        let s = app_store(cx).read(cx);
+                        let manager = s.app_state.terminal_manager.clone();
+                        s.tokio_rt.spawn(async move {
+                            let _ = manager.close_terminal(backend_tid).await;
+                        });
+                    });
+                }
+                return;
+            }
+
             match result {
                 Ok(backend_tid) => {
                     let _ = this.update(cx, |store, cx| {
@@ -550,6 +582,9 @@ impl WorkspaceStore {
     }
 
     pub(super) fn cleanup_tab_backend(&mut self, tab_id: &str, cx: &mut Context<Self>) {
+        if let Some(abort) = self.pending_connects.remove(tab_id) {
+            abort.abort();
+        }
         if let Some(entry) = self.registry.remove_by_tab(tab_id) {
             let store = app_store(cx).read(cx);
             let emitter = store.emitter.clone();
@@ -564,6 +599,9 @@ impl WorkspaceStore {
     }
 
     pub fn close_all_terminals(&mut self, cx: &App) {
+        for (_, abort) in self.pending_connects.drain() {
+            abort.abort();
+        }
         let entries = self.registry.drain_all();
         if entries.is_empty() {
             return;
