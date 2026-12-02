@@ -7,8 +7,10 @@ pub mod color_picker;
 pub mod context_menu;
 pub mod drawer;
 pub mod env_var_editor;
+pub mod form;
 pub mod icon;
 pub mod modal;
+pub mod select;
 pub mod text_input;
 pub mod toast;
 
@@ -21,7 +23,12 @@ pub use context_menu::{
 };
 pub use drawer::{Drawer, DrawerPosition};
 pub use env_var_editor::EnvVarEditor;
+pub use form::{
+    alert_box, checkbox, chip, confirm_delete_button, empty_state, field_label, form_field,
+    AlertKind,
+};
 pub use icon::icon;
 pub use modal::Modal;
+pub use select::{select_field, SelectOption};
 pub use text_input::{TextInput, TextInputAction};
 pub use toast::render_toast_stack;

@@ -3,11 +3,14 @@
 
 use crate::state::{app_store, ToastKind};
 use crate::theme::ui_tokens::*;
-use crate::ui::{icon, Button, Modal, TextInput, TextInputAction};
+use crate::ui::{
+    checkbox, chip, field_label, form_field, select_field, Button, Modal, SelectOption, TextInput,
+    TextInputAction,
+};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Render, SharedString, Styled, Window,
+    div, px, rgb, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
+    Render, Styled, Window,
 };
 use kerminal_core::models::ssh::{
     CreateSSHTunnelRequest, SSHProfile, TunnelType, UpdateSSHTunnelRequest,
@@ -207,43 +210,6 @@ impl Focusable for TunnelModal {
     }
 }
 
-fn chip(
-    id: impl Into<SharedString>,
-    text: impl Into<String>,
-    selected: bool,
-    on_click: impl Fn(&mut Window, &mut gpui::App) + 'static,
-) -> impl IntoElement {
-    div()
-        .id(id.into())
-        .px_2p5()
-        .py_1()
-        .rounded_md()
-        .cursor_pointer()
-        .bg(if selected {
-            rgba(BLUE_500_20)
-        } else {
-            rgb(BG_SECONDARY)
-        })
-        .border_1()
-        .border_color(if selected {
-            rgba(BORDER_ACCENT_ACTIVE_RGBA)
-        } else {
-            rgba(ZINC_700_60)
-        })
-        .hover(|s| s.border_color(rgba(BORDER_ACCENT_HOVER_RGBA)))
-        .text_xs()
-        .text_color(if selected {
-            rgb(TEXT_PRIMARY)
-        } else {
-            rgb(TEXT_MUTED)
-        })
-        .child(text.into())
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            on_click(window, cx);
-            cx.stop_propagation();
-        })
-}
-
 impl Render for TunnelModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = if self.editing_id.is_some() {
@@ -259,20 +225,13 @@ impl Render for TunnelModal {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_xs().text_color(rgb(TEXT_SECONDARY)).child("Tunnel Name *"))
-                    .child(self.name_input.clone()),
-            )
+            .child(form_field("Tunnel Name *", self.name_input.clone()))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_1p5()
-                    .child(div().text_xs().text_color(rgb(TEXT_SECONDARY)).child("SSH Profile *"))
+                    .child(field_label("SSH Profile *"))
                     .child(if self.profiles.is_empty() {
                         div()
                             .text_xs()
@@ -280,27 +239,27 @@ impl Render for TunnelModal {
                             .child("Create an SSH profile first")
                             .into_any_element()
                     } else {
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_1p5()
-                            .children(self.profiles.iter().map(|p| {
-                                let pid = p.base.id.clone();
-                                let sel = self.selected_profile_id.as_deref() == Some(&pid);
-                                let ent = cx.entity().clone();
-                                chip(
-                                    format!("tun-prof-{pid}"),
-                                    p.display_name(),
-                                    sel,
-                                    move |_, cx| {
-                                        ent.update(cx, |this, cx| {
-                                            this.selected_profile_id = Some(pid.clone());
-                                            cx.notify();
-                                        });
-                                    },
-                                )
-                            }))
-                            .into_any_element()
+                        let profile_options: Vec<SelectOption> = self
+                            .profiles
+                            .iter()
+                            .map(|p| SelectOption::new(p.base.id.clone(), p.display_name()))
+                            .collect();
+                        let ent = cx.entity().clone();
+                        select_field(
+                            "tun-profile-select",
+                            profile_options,
+                            self.selected_profile_id.clone(),
+                            "Select SSH Profile",
+                            Some("server"),
+                            false,
+                            move |val, _, cx| {
+                                ent.update(cx, |this, cx| {
+                                    this.selected_profile_id = Some(val);
+                                    cx.notify();
+                                });
+                            },
+                        )
+                        .into_any_element()
                     }),
             )
             .child(
@@ -308,7 +267,7 @@ impl Render for TunnelModal {
                     .flex()
                     .flex_col()
                     .gap_1p5()
-                    .child(div().text_xs().text_color(rgb(TEXT_SECONDARY)).child("Tunnel Type"))
+                    .child(field_label("Tunnel Type"))
                     .child(
                         div()
                             .flex()
@@ -340,20 +299,12 @@ impl Render for TunnelModal {
                     .child(
                         div()
                             .flex_1()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(div().text_xs().text_color(rgb(TEXT_SECONDARY)).child("Local Host *"))
-                            .child(self.local_host_input.clone()),
+                            .child(form_field("Local Host *", self.local_host_input.clone())),
                     )
                     .child(
                         div()
                             .w(px(110.0))
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(div().text_xs().text_color(rgb(TEXT_SECONDARY)).child("Local Port *"))
-                            .child(self.local_port_input.clone()),
+                            .child(form_field("Local Port *", self.local_port_input.clone())),
                     ),
             )
             .when(self.tunnel_type != TunnelType::Dynamic, |el| {
@@ -364,77 +315,26 @@ impl Render for TunnelModal {
                         .child(
                             div()
                                 .flex_1()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(TEXT_SECONDARY))
-                                        .child("Remote Host *"),
-                                )
-                                .child(self.remote_host_input.clone()),
+                                .child(form_field("Remote Host *", self.remote_host_input.clone())),
                         )
                         .child(
                             div()
                                 .w(px(110.0))
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(TEXT_SECONDARY))
-                                        .child("Remote Port *"),
-                                )
-                                .child(self.remote_port_input.clone()),
+                                .child(form_field("Remote Port *", self.remote_port_input.clone())),
                         ),
                 )
             })
-            .child(
-                div()
-                    .id("tun-autostart")
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                        ent_auto.update(cx, |this, cx| {
-                            this.auto_start = !this.auto_start;
-                            cx.notify();
-                        });
-                    })
-                    .child(
-                        div()
-                            .w(px(16.0))
-                            .h(px(16.0))
-                            .rounded_sm()
-                            .border_1()
-                            .border_color(if self.auto_start {
-                                rgba(BORDER_ACCENT_ACTIVE_RGBA)
-                            } else {
-                                rgba(ZINC_700_60)
-                            })
-                            .hover(|s| s.border_color(rgba(BORDER_ACCENT_HOVER_RGBA)))
-                            .bg(if self.auto_start {
-                                rgba(BLUE_500_20)
-                            } else {
-                                rgb(BG_SECONDARY)
-                            })
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .when(self.auto_start, |el| {
-                                el.child(icon("check", 11.0, rgb(ACCENT_BLUE)))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(TEXT_SECONDARY))
-                            .child("Auto-start tunnel on launch"),
-                    ),
-            );
+            .child(checkbox(
+                "tun-autostart",
+                "Auto-start tunnel on launch",
+                self.auto_start,
+                move |_, cx| {
+                    ent_auto.update(cx, |this, cx| {
+                        this.auto_start = !this.auto_start;
+                        cx.notify();
+                    });
+                },
+            ));
 
         let footer = div()
             .flex()

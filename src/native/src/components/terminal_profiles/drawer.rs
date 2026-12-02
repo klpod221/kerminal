@@ -4,7 +4,8 @@
 use crate::state::app_store;
 use crate::theme::ui_tokens::*;
 use crate::ui::{
-    icon, parse_hex_color, Badge, Button, Drawer, DrawerPosition, TextInput, TextInputAction,
+    confirm_delete_button, empty_state, icon, parse_hex_color, Badge, Button, Drawer,
+    DrawerPosition, TextInput, TextInputAction,
 };
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
@@ -78,34 +79,11 @@ impl Render for TerminalProfileDrawer {
         let pending_del = self.pending_delete_id.clone();
 
         let body = if all_empty {
-            div()
-                .p_6()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap_3()
-                .child(
-                    div()
-                        .p_3()
-                        .rounded_full()
-                        .bg(rgb(BG_TERTIARY))
-                        .child(icon("terminal", 24.0, rgb(TEXT_MUTED))),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(TEXT_PRIMARY))
-                        .child("No Terminal Profiles"),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(TEXT_MUTED))
-                        .child("Create your first terminal profile to get started."),
-                )
-                .child(
+            empty_state(
+                "terminal",
+                "No Terminal Profiles",
+                "Create your first terminal profile to get started.",
+                Some(
                     Button::new("empty-new-prof", "Create Profile")
                         .primary()
                         .icon("plus")
@@ -113,9 +91,11 @@ impl Render for TerminalProfileDrawer {
                             app_store(cx).update(cx, |s, cx| {
                                 s.open_terminal_profile_editor(None, cx);
                             });
-                        }),
-                )
-                .into_any_element()
+                        })
+                        .into_any_element(),
+                ),
+            )
+            .into_any_element()
         } else if profiles.is_empty() {
             div()
                 .p_4()
@@ -254,42 +234,27 @@ impl Render for TerminalProfileDrawer {
                                             cx.stop_propagation();
                                         }),
                                 )
-                                .child(
-                                    div()
-                                        .id(SharedString::from(format!("prof-del-{}", prof.id)))
-                                        .px_1p5()
-                                        .py_1()
-                                        .rounded_sm()
-                                        .when(is_confirming_del, |el| el.bg(rgba(0xef444433)))
-                                        .hover(|s| s.bg(rgba(0xef444422)))
-                                        .child(if is_confirming_del {
-                                            div()
-                                                .text_xs()
-                                                .text_color(rgb(ROSE_TEXT))
-                                                .child("Confirm?")
-                                                .into_any_element()
+                                .child(confirm_delete_button(
+                                    SharedString::from(format!("prof-del-{}", prof.id)),
+                                    is_confirming_del,
+                                    move |_, cx| {
+                                        if is_confirming_del {
+                                            workspace_store(cx).update(cx, |w, cx| {
+                                                w.delete_profile(&prof_id_del, cx);
+                                            });
+                                            entity_del.update(cx, |this, cx| {
+                                                this.pending_delete_id = None;
+                                                cx.notify();
+                                            });
                                         } else {
-                                            icon("trash-2", 13.0, rgb(ROSE_TEXT)).into_any_element()
-                                        })
-                                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                                            if is_confirming_del {
-                                                workspace_store(cx).update(cx, |w, cx| {
-                                                    w.delete_profile(&prof_id_del, cx);
-                                                });
-                                                entity_del.update(cx, |this, cx| {
-                                                    this.pending_delete_id = None;
-                                                    cx.notify();
-                                                });
-                                            } else {
-                                                let id_copy = prof_id_del.clone();
-                                                entity_del.update(cx, |this, cx| {
-                                                    this.pending_delete_id = Some(id_copy);
-                                                    cx.notify();
-                                                });
-                                            }
-                                            cx.stop_propagation();
-                                        }),
-                                ),
+                                            let id_copy = prof_id_del.clone();
+                                            entity_del.update(cx, |this, cx| {
+                                                this.pending_delete_id = Some(id_copy);
+                                                cx.notify();
+                                            });
+                                        }
+                                    },
+                                )),
                         )
                 }))
                 .into_any_element()

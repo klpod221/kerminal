@@ -3,11 +3,14 @@
 
 use crate::state::{app_store, ActiveModal, ToastKind};
 use crate::theme::ui_tokens::*;
-use crate::ui::{icon, Badge, Button, Modal, TextInput, TextInputAction};
+use crate::ui::{
+    chip, form_field, icon, select_field, Badge, Button, Modal, SelectOption, TextInput,
+    TextInputAction,
+};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, AppContext, Context, Entity, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Render, SharedString, Styled, Window,
+    div, px, rgb, rgba, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled,
+    Window,
 };
 
 const TIMEOUT_OPTIONS: &[(Option<u32>, &str)] = &[
@@ -170,109 +173,65 @@ impl Render for MasterPasswordSettingsModal {
                                             }),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .id("mp-auto-unlock-toggle")
-                                    .px_2p5()
-                                    .py_1()
-                                    .rounded_md()
-                                    .cursor_pointer()
-                                    .bg(if self.auto_unlock {
-                                        rgba(BLUE_500_20)
-                                    } else {
-                                        rgb(BG_TERTIARY)
-                                    })
-                                    .border_1()
-                                    .border_color(if self.auto_unlock {
-                                        rgba(BORDER_ACCENT_ACTIVE_RGBA)
-                                    } else {
-                                        rgba(ZINC_700_60)
-                                    })
-                                    .hover(|s| s.border_color(rgba(BORDER_ACCENT_HOVER_RGBA)))
-                                    .text_xs()
-                                    .text_color(if self.auto_unlock {
-                                        rgb(BLUE_400)
-                                    } else {
-                                        rgb(TEXT_MUTED)
-                                    })
-                                    .child(if self.auto_unlock { "Enabled" } else { "Disabled" })
-                                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                                        entity_toggle.update(cx, |this, cx| {
-                                            this.auto_unlock = !this.auto_unlock;
-                                            cx.notify();
-                                        });
-                                    }),
-                            ),
+                            .child(chip(
+                                "mp-auto-unlock-toggle",
+                                if self.auto_unlock {
+                                    "Enabled"
+                                } else {
+                                    "Disabled"
+                                },
+                                self.auto_unlock,
+                                move |_, cx| {
+                                    entity_toggle.update(cx, |this, cx| {
+                                        this.auto_unlock = !this.auto_unlock;
+                                        cx.notify();
+                                    });
+                                },
+                            )),
                     )
                     .when(needs_pw_confirm, |el| {
-                        el.child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(TEXT_SECONDARY))
-                                        .child("Confirm Master Password to store in Keychain"),
-                                )
-                                .child(self.confirm_password_input.clone()),
-                        )
+                        el.child(form_field(
+                            "Confirm Master Password to store in Keychain",
+                            self.confirm_password_input.clone(),
+                        ))
                     }),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(TEXT_SECONDARY))
-                            .child("Auto-Lock Session Timeout"),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .children(TIMEOUT_OPTIONS.iter().enumerate().map(|(i, &(val, label))| {
-                                let selected = self.auto_lock_timeout == val;
-                                let ent = cx.entity().clone();
-                                div()
-                                    .id(SharedString::from(format!("mp-timeout-{i}")))
-                                    .px_3()
-                                    .py_1p5()
-                                    .rounded_md()
-                                    .cursor_pointer()
-                                    .bg(if selected {
-                                        rgba(BLUE_500_20)
-                                    } else {
-                                        rgb(BG_SECONDARY)
-                                    })
-                                    .border_1()
-                                    .border_color(if selected {
-                                        rgba(BORDER_ACCENT_ACTIVE_RGBA)
-                                    } else {
-                                        rgba(ZINC_700_60)
-                                    })
-                                    .hover(|s| s.border_color(rgba(BORDER_ACCENT_HOVER_RGBA)))
-                                    .text_xs()
-                                    .text_color(if selected {
-                                        rgb(TEXT_PRIMARY)
-                                    } else {
-                                        rgb(TEXT_MUTED)
-                                    })
-                                    .child(label)
-                                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                                        ent.update(cx, |this, cx| {
-                                            this.auto_lock_timeout = val;
-                                            cx.notify();
-                                        });
-                                    })
-                            })),
+            .child({
+                let timeout_options: Vec<SelectOption> = TIMEOUT_OPTIONS
+                    .iter()
+                    .map(|&(val, label)| {
+                        let key = val.map(|v| v.to_string()).unwrap_or_else(|| "never".to_string());
+                        SelectOption::new(key, label)
+                    })
+                    .collect();
+                let selected_timeout = self
+                    .auto_lock_timeout
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "never".to_string());
+                let ent = cx.entity().clone();
+                form_field(
+                    "Auto-Lock Session Timeout",
+                    select_field(
+                        "mp-timeout-select",
+                        timeout_options,
+                        Some(selected_timeout),
+                        "30 min",
+                        Some("clock"),
+                        false,
+                        move |val, _, cx| {
+                            let parsed = if val == "never" {
+                                None
+                            } else {
+                                val.parse::<u32>().ok()
+                            };
+                            ent.update(cx, |this, cx| {
+                                this.auto_lock_timeout = parsed;
+                                cx.notify();
+                            });
+                        },
                     ),
-            )
+                )
+            })
             .child(
                 div()
                     .p_3()
@@ -288,7 +247,7 @@ impl Render for MasterPasswordSettingsModal {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(icon("shield-check", 15.0, rgb(0x34d399)))
+                            .child(icon("shield-check", 15.0, rgb(SUCCESS_TEXT)))
                             .child(
                                 div()
                                     .text_xs()
@@ -323,9 +282,9 @@ impl Render for MasterPasswordSettingsModal {
                 div()
                     .p_3()
                     .rounded_lg()
-                    .bg(rgba(0xef444412))
+                    .bg(rgba(DANGER_BG))
                     .border_1()
-                    .border_color(rgba(0xef444440))
+                    .border_color(rgba(DANGER_BORDER))
                     .flex()
                     .items_center()
                     .justify_between()
@@ -337,7 +296,7 @@ impl Render for MasterPasswordSettingsModal {
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(0xfca5a5))
+                                    .text_color(rgb(DANGER_TEXT))
                                     .child("Danger Zone"),
                             )
                             .child(

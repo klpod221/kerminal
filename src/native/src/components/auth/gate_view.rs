@@ -3,12 +3,12 @@
 
 use crate::state::{app_store, ActiveModal, AuthGateState, ToastKind};
 use crate::theme::ui_tokens::*;
-use crate::ui::{icon, Button, TextInput, TextInputAction};
+use crate::ui::{alert_box, checkbox, form_field, AlertKind, Button, TextInput, TextInputAction};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     div, img, px, rgb, rgba, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Window,
+    IntoElement, ParentElement, Render, Styled, Window,
 };
 use kerminal_core::database::encryption::master_password::SetupMasterPasswordRequest;
 
@@ -225,105 +225,25 @@ impl Render for MasterPasswordGate {
                             ),
                     )
                     .when(is_setup, |el| {
-                        el.child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(TEXT_SECONDARY))
-                                        .child("Device Name"),
-                                )
-                                .child(self.device_name_input.clone()),
-                        )
+                        el.child(form_field("Device Name", self.device_name_input.clone()))
                     })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(TEXT_SECONDARY))
-                                    .child("Master Password"),
-                            )
-                            .child(self.password_input.clone()),
-                    )
+                    .child(form_field("Master Password", self.password_input.clone()))
                     .when(is_setup, |el| {
-                        el.child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(TEXT_SECONDARY))
-                                        .child("Confirm Password"),
-                                )
-                                .child(self.confirm_input.clone()),
-                        )
-                        .child(
-                            div()
-                                .id("gate-auto-unlock")
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .cursor_pointer()
-                                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                        el.child(form_field("Confirm Password", self.confirm_input.clone()))
+                            .child(checkbox(
+                                "gate-auto-unlock",
+                                "Enable Auto-Unlock via system keychain",
+                                self.auto_unlock,
+                                move |_, cx| {
                                     entity_toggle.update(cx, |this, cx| {
                                         this.auto_unlock = !this.auto_unlock;
                                         cx.notify();
                                     });
-                                })
-                                .child(
-                                    div()
-                                        .w(px(16.0))
-                                        .h(px(16.0))
-                                        .rounded_sm()
-                                        .border_1()
-                                        .border_color(if self.auto_unlock {
-                                            rgba(BORDER_ACCENT_ACTIVE_RGBA)
-                                        } else {
-                                            rgba(ZINC_700_60)
-                                        })
-                                        .hover(|s| s.border_color(rgba(BORDER_ACCENT_HOVER_RGBA)))
-                                        .bg(if self.auto_unlock {
-                                            rgba(BLUE_500_20)
-                                        } else {
-                                            rgb(BG_SECONDARY)
-                                        })
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .when(self.auto_unlock, |el| {
-                                            el.child(icon("check", 11.0, rgb(ACCENT_BLUE)))
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(TEXT_SECONDARY))
-                                        .child("Enable Auto-Unlock via system keychain"),
-                                ),
-                        )
+                                },
+                            ))
                     })
                     .when_some(self.error_message.clone(), |el, err| {
-                        el.child(
-                            div()
-                                .px_3()
-                                .py_2()
-                                .rounded_md()
-                                .bg(rgba(0xef444422))
-                                .border_1()
-                                .border_color(rgba(0xef444455))
-                                .text_xs()
-                                .text_color(rgb(0xfca5a5))
-                                .child(err),
-                        )
+                        el.child(alert_box(AlertKind::Error, err))
                     })
                     .child(
                         div()

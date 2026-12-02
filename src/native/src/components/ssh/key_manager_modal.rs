@@ -3,10 +3,10 @@
 
 use crate::state::{app_store, ToastKind};
 use crate::theme::ui_tokens::*;
-use crate::ui::{icon, Badge, Button, Modal};
+use crate::ui::{confirm_delete_button, empty_state, icon, Badge, Button, Modal};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    div, px, rgb, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Render, SharedString, Styled, Window,
 };
 use kerminal_core::models::ssh::SSHKey;
@@ -126,27 +126,13 @@ impl Render for SshKeyManagerModal {
         let pending_del = self.pending_delete_id.clone();
 
         let body = if self.keys.is_empty() {
-            div()
-                .p_8()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_2()
-                .child(icon("key", 28.0, rgb(TEXT_MUTED)))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(TEXT_PRIMARY))
-                        .child("No SSH Keys Stored"),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(TEXT_MUTED))
-                        .child("Import an existing key file or add one manually."),
-                )
-                .into_any_element()
+            empty_state(
+                "key",
+                "No SSH Keys Stored",
+                "Import an existing key file or add one manually.",
+                None,
+            )
+            .into_any_element()
         } else {
             div()
                 .p_4()
@@ -228,38 +214,23 @@ impl Render for SshKeyManagerModal {
                                             });
                                         }),
                                 )
-                                .child(
-                                    div()
-                                        .id(SharedString::from(format!("key-del-{}", key.base.id)))
-                                        .px_1p5()
-                                        .py_1()
-                                        .rounded_sm()
-                                        .cursor_pointer()
-                                        .when(is_confirming, |el| el.bg(rgba(0xef444433)))
-                                        .hover(|s| s.bg(rgba(0xef444422)))
-                                        .child(if is_confirming {
-                                            div()
-                                                .text_xs()
-                                                .text_color(rgb(ROSE_TEXT))
-                                                .child("Confirm?")
-                                                .into_any_element()
+                                .child(confirm_delete_button(
+                                    SharedString::from(format!("key-del-{}", key.base.id)),
+                                    is_confirming,
+                                    move |_, cx| {
+                                        if is_confirming {
+                                            entity_del.update(cx, |this, cx| {
+                                                this.delete_key(&kid_del, cx);
+                                            });
                                         } else {
-                                            icon("trash-2", 13.0, rgb(ROSE_TEXT)).into_any_element()
-                                        })
-                                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                                            if is_confirming {
-                                                entity_del.update(cx, |this, cx| {
-                                                    this.delete_key(&kid_del, cx);
-                                                });
-                                            } else {
-                                                let id_c = kid_del.clone();
-                                                entity_del.update(cx, |this, cx| {
-                                                    this.pending_delete_id = Some(id_c);
-                                                    cx.notify();
-                                                });
-                                            }
-                                        }),
-                                ),
+                                            let id_c = kid_del.clone();
+                                            entity_del.update(cx, |this, cx| {
+                                                this.pending_delete_id = Some(id_c);
+                                                cx.notify();
+                                            });
+                                        }
+                                    },
+                                )),
                         )
                 }))
                 .into_any_element()

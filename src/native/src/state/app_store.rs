@@ -218,6 +218,7 @@ pub struct AppStore {
     pub editing_ssh_key_id: Option<String>,
     pub editing_tunnel_id: Option<String>,
     pub pending_ssh_config_host: Option<SSHConfigHost>,
+    pub pending_sftp_profile_id: Option<String>,
     pub active_terminal_id: Option<String>,
     pub pending_dangerous_command: Option<PendingDangerousCommand>,
     pub pending_ssh_host_key: Option<PendingSshHostKey>,
@@ -249,6 +250,7 @@ impl AppStore {
             editing_ssh_key_id: None,
             editing_tunnel_id: None,
             pending_ssh_config_host: None,
+            pending_sftp_profile_id: None,
             active_terminal_id: None,
             pending_dangerous_command: None,
             pending_ssh_host_key: None,
@@ -376,6 +378,13 @@ impl AppStore {
     pub fn open_ssh_config_password(&mut self, host: SSHConfigHost, cx: &mut Context<Self>) {
         self.pending_ssh_config_host = Some(host);
         self.active_modal = ActiveModal::SshConfigPassword;
+        cx.notify();
+    }
+
+    pub fn open_sftp_with_profile(&mut self, profile_id: String, cx: &mut Context<Self>) {
+        self.pending_sftp_profile_id = Some(profile_id);
+        self.active_view = ActiveView::Sftp;
+        self.active_drawer = ActiveDrawer::None;
         cx.notify();
     }
 
@@ -577,6 +586,10 @@ impl AppStore {
             }
             ShortcutAction::OpenWorkspace => {
                 self.set_active_view(ActiveView::Workspace, cx);
+                cx.defer(|cx| {
+                    crate::workspace::workspace_store(cx)
+                        .update(cx, |w, cx| w.ensure_initial_tab(cx));
+                });
             }
             ShortcutAction::OpenFileBrowser => {
                 self.set_active_view(ActiveView::Sftp, cx);

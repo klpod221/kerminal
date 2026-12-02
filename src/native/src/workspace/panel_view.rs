@@ -1,10 +1,10 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::state::app_store;
+use crate::state::{app_store, ActiveDrawer, ActiveView};
 use crate::theme::ui_tokens::*;
-use crate::ui::icon;
-use crate::workspace::layout::{DropEdge, Panel, PanelLayout, SplitDirection};
+use crate::ui::{alert_box, empty_state, icon, AlertKind, Button};
+use crate::workspace::layout::{DropEdge, Panel, PanelLayout, SplitDirection, Tab, TabStatus};
 use crate::workspace::tab_bar::{render_tab_bar, DraggedTab};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
@@ -209,12 +209,25 @@ impl PanelManagerView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let ws = workspace_store(cx);
+        let active_tab = panel
+            .active_tab_id
+            .as_ref()
+            .and_then(|tid| panel.tabs.iter().find(|t| &t.id == tid));
         let active_view = panel.active_tab_id.as_ref().and_then(|tid| {
             ws.read(cx)
                 .registry
                 .get_by_tab(tid)
                 .map(|entry| entry.view.clone())
         });
+        let disconnected_reason = active_tab.and_then(|t| match &t.status {
+            TabStatus::Disconnected(reason) => Some((t.id.clone(), reason.clone())),
+            _ => None,
+        });
+        let status_overlay = if active_view.is_none() {
+            active_tab.map(|t| render_tab_status_view(&panel.id, t, cx))
+        } else {
+            None
+        };
 
         let panel_id = panel.id.clone();
         let ws_click = ws.clone();
@@ -250,7 +263,23 @@ impl PanelManagerView {
                     .min_h_0()
                     .w_full()
                     .overflow_hidden()
-                    .when_some(active_view, |el, view| el.child(view))
+                    .when_some(active_view.clone(), |el, view| el.child(view))
+                    .when_some(status_overlay, |el, overlay| el.child(overlay))
+                    .when_some(
+                        if active_view.is_some() {
+                            disconnected_reason
+                        } else {
+                            None
+                        },
+                        |el, (tab_id, reason)| {
+                            el.child(render_disconnected_banner(
+                                &panel.id,
+                                &tab_id,
+                                reason.as_deref(),
+                                cx,
+                            ))
+                        },
+                    )
                     .when(broadcast_enabled, |el| {
                         el.child(
                             div()
@@ -434,15 +463,55 @@ impl Render for PanelManagerView {
                     cx,
                 )
             }
-            None => div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_sm()
-                .text_color(rgb(TEXT_MUTED))
-                .child("No active panels")
-                .into_any_element(),
+            None => {
+                let actions = div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Button::new("empty-ws-new-term", "New Terminal")
+                            .primary()
+                            .icon("terminal")
+                            .on_click(|_, cx| {
+                                workspace_store(cx).update(cx, |w, cx| {
+                                    let def = w.default_profile();
+                                    w.add_tab(None, def, cx);
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("empty-ws-ssh", "SSH Profiles")
+                            .icon("server")
+                            .on_click(|_, cx| {
+                                app_store(cx).update(cx, |s, cx| {
+                                    s.open_drawer(ActiveDrawer::SshProfiles, cx);
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("empty-ws-sftp", "SFTP Browser")
+                            .icon("folder-open")
+                            .on_click(|_, cx| {
+                                app_store(cx).update(cx, |s, cx| {
+                                    s.set_active_view(ActiveView::Sftp, cx);
+                                });
+                            }),
+                    )
+                    .into_any_element();
+
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(empty_state(
+                        "terminal",
+                        "No Active Terminals",
+                        "Open a local terminal, connect via SSH, or browse remote files.",
+                        Some(actions),
+                    ))
+                    .into_any_element()
+            }
         };
 
         div()
@@ -453,4 +522,364 @@ impl Render for PanelManagerView {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .child(content)
     }
+}
+
+fn render_tab_status_view(
+    panel_id: &str,
+    tab: &Tab,
+    cx: &gpui::App,
+) -> AnyElement {
+    let ws = workspace_store(cx);
+    let pid = panel_id.to_string();
+    let tid = tab.id.clone();
+
+    match &tab.status {
+        TabStatus::Connecting => {
+            let pid_c = pid.clone();
+            let tid_c = tid.clone();
+            let ws_c = ws.clone();
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_6()
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(420.0))
+                        .p_6()
+                        .rounded_xl()
+                        .bg(rgb(BG_SECONDARY))
+                        .border_1()
+                        .border_color(rgb(BORDER_GRAY_800))
+                        .shadow_lg()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            div()
+                                .p_3()
+                                .rounded_full()
+                                .bg(rgba(BLUE_500_20))
+                                .child(icon("plug-zap", 22.0, rgb(BLUE_400))),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(TEXT_PRIMARY))
+                                .child(format!("Connecting to {}...", tab.title)),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(TEXT_MUTED))
+                                .child("Establishing terminal session..."),
+                        )
+                        .child(
+                            Button::new(SharedString::from(format!("tab-cancel-{tid_c}")), "Cancel")
+                                .ghost()
+                                .icon("x")
+                                .on_click(move |_, cx| {
+                                    ws_c.update(cx, |w, cx| w.close_tab(&pid_c, &tid_c, cx));
+                                }),
+                        ),
+                )
+                .into_any_element()
+        }
+        TabStatus::Error(err) => {
+            let pid_r = pid.clone();
+            let tid_r = tid.clone();
+            let ws_r = ws.clone();
+            let pid_c = pid.clone();
+            let tid_c = tid.clone();
+            let ws_c = ws.clone();
+            let ssh_pid = tab.ssh_profile_id.clone();
+
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_6()
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(460.0))
+                        .p_6()
+                        .rounded_xl()
+                        .bg(rgb(BG_SECONDARY))
+                        .border_1()
+                        .border_color(rgb(BORDER_GRAY_800))
+                        .shadow_lg()
+                        .flex()
+                        .flex_col()
+                        .gap_4()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .p_2p5()
+                                        .rounded_full()
+                                        .bg(rgba(DANGER_BG_STRONG))
+                                        .child(icon("triangle-alert", 20.0, rgb(DANGER_ICON))),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_0p5()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(rgb(TEXT_PRIMARY))
+                                                .child("Connection Failed"),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(rgb(TEXT_MUTED))
+                                                .truncate()
+                                                .child(tab.title.clone()),
+                                        ),
+                                ),
+                        )
+                        .child(alert_box(AlertKind::Error, err.clone()))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_end()
+                                .gap_2()
+                                .child(
+                                    Button::new(
+                                        SharedString::from(format!("tab-close-err-{tid_c}")),
+                                        "Close Tab",
+                                    )
+                                    .ghost()
+                                    .icon("x")
+                                    .on_click(move |_, cx| {
+                                        ws_c.update(cx, |w, cx| w.close_tab(&pid_c, &tid_c, cx));
+                                    }),
+                                )
+                                .when_some(ssh_pid, |el, spid| {
+                                    el.child(
+                                        Button::new(
+                                            SharedString::from(format!("tab-edit-err-{tid}")),
+                                            "Edit Profile",
+                                        )
+                                        .icon("pencil")
+                                        .on_click(move |_, cx| {
+                                            app_store(cx).update(cx, |s, cx| {
+                                                s.open_ssh_profile_editor(Some(spid.clone()), cx);
+                                            });
+                                        }),
+                                    )
+                                })
+                                .child(
+                                    Button::new(
+                                        SharedString::from(format!("tab-reconn-err-{tid_r}")),
+                                        "Reconnect",
+                                    )
+                                    .primary()
+                                    .icon("refresh-cw")
+                                    .on_click(move |_, cx| {
+                                        ws_r.update(cx, |w, cx| {
+                                            w.reconnect_tab(&pid_r, &tid_r, cx);
+                                        });
+                                    }),
+                                ),
+                        ),
+                )
+                .into_any_element()
+        }
+        TabStatus::Disconnected(reason) => {
+            let pid_r = pid.clone();
+            let tid_r = tid.clone();
+            let ws_r = ws.clone();
+            let pid_c = pid.clone();
+            let tid_c = tid.clone();
+            let ws_c = ws.clone();
+            let ssh_pid = tab.ssh_profile_id.clone();
+
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_6()
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(440.0))
+                        .p_6()
+                        .rounded_xl()
+                        .bg(rgb(BG_SECONDARY))
+                        .border_1()
+                        .border_color(rgb(BORDER_GRAY_800))
+                        .shadow_lg()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            div()
+                                .p_3()
+                                .rounded_full()
+                                .bg(rgba(AMBER_BG))
+                                .child(icon("unplug", 22.0, rgb(AMBER_TEXT))),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(TEXT_PRIMARY))
+                                .child("Session Disconnected"),
+                        )
+                        .when_some(reason.clone(), |el, r| {
+                            el.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(TEXT_MUTED))
+                                    .child(r),
+                            )
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .pt_1()
+                                .child(
+                                    Button::new(
+                                        SharedString::from(format!("tab-close-disc-{tid_c}")),
+                                        "Close Tab",
+                                    )
+                                    .ghost()
+                                    .icon("x")
+                                    .on_click(move |_, cx| {
+                                        ws_c.update(cx, |w, cx| w.close_tab(&pid_c, &tid_c, cx));
+                                    }),
+                                )
+                                .when_some(ssh_pid, |el, spid| {
+                                    el.child(
+                                        Button::new(
+                                            SharedString::from(format!("tab-edit-disc-{tid}")),
+                                            "Edit Profile",
+                                        )
+                                        .icon("pencil")
+                                        .on_click(move |_, cx| {
+                                            app_store(cx).update(cx, |s, cx| {
+                                                s.open_ssh_profile_editor(Some(spid.clone()), cx);
+                                            });
+                                        }),
+                                    )
+                                })
+                                .child(
+                                    Button::new(
+                                        SharedString::from(format!("tab-reconn-disc-{tid_r}")),
+                                        "Reconnect",
+                                    )
+                                    .primary()
+                                    .icon("refresh-cw")
+                                    .on_click(move |_, cx| {
+                                        ws_r.update(cx, |w, cx| {
+                                            w.reconnect_tab(&pid_r, &tid_r, cx);
+                                        });
+                                    }),
+                                ),
+                        ),
+                )
+                .into_any_element()
+        }
+        TabStatus::Connected => div().into_any_element(),
+    }
+}
+
+fn render_disconnected_banner(
+    panel_id: &str,
+    tab_id: &str,
+    reason: Option<&str>,
+    cx: &gpui::App,
+) -> impl IntoElement {
+    let ws_r = workspace_store(cx);
+    let ws_c = ws_r.clone();
+    let pid_r = panel_id.to_string();
+    let tid_r = tab_id.to_string();
+    let pid_c = panel_id.to_string();
+    let tid_c = tab_id.to_string();
+
+    let msg = match reason {
+        Some(r) if !r.is_empty() => format!("Session disconnected: {r}"),
+        _ => "Session disconnected".to_string(),
+    };
+
+    div()
+        .absolute()
+        .bottom_4()
+        .left_4()
+        .right_4()
+        .px_3p5()
+        .py_2p5()
+        .rounded_lg()
+        .bg(rgb(BG_SECONDARY))
+        .border_1()
+        .border_color(rgb(BORDER_GRAY_700))
+        .shadow_lg()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(icon("unplug", 15.0, rgb(AMBER_TEXT)))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .truncate()
+                        .child(msg),
+                ),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    Button::new(
+                        SharedString::from(format!("banner-close-{tid_c}")),
+                        "Close Tab",
+                    )
+                    .ghost()
+                    .on_click(move |_, cx| {
+                        ws_c.update(cx, |w, cx| w.close_tab(&pid_c, &tid_c, cx));
+                    }),
+                )
+                .child(
+                    Button::new(
+                        SharedString::from(format!("banner-reconn-{tid_r}")),
+                        "Reconnect",
+                    )
+                    .primary()
+                    .icon("refresh-cw")
+                    .on_click(move |_, cx| {
+                        ws_r.update(cx, |w, cx| w.reconnect_tab(&pid_r, &tid_r, cx));
+                    }),
+                ),
+        )
 }

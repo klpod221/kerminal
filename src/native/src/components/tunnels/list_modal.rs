@@ -3,10 +3,10 @@
 
 use crate::state::{app_store, ToastKind};
 use crate::theme::ui_tokens::*;
-use crate::ui::{icon, Badge, Button, Modal};
+use crate::ui::{confirm_delete_button, empty_state, icon, Badge, Button, Modal};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    div, px, rgb, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Render, SharedString, Styled, Window,
 };
 use kerminal_core::core::ssh_host_key::get_default_known_hosts_path;
@@ -17,6 +17,7 @@ pub struct TunnelListModal {
     tunnels: Vec<TunnelWithStatus>,
     profiles: Vec<SSHProfile>,
     pending_delete_id: Option<String>,
+    busy_tunnel_id: Option<String>,
 }
 
 impl TunnelListModal {
@@ -32,6 +33,7 @@ impl TunnelListModal {
             tunnels: Vec::new(),
             profiles: Vec::new(),
             pending_delete_id: None,
+            busy_tunnel_id: None,
         };
         modal.reload(cx);
         modal
@@ -51,43 +53,60 @@ impl TunnelListModal {
     }
 
     fn toggle_tunnel(&mut self, id: String, is_running: bool, cx: &mut Context<Self>) {
-        let res = {
-            let s = app_store(cx).read(cx);
-            if is_running {
-                s.tokio_rt
-                    .block_on(s.app_state.tunnel_service.stop_tunnel(id))
-            } else {
-                s.tokio_rt.block_on(
-                    s.app_state
-                        .tunnel_service
-                        .start_tunnel(id, get_default_known_hosts_path()),
-                )
-            }
-        };
-        match res {
-            Ok(()) => {
-                self.reload(cx);
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(
-                        ToastKind::Success,
-                        if is_running {
-                            "Tunnel stopped"
-                        } else {
-                            "Tunnel started"
-                        },
-                        cx,
-                    );
-                });
-                cx.notify();
-            }
-            Err(err) => {
-                self.reload(cx);
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Error, format!("Tunnel error: {err}"), cx);
-                });
-                cx.notify();
-            }
+        if self.busy_tunnel_id.is_some() {
+            return;
         }
+        self.busy_tunnel_id = Some(id.clone());
+        cx.notify();
+
+        let (service, rt) = {
+            let s = app_store(cx).read(cx);
+            (s.app_state.tunnel_service.clone(), s.tokio_rt.clone())
+        };
+        let (tx, rx) = async_channel::bounded::<Result<(), String>>(1);
+
+        rt.spawn(async move {
+            let res = if is_running {
+                service.stop_tunnel(id).await
+            } else {
+                service
+                    .start_tunnel(id, get_default_known_hosts_path())
+                    .await
+            };
+            let _ = tx.send(res).await;
+        });
+
+        cx.spawn(async move |this, cx| {
+            let Ok(res) = rx.recv().await else {
+                return;
+            };
+            let _ = this.update(cx, |modal, cx| {
+                modal.busy_tunnel_id = None;
+                modal.reload(cx);
+                match res {
+                    Ok(()) => {
+                        app_store(cx).update(cx, |s, cx| {
+                            s.push_toast(
+                                ToastKind::Success,
+                                if is_running {
+                                    "Tunnel stopped"
+                                } else {
+                                    "Tunnel started"
+                                },
+                                cx,
+                            );
+                        });
+                    }
+                    Err(err) => {
+                        app_store(cx).update(cx, |s, cx| {
+                            s.push_toast(ToastKind::Error, format!("Tunnel error: {err}"), cx);
+                        });
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn delete_tunnel(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -118,29 +137,16 @@ impl Render for TunnelListModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity_refresh = cx.entity().clone();
         let pending_del = self.pending_delete_id.clone();
+        let busy_id = self.busy_tunnel_id.clone();
 
         let body = if self.tunnels.is_empty() {
-            div()
-                .p_8()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_2()
-                .child(icon("route", 28.0, rgb(TEXT_MUTED)))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(TEXT_PRIMARY))
-                        .child("No SSH Tunnels"),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(TEXT_MUTED))
-                        .child("Create Local, Remote, or Dynamic SOCKS5 port forwarding tunnels."),
-                )
-                .into_any_element()
+            empty_state(
+                "route",
+                "No SSH Tunnels",
+                "Create Local, Remote, or Dynamic SOCKS5 port forwarding tunnels.",
+                None,
+            )
+            .into_any_element()
         } else {
             div()
                 .p_4()
@@ -154,6 +160,7 @@ impl Render for TunnelListModal {
                     let tid_edit = tid.clone();
                     let tid_del = tid.clone();
                     let is_running = item.status == TunnelStatus::Running;
+                    let is_busy = busy_id.as_deref() == Some(&tid);
                     let is_confirming = pending_del.as_deref() == Some(&tid);
 
                     let prof_name = self
@@ -185,11 +192,15 @@ impl Render for TunnelListModal {
                         }
                     };
 
-                    let status_badge = match item.status {
-                        TunnelStatus::Running => Badge::new("Running").success(),
-                        TunnelStatus::Starting => Badge::new("Starting").accent(),
-                        TunnelStatus::Error => Badge::new("Error").danger(),
-                        TunnelStatus::Stopped => Badge::new("Stopped"),
+                    let status_badge = if is_busy {
+                        Badge::new("Working...").accent()
+                    } else {
+                        match item.status {
+                            TunnelStatus::Running => Badge::new("Running").success(),
+                            TunnelStatus::Starting => Badge::new("Starting").accent(),
+                            TunnelStatus::Error => Badge::new("Error").danger(),
+                            TunnelStatus::Stopped => Badge::new("Stopped"),
+                        }
                     };
 
                     let ent_toggle = cx.entity().clone();
@@ -263,7 +274,7 @@ impl Render for TunnelListModal {
                                             if is_running {
                                                 rgb(AMBER_TEXT)
                                             } else {
-                                                rgb(0x34d399)
+                                                rgb(SUCCESS_TEXT)
                                             },
                                         ))
                                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
@@ -290,38 +301,23 @@ impl Render for TunnelListModal {
                                             });
                                         }),
                                 )
-                                .child(
-                                    div()
-                                        .id(SharedString::from(format!("tun-del-{tid}")))
-                                        .px_1p5()
-                                        .py_1()
-                                        .rounded_sm()
-                                        .cursor_pointer()
-                                        .when(is_confirming, |el| el.bg(rgba(0xef444433)))
-                                        .hover(|s| s.bg(rgba(0xef444422)))
-                                        .child(if is_confirming {
-                                            div()
-                                                .text_xs()
-                                                .text_color(rgb(ROSE_TEXT))
-                                                .child("Confirm?")
-                                                .into_any_element()
+                                .child(confirm_delete_button(
+                                    format!("tun-del-{tid}"),
+                                    is_confirming,
+                                    move |_, cx| {
+                                        if is_confirming {
+                                            ent_del.update(cx, |this, cx| {
+                                                this.delete_tunnel(&tid_del, cx);
+                                            });
                                         } else {
-                                            icon("trash-2", 13.0, rgb(ROSE_TEXT)).into_any_element()
-                                        })
-                                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                                            if is_confirming {
-                                                ent_del.update(cx, |this, cx| {
-                                                    this.delete_tunnel(&tid_del, cx);
-                                                });
-                                            } else {
-                                                let id_c = tid_del.clone();
-                                                ent_del.update(cx, |this, cx| {
-                                                    this.pending_delete_id = Some(id_c);
-                                                    cx.notify();
-                                                });
-                                            }
-                                        }),
-                                ),
+                                            let id_c = tid_del.clone();
+                                            ent_del.update(cx, |this, cx| {
+                                                this.pending_delete_id = Some(id_c);
+                                                cx.notify();
+                                            });
+                                        }
+                                    },
+                                )),
                         )
                 }))
                 .into_any_element()

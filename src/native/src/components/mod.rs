@@ -4,6 +4,7 @@
 pub mod auth;
 pub mod security;
 pub mod settings;
+pub mod sftp;
 pub mod shell;
 pub mod ssh;
 pub mod terminal;

@@ -32,6 +32,7 @@ pub struct TextInput {
     anchor: Option<usize>,
     placeholder: String,
     is_password: bool,
+    compact: bool,
     left_icon: Option<&'static str>,
     marked_text: Option<String>,
     bounds_ref: Arc<Mutex<Option<Bounds<Pixels>>>>,
@@ -47,6 +48,7 @@ impl TextInput {
             anchor: None,
             placeholder: placeholder.into(),
             is_password: false,
+            compact: false,
             left_icon: None,
             marked_text: None,
             bounds_ref: Arc::new(Mutex::new(None)),
@@ -56,6 +58,11 @@ impl TextInput {
 
     pub fn password(mut self, is_password: bool) -> Self {
         self.is_password = is_password;
+        self
+    }
+
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
         self
     }
 
@@ -431,6 +438,7 @@ impl Render for TextInput {
 
         let text_display = if is_empty {
             div()
+                .whitespace_nowrap()
                 .text_color(rgb(TEXT_MUTED))
                 .child(if is_focused {
                     format!("|{}", self.placeholder)
@@ -446,6 +454,7 @@ impl Render for TextInput {
             div()
                 .flex()
                 .items_center()
+                .whitespace_nowrap()
                 .text_color(rgb(TEXT_PRIMARY))
                 .when(!before.is_empty(), |el| el.child(before))
                 .child(
@@ -470,16 +479,19 @@ impl Render for TextInput {
                 rendered_str
             };
             div()
+                .whitespace_nowrap()
                 .text_color(rgb(TEXT_PRIMARY))
                 .child(shown)
                 .into_any_element()
         };
 
+        let is_compact = self.compact;
+        let icon_size = if is_compact { 13.0 } else { 15.0 };
+
         div()
             .w_full()
-            .px_3()
-            .py_2()
-            .rounded_lg()
+            .when(is_compact, |el| el.px_2p5().py_1().rounded_md().text_xs())
+            .when(!is_compact, |el| el.px_3().py_2().rounded_lg().text_sm())
             .bg(rgb(BG_INPUT))
             .border_1()
             .border_color(border_color)
@@ -490,7 +502,6 @@ impl Render for TextInput {
                     s.border_color(rgb(BORDER_INPUT_HOVER))
                 }
             })
-            .text_sm()
             .flex()
             .items_center()
             .gap_2()
@@ -511,11 +522,12 @@ impl Render for TextInput {
                 }),
             )
             .when_some(self.left_icon, |el, name| {
-                el.child(icon(name, 15.0, rgb(TEXT_MUTED)))
+                el.child(icon(name, icon_size, rgb(TEXT_MUTED)))
             })
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .relative()
                     .overflow_hidden()
                     .child(

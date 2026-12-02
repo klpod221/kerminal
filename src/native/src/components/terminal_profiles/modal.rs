@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ToastKind};
-use crate::theme::ui_tokens::*;
-use crate::ui::{Button, ColorPicker, EnvVarEditor, Modal, TextInput, TextInputAction};
+use crate::ui::{
+    field_label, form_field, Button, ColorPicker, EnvVarEditor, Modal, TextInput, TextInputAction,
+};
 use crate::workspace::workspace_store;
 use gpui::{
-    div, px, rgb, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
-    IntoElement, ParentElement, Render, Styled, Window,
+    div, px, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
+    Render, Styled, Window,
 };
 use kerminal_core::models::terminal::profile::{
     CreateTerminalProfileRequest, UpdateTerminalProfileRequest,
@@ -164,14 +165,6 @@ impl Focusable for TerminalProfileModal {
     }
 }
 
-fn field_label(text: &'static str) -> impl IntoElement {
-    div()
-        .text_xs()
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(TEXT_SECONDARY))
-        .child(text)
-}
-
 impl Render for TerminalProfileModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = if self.editing_id.is_some() {
@@ -187,38 +180,16 @@ impl Render for TerminalProfileModal {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(field_label("Profile Name *"))
-                    .child(self.name_input.clone()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(field_label("Shell *"))
-                    .child(self.shell_input.clone()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(field_label("Working Directory (Optional)"))
-                    .child(self.working_dir_input.clone()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(field_label("Startup Command (Optional)"))
-                    .child(self.command_input.clone()),
-            )
+            .child(form_field("Profile Name *", self.name_input.clone()))
+            .child(form_field("Shell *", self.shell_input.clone()))
+            .child(form_field(
+                "Working Directory (Optional)",
+                self.working_dir_input.clone(),
+            ))
+            .child(form_field(
+                "Startup Command (Optional)",
+                self.command_input.clone(),
+            ))
             .child(
                 div()
                     .flex()

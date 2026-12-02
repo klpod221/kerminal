@@ -1,0 +1,517 @@
+// Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::{SftpBrowserView, SftpOverlay};
+use crate::theme::ui_tokens::*;
+use crate::ui::{alert_box, chip, empty_state, form_field, AlertKind, Badge, Button, Modal};
+use gpui::prelude::FluentBuilder;
+use gpui::{
+    div, px, rgb, AnyElement, Context, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled,
+};
+use kerminal_core::models::sftp::sync::{DiffType, SyncDirection};
+
+impl SftpBrowserView {
+    pub(super) fn render_overlay(&self, cx: &mut Context<Self>) -> AnyElement {
+        let entity = cx.entity().clone();
+        match &self.overlay {
+            SftpOverlay::None => div().into_any_element(),
+
+            SftpOverlay::CreateFolder { side, input } => {
+                let side = *side;
+                let input_c = input.clone();
+                let ent_ok = entity.clone();
+                let ent_cancel = entity.clone();
+                let ent_close = entity.clone();
+                let body = div()
+                    .p_4()
+                    .child(form_field("Folder Name", input.clone()));
+                let footer = div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .w_full()
+                    .child(Button::new("sftp-mkdir-cancel", "Cancel").on_click(move |_, cx| {
+                        ent_cancel.update(cx, |this, cx| {
+                            this.overlay = SftpOverlay::None;
+                            cx.notify();
+                        });
+                    }))
+                    .child(
+                        Button::new("sftp-mkdir-ok", "Create")
+                            .primary()
+                            .icon("folder-plus")
+                            .on_click(move |_, cx| {
+                                let name = input_c.read(cx).value().to_string();
+                                ent_ok.update(cx, |this, cx| this.create_folder(side, name, cx));
+                            }),
+                    );
+                Modal::new("Create Folder", px(400.0), px(230.0), body)
+                    .icon("folder-plus")
+                    .footer(footer)
+                    .on_close(move |_, cx| {
+                        ent_close.update(cx, |this, cx| {
+                            this.overlay = SftpOverlay::None;
+                            cx.notify();
+                        });
+                    })
+                    .into_any_element()
+            }
+
+            SftpOverlay::Rename {
+                side,
+                old_path,
+                input,
+            } => {
+                let side = *side;
+                let op = old_path.clone();
+                let input_c = input.clone();
+                let ent_ok = entity.clone();
+                let ent_cancel = entity.clone();
+                let ent_close = entity.clone();
+                let body = div().p_4().child(form_field("New Name", input.clone()));
+                let footer = div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .w_full()
+                    .child(Button::new("sftp-ren-cancel", "Cancel").on_click(move |_, cx| {
+                        ent_cancel.update(cx, |this, cx| {
+                            this.overlay = SftpOverlay::None;
+                            cx.notify();
+                        });
+                    }))
+                    .child(
+                        Button::new("sftp-ren-ok", "Rename")
+                            .primary()
+                            .icon("pencil")
+                            .on_click(move |_, cx| {
+                                let name = input_c.read(cx).value().to_string();
+                                let old = op.clone();
+                                ent_ok.update(cx, |this, cx| {
+                                    this.rename_entry(side, old, name, cx);
+                                });
+                            }),
+                    );
+                Modal::new("Rename Item", px(400.0), px(230.0), body)
+                    .icon("pencil")
+                    .footer(footer)
+                    .on_close(move |_, cx| {
+                        ent_close.update(cx, |this, cx| {
+                            this.overlay = SftpOverlay::None;
+                            cx.notify();
+                        });
+                    })
+                    .into_any_element()
+            }
+
+            SftpOverlay::DeleteConfirm { side, paths } => {
+                let side = *side;
+                let count = paths.len();
+                let paths_c = paths.clone();
+                let ent_ok = entity.clone();
+                let ent_cancel = entity.clone();
+                let ent_close = entity.clone();
+                let body = div().p_4().child(alert_box(
+                    AlertKind::Error,
+                    format!(
+                        "Are you sure you want to permanently delete {count} selected item(s)? This cannot be undone."
+                    ),
+                ));
+                let footer = div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .w_full()
+                    .child(Button::new("sftp-del-cancel", "Cancel").on_click(move |_, cx| {
+                        ent_cancel.update(cx, |this, cx| {
+                            this.overlay = SftpOverlay::None;
+                            cx.notify();
+                        });
+                    }))
+                    .child(
+                        Button::new("sftp-del-ok", "Delete")
+                            .danger()
+                            .icon("trash-2")
+                            .on_click(move |_, cx| {
+                                let p = paths_c.clone();
+                                ent_ok.update(cx, |this, cx| this.delete_entries(side, p, cx));
+                            }),
+                    );
+                Modal::new("Confirm Delete", px(420.0), px(230.0), body)
+                    .icon("trash-2")
+                    .footer(footer)
+                    .on_close(move |_, cx| {
+                        ent_close.update(cx, |this, cx| {
+                            this.overlay = SftpOverlay::None;
+                            cx.notify();
+                        });
+                    })
+                    .into_any_element()
+            }
+
+            SftpOverlay::Chmod { path, mode_input } => {
+                let path_c = path.clone();
+                let input_c = mode_input.clone();
+                let ent_ok = entity.clone();
+                let ent_cancel = entity.clone();
+                let ent_close = entity.clone();
+                let body = div()
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(TEXT_DIM))
+                            .truncate()
+                            .child(path.clone()),
+                    )
+                    .child(form_field("Octal Mode (e.g. 755, 644)", mode_input.clone()));
+                let footer = div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .w_full()
+                    .child(Button::new("sftp-chmod-cancel", "Cancel").on_click(move |_, cx| {
+                        ent_cancel.update(cx, |this, cx| {
+                            this.overlay = SftpOverlay::None;
+                            cx.notify();
+                        });
+                    }))
+                    .child(
+                        Button::new("sftp-chmod-ok", "Apply")
+                            .primary()
+                            .icon("check")
+                            .on_click(move |_, cx| {
+                                let m = input_c.read(cx).value().to_string();
+                                let p = path_c.clone();
+                                ent_ok.update(cx, |this, cx| this.chmod_entry(p, m, cx));
+                            }),
+                    );
+                Modal::new("Change Permissions", px(400.0), px(260.0), body)
+                    .icon("shield")
+                    .footer(footer)
+                    .on_close(move |_, cx| {
+                        ent_close.update(cx, |this, cx| {
+                            this.overlay = SftpOverlay::None;
+                            cx.notify();
+                        });
+                    })
+                    .into_any_element()
+            }
+
+            SftpOverlay::FilePreview {
+                title,
+                content,
+                is_binary,
+                truncated,
+            } => {
+                let ent_close = entity.clone();
+                let ent_btn = entity.clone();
+                let body = div()
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .when(*truncated, |el| {
+                        el.child(alert_box(
+                            AlertKind::Warning,
+                            "Preview truncated to 512 KB.",
+                        ))
+                    })
+                    .child(if *is_binary {
+                        empty_state(
+                            "file-warning",
+                            "Binary File",
+                            "This file contains binary data and cannot be previewed as text.",
+                            None,
+                        )
+                        .into_any_element()
+                    } else {
+                        div()
+                            .id("sftp-preview-scroll")
+                            .h(px(360.0))
+                            .p_3()
+                            .rounded_md()
+                            .bg(rgb(BG_PRIMARY))
+                            .border_1()
+                            .border_color(rgb(BORDER_GRAY_800))
+                            .overflow_y_scroll()
+                            .text_xs()
+                            .text_color(rgb(TEXT_SECONDARY))
+                            .child(content.clone())
+                            .into_any_element()
+                    });
+                let footer = div().flex().justify_end().w_full().child(
+                    Button::new("sftp-preview-close", "Close").on_click(move |_, cx| {
+                        ent_btn.update(cx, |this, cx| {
+                            this.overlay = SftpOverlay::None;
+                            cx.notify();
+                        });
+                    }),
+                );
+                Modal::new(title.clone(), px(720.0), px(520.0), body)
+                    .icon("file-text")
+                    .footer(footer)
+                    .on_close(move |_, cx| {
+                        ent_close.update(cx, |this, cx| {
+                            this.overlay = SftpOverlay::None;
+                            cx.notify();
+                        });
+                    })
+                    .into_any_element()
+            }
+
+            SftpOverlay::SearchRemote {
+                query_input,
+                results,
+                searching,
+            } => {
+                let q_in = query_input.clone();
+                let ent_go = entity.clone();
+                let ent_close = entity.clone();
+                let ent_btn = entity.clone();
+                let body = div()
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(div().flex_1().child(query_input.clone()))
+                            .child(
+                                Button::new(
+                                    "sftp-search-go",
+                                    if *searching { "Searching..." } else { "Search" },
+                                )
+                                .primary()
+                                .icon("search")
+                                .on_click(move |_, cx| {
+                                    let q = q_in.read(cx).value().to_string();
+                                    ent_go.update(cx, |this, cx| this.run_remote_search(q, cx));
+                                }),
+                            ),
+                    )
+                    .child(if results.is_empty() && !*searching {
+                        empty_state(
+                            "search",
+                            "No Results",
+                            "Enter a search query and press Enter to grep in the current remote directory.",
+                            None,
+                        )
+                        .into_any_element()
+                    } else {
+                        div()
+                            .id("sftp-search-results")
+                            .h(px(300.0))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .children(results.iter().enumerate().map(|(i, r)| {
+                                div()
+                                    .id(SharedString::from(format!("sftp-sr-{i}")))
+                                    .p_2()
+                                    .rounded_md()
+                                    .bg(rgb(BG_SECONDARY))
+                                    .border_1()
+                                    .border_color(rgb(BORDER_GRAY_800))
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(BLUE_400))
+                                            .truncate()
+                                            .child(format!("{}:{}", r.file_path, r.line_number)),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(TEXT_SECONDARY))
+                                            .truncate()
+                                            .child(r.content.clone()),
+                                    )
+                            }))
+                            .into_any_element()
+                    });
+                let footer = div().flex().justify_end().w_full().child(
+                    Button::new("sftp-search-close", "Close").on_click(move |_, cx| {
+                        ent_btn.update(cx, |this, cx| {
+                            this.overlay = SftpOverlay::None;
+                            cx.notify();
+                        });
+                    }),
+                );
+                Modal::new("Search Remote Files", px(640.0), px(480.0), body)
+                    .icon("search")
+                    .footer(footer)
+                    .on_close(move |_, cx| {
+                        ent_close.update(cx, |this, cx| {
+                            this.overlay = SftpOverlay::None;
+                            cx.notify();
+                        });
+                    })
+                    .into_any_element()
+            }
+
+            SftpOverlay::CompareSync {
+                diffs,
+                direction,
+                comparing,
+                syncing,
+            } => {
+                let dir_cur = direction.clone();
+                let ent_sync = entity.clone();
+                let ent_close = entity.clone();
+                let ent_cancel = entity.clone();
+                let non_identical: Vec<_> = diffs
+                    .iter()
+                    .filter(|d| d.diff_type != DiffType::Identical)
+                    .collect();
+
+                let body = div()
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .children(
+                                [
+                                    (SyncDirection::LocalToRemote, "Local → Remote"),
+                                    (SyncDirection::RemoteToLocal, "Remote → Local"),
+                                    (SyncDirection::Bidirectional, "Bidirectional"),
+                                ]
+                                .into_iter()
+                                .map(|(d, lbl)| {
+                                    let sel = *direction == d;
+                                    let ent_d = entity.clone();
+                                    chip(
+                                        SharedString::from(format!("sftp-sync-dir-{lbl}")),
+                                        lbl,
+                                        sel,
+                                        move |_, cx| {
+                                            let dir = d.clone();
+                                            ent_d.update(cx, |this, cx| {
+                                                if let SftpOverlay::CompareSync {
+                                                    direction, ..
+                                                } = &mut this.overlay
+                                                {
+                                                    *direction = dir;
+                                                    cx.notify();
+                                                }
+                                            });
+                                        },
+                                    )
+                                }),
+                            ),
+                    )
+                    .child(if *comparing {
+                        div()
+                            .h(px(260.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_xs()
+                            .text_color(rgb(TEXT_MUTED))
+                            .child("Comparing local and remote directories...")
+                            .into_any_element()
+                    } else if non_identical.is_empty() {
+                        empty_state(
+                            "check",
+                            "Directories Match",
+                            "Local and remote directories are already in sync.",
+                            None,
+                        )
+                        .into_any_element()
+                    } else {
+                        div()
+                            .id("sftp-diff-scroll")
+                            .h(px(260.0))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .children(non_identical.into_iter().enumerate().map(|(i, d)| {
+                                let badge = match d.diff_type {
+                                    DiffType::OnlyLocal => Badge::new("Only Local").accent(),
+                                    DiffType::OnlyRemote => Badge::new("Only Remote").accent(),
+                                    DiffType::SizeDiffers => Badge::new("Size Differs").danger(),
+                                    DiffType::TimeDiffers => Badge::new("Time Differs"),
+                                    DiffType::PermissionsDiffer => Badge::new("Perms"),
+                                    DiffType::ChecksumDiffers => Badge::new("Checksum").danger(),
+                                    DiffType::Identical => Badge::new("Same").success(),
+                                };
+                                div()
+                                    .id(SharedString::from(format!("sftp-diff-{i}")))
+                                    .px_2p5()
+                                    .py_1p5()
+                                    .rounded_md()
+                                    .bg(rgb(BG_SECONDARY))
+                                    .border_1()
+                                    .border_color(rgb(BORDER_GRAY_800))
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .text_xs()
+                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .truncate()
+                                            .child(d.path.clone()),
+                                    )
+                                    .child(badge)
+                            }))
+                            .into_any_element()
+                    });
+
+                let footer = div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .w_full()
+                    .child(Button::new("sftp-sync-close", "Close").on_click(move |_, cx| {
+                        ent_cancel.update(cx, |this, cx| {
+                            this.overlay = SftpOverlay::None;
+                            cx.notify();
+                        });
+                    }))
+                    .child(
+                        Button::new(
+                            "sftp-sync-run",
+                            if *syncing { "Syncing..." } else { "Run Sync" },
+                        )
+                        .primary()
+                        .icon("git-compare")
+                        .on_click(move |_, cx| {
+                            let d = dir_cur.clone();
+                            ent_sync.update(cx, |this, cx| this.run_sync_dirs(d, cx));
+                        }),
+                    );
+                Modal::new("Compare & Sync Directories", px(640.0), px(480.0), body)
+                    .icon("git-compare")
+                    .footer(footer)
+                    .on_close(move |_, cx| {
+                        ent_close.update(cx, |this, cx| {
+                            this.overlay = SftpOverlay::None;
+                            cx.notify();
+                        });
+                    })
+                    .into_any_element()
+            }
+        }
+    }
+}

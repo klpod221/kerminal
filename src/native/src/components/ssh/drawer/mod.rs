@@ -1,0 +1,329 @@
+// Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+mod items;
+
+use crate::state::{app_store, ToastKind};
+use crate::ui::{empty_state, Button, Drawer, DrawerPosition, TextInput, TextInputAction};
+use gpui::{
+    div, rgb, AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    IntoElement, ParentElement, Render, Styled, Window,
+};
+use kerminal_core::models::ssh::profile::AuthMethod;
+use kerminal_core::models::ssh::{
+    AuthData, CreateSSHProfileRequest, DeleteGroupAction, SSHConfigHost, SSHGroup, SSHProfile,
+};
+use kerminal_core::services::ssh_config_parser::parse_ssh_config;
+use std::collections::HashSet;
+
+use crate::theme::ui_tokens::*;
+
+/// Left slide-over drawer for SSH Profiles, Groups, and `~/.ssh/config` hosts.
+pub struct SshProfileDrawer {
+    pub(super) search_input: Entity<TextInput>,
+    pub(super) profiles: Vec<SSHProfile>,
+    pub(super) groups: Vec<SSHGroup>,
+    pub(super) config_hosts: Vec<SSHConfigHost>,
+    pub(super) collapsed_groups: HashSet<String>,
+    pub(super) pending_delete_profile_id: Option<String>,
+    pub(super) pending_delete_group_id: Option<String>,
+}
+
+impl SshProfileDrawer {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let store = app_store(cx);
+        cx.observe(&store, |this, _, cx| {
+            this.reload(cx);
+            cx.notify();
+        })
+        .detach();
+
+        let entity = cx.entity().clone();
+        let search_input = cx.new(|cx| {
+            TextInput::new("Search SSH profiles or hosts...", cx)
+                .with_left_icon("search")
+                .with_on_event(move |action, _, cx| match action {
+                    TextInputAction::Changed => {
+                        entity.update(cx, |_, cx| cx.notify());
+                    }
+                    TextInputAction::Escape => {
+                        app_store(cx).update(cx, |s, cx| s.close_drawer(cx));
+                    }
+                    _ => {}
+                })
+        });
+
+        let mut drawer = Self {
+            search_input,
+            profiles: Vec::new(),
+            groups: Vec::new(),
+            config_hosts: Vec::new(),
+            collapsed_groups: HashSet::new(),
+            pending_delete_profile_id: None,
+            pending_delete_group_id: None,
+        };
+        drawer.reload(cx);
+        drawer
+    }
+
+    fn reload(&mut self, cx: &gpui::App) {
+        let (app_state, rt) = {
+            let s = app_store(cx).read(cx);
+            (s.app_state.clone(), s.tokio_rt.clone())
+        };
+        if let Ok(list) = rt.block_on(app_state.ssh_service.get_ssh_profiles()) {
+            self.profiles = list;
+        }
+        if let Ok(list) = rt.block_on(app_state.ssh_service.get_ssh_groups()) {
+            self.groups = list;
+        }
+        if let Ok(hosts) = rt.block_on(parse_ssh_config(None)) {
+            self.config_hosts = hosts;
+        }
+    }
+
+    pub(super) fn delete_profile(&mut self, id: &str, cx: &mut Context<Self>) {
+        let res = {
+            let s = app_store(cx).read(cx);
+            s.tokio_rt
+                .block_on(s.app_state.ssh_service.delete_ssh_profile(id))
+        };
+        match res {
+            Ok(()) => {
+                self.pending_delete_profile_id = None;
+                self.reload(cx);
+                app_store(cx).update(cx, |s, cx| {
+                    s.push_toast(ToastKind::Info, "SSH profile deleted", cx);
+                });
+                cx.notify();
+            }
+            Err(err) => {
+                app_store(cx).update(cx, |s, cx| {
+                    s.push_toast(ToastKind::Error, format!("Delete failed: {err}"), cx);
+                });
+            }
+        }
+    }
+
+    pub(super) fn delete_group(&mut self, id: &str, cx: &mut Context<Self>) {
+        let res = {
+            let s = app_store(cx).read(cx);
+            s.tokio_rt.block_on(
+                s.app_state
+                    .ssh_service
+                    .delete_ssh_group(id, DeleteGroupAction::MoveToUngrouped),
+            )
+        };
+        match res {
+            Ok(()) => {
+                self.pending_delete_group_id = None;
+                self.reload(cx);
+                app_store(cx).update(cx, |s, cx| {
+                    s.push_toast(ToastKind::Info, "SSH group deleted", cx);
+                });
+                cx.notify();
+            }
+            Err(err) => {
+                app_store(cx).update(cx, |s, cx| {
+                    s.push_toast(ToastKind::Error, format!("Delete failed: {err}"), cx);
+                });
+            }
+        }
+    }
+
+    pub(super) fn import_config_host(&mut self, host: &SSHConfigHost, cx: &mut Context<Self>) {
+        let username = host
+            .user
+            .clone()
+            .unwrap_or_else(|| std::env::var("USER").unwrap_or_else(|_| "root".to_string()));
+        let req = CreateSSHProfileRequest {
+            name: host.name.clone(),
+            host: host.hostname.clone(),
+            port: Some(host.port),
+            username,
+            group_id: None,
+            auth_method: AuthMethod::Password,
+            auth_data: AuthData::default(),
+            timeout: Some(30),
+            keep_alive: Some(true),
+            compression: Some(false),
+            proxy: None,
+            jump_hosts: None,
+            color: Some("#3b82f6".to_string()),
+            description: Some(format!("Imported from ~/.ssh/config ({})", host.name)),
+            command: None,
+            working_dir: None,
+            env: None,
+        };
+        let res = {
+            let s = app_store(cx).read(cx);
+            s.tokio_rt
+                .block_on(s.app_state.ssh_service.create_ssh_profile(req))
+        };
+        match res {
+            Ok(created) => {
+                self.reload(cx);
+                app_store(cx).update(cx, |s, cx| {
+                    s.push_toast(
+                        ToastKind::Success,
+                        format!("Imported '{}' — edit auth if needed", created.name),
+                        cx,
+                    );
+                });
+                cx.notify();
+            }
+            Err(err) => {
+                app_store(cx).update(cx, |s, cx| {
+                    s.push_toast(ToastKind::Error, format!("Import failed: {err}"), cx);
+                });
+            }
+        }
+    }
+}
+
+impl Focusable for SshProfileDrawer {
+    fn focus_handle(&self, cx: &gpui::App) -> FocusHandle {
+        self.search_input.read(cx).focus_handle(cx)
+    }
+}
+
+impl Render for SshProfileDrawer {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let query = self.search_input.read(cx).value().trim().to_lowercase();
+        let matches_profile = |p: &SSHProfile| {
+            query.is_empty()
+                || p.name.to_lowercase().contains(&query)
+                || p.host.to_lowercase().contains(&query)
+                || p.username.to_lowercase().contains(&query)
+        };
+
+        let mut sections: Vec<AnyElement> = Vec::new();
+
+        for grp in &self.groups {
+            let group_profiles: Vec<&SSHProfile> = self
+                .profiles
+                .iter()
+                .filter(|p| p.group_id.as_deref() == Some(&grp.base.id) && matches_profile(p))
+                .collect();
+            if !query.is_empty() && group_profiles.is_empty() {
+                continue;
+            }
+            sections.push(self.render_group_section(grp, group_profiles, cx));
+        }
+
+        let ungrouped: Vec<&SSHProfile> = self
+            .profiles
+            .iter()
+            .filter(|p| p.group_id.is_none() && matches_profile(p))
+            .collect();
+        if !ungrouped.is_empty() {
+            sections.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .px_2()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(TEXT_DIM))
+                            .child("Profiles"),
+                    )
+                    .children(
+                        ungrouped
+                            .into_iter()
+                            .map(|p| self.render_profile_item(p, cx)),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        let filtered_hosts: Vec<SSHConfigHost> = self
+            .config_hosts
+            .iter()
+            .filter(|h| {
+                query.is_empty()
+                    || h.name.to_lowercase().contains(&query)
+                    || h.hostname.to_lowercase().contains(&query)
+            })
+            .cloned()
+            .collect();
+        if !filtered_hosts.is_empty() {
+            sections.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .px_2()
+                            .pt_1()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(TEXT_DIM))
+                            .child("From ~/.ssh/config"),
+                    )
+                    .children(
+                        filtered_hosts
+                            .into_iter()
+                            .enumerate()
+                            .map(|(idx, host)| self.render_config_host_item(idx, host, cx)),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        let body = if sections.is_empty() {
+            empty_state(
+                "server",
+                "No SSH Profiles",
+                "Create your first SSH profile or add hosts to ~/.ssh/config.",
+                None,
+            )
+            .into_any_element()
+        } else {
+            div()
+                .p_3()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .children(sections)
+                .into_any_element()
+        };
+
+        Drawer::new("SSH Profiles", body)
+            .position(DrawerPosition::Left)
+            .icon("server")
+            .header_action(self.search_input.clone())
+            .footer(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .w_full()
+                    .child(
+                        Button::new("ssh-new-group", "New Group")
+                            .icon("folder-plus")
+                            .on_click(|_, cx| {
+                                app_store(cx).update(cx, |s, cx| {
+                                    s.open_ssh_group_editor(None, cx);
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("ssh-new-profile", "New Profile")
+                            .primary()
+                            .icon("plus")
+                            .on_click(|_, cx| {
+                                app_store(cx).update(cx, |s, cx| {
+                                    s.open_ssh_profile_editor(None, cx);
+                                });
+                            }),
+                    ),
+            )
+            .on_close(|_, cx| {
+                app_store(cx).update(cx, |s, cx| s.close_drawer(cx));
+            })
+    }
+}

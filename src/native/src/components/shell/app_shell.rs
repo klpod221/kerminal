@@ -8,6 +8,7 @@ use crate::components::security::DangerousCommandModal;
 use crate::components::settings::{
     AboutModal, BackupRestoreModal, FontSettingsModal, KeyboardShortcutsModal, ThemeSelectorModal,
 };
+use crate::components::sftp::SftpBrowserView;
 use crate::components::shell::{render_top_bar, CommandPaletteModal};
 use crate::components::ssh::{
     SshConfigPasswordModal, SshGroupModal, SshKeyManagerModal, SshKeyModal, SshProfileDrawer,
@@ -16,14 +17,13 @@ use crate::components::ssh::{
 use crate::components::terminal::{HistorySearchModal, SshHostKeyModal};
 use crate::components::terminal_profiles::{TerminalProfileDrawer, TerminalProfileModal};
 use crate::components::tunnels::{TunnelListModal, TunnelModal};
-use crate::shortcuts::ShortcutAction;
 use crate::state::{app_store, ActiveDrawer, ActiveModal, ActiveView, AuthGateState};
 use crate::theme::ui_tokens::*;
 use crate::ui::{
     context_menu_store, render_context_menu_overlay, render_toast_stack, ContextMenuStore,
     ContextMenuStoreHandle,
 };
-use crate::workspace::{workspace_store, PanelManagerView, SplitDirection};
+use crate::workspace::{workspace_store, PanelManagerView};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     div, rgb, AnyView, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
@@ -35,6 +35,7 @@ use gpui::{
 pub struct AppShell {
     focus_handle: FocusHandle,
     panel_manager: Entity<PanelManagerView>,
+    sftp_view: Option<Entity<SftpBrowserView>>,
     auth_gate_view: Option<Entity<MasterPasswordGate>>,
     active_drawer: Option<(ActiveDrawer, AnyView)>,
     active_modal: Option<(ActiveModal, AnyView)>,
@@ -191,6 +192,11 @@ impl AppShell {
                 };
             }
 
+            if store.read(cx).active_view == ActiveView::Sftp && this.sftp_view.is_none() {
+                let sftp = cx.new(SftpBrowserView::new);
+                this.sftp_view = Some(sftp);
+            }
+
             if next_focus.is_some() {
                 this.pending_focus = next_focus;
             }
@@ -201,6 +207,7 @@ impl AppShell {
         Self {
             focus_handle: cx.focus_handle(),
             panel_manager,
+            sftp_view: None,
             auth_gate_view,
             active_drawer: None,
             active_modal: None,
@@ -257,96 +264,7 @@ impl AppShell {
 
         let matched = store.read(cx).shortcuts.match_keystroke(&event.keystroke);
         if let Some(action) = matched {
-            let ws = workspace_store(cx);
-            let handled_workspace = match action {
-                ShortcutAction::SplitVertical => {
-                    let pid = ws.read(cx).active_panel_id.clone();
-                    if let Some(id) = pid {
-                        ws.update(cx, |w, cx| w.split_panel(&id, SplitDirection::Vertical, cx));
-                    }
-                    true
-                }
-                ShortcutAction::SplitHorizontal => {
-                    let pid = ws.read(cx).active_panel_id.clone();
-                    if let Some(id) = pid {
-                        ws.update(cx, |w, cx| w.split_panel(&id, SplitDirection::Horizontal, cx));
-                    }
-                    true
-                }
-                ShortcutAction::NewTab => {
-                    let def = ws.read(cx).default_profile();
-                    ws.update(cx, |w, cx| w.add_tab(None, def, cx));
-                    true
-                }
-                ShortcutAction::CloseTab => {
-                    ws.update(cx, |w, cx| w.close_active_tab(cx));
-                    true
-                }
-                ShortcutAction::NextTab => {
-                    ws.update(cx, |w, cx| w.next_tab(cx));
-                    true
-                }
-                ShortcutAction::ToggleBroadcast => {
-                    ws.update(cx, |w, cx| w.toggle_broadcast(cx));
-                    true
-                }
-                ShortcutAction::FocusNextPanel => {
-                    ws.update(cx, |w, cx| w.focus_adjacent_panel(true, cx));
-                    true
-                }
-                ShortcutAction::FocusPreviousPanel => {
-                    ws.update(cx, |w, cx| w.focus_adjacent_panel(false, cx));
-                    true
-                }
-                ShortcutAction::SwitchToTab1 => {
-                    ws.update(cx, |w, cx| w.select_tab_by_index(0, cx));
-                    true
-                }
-                ShortcutAction::SwitchToTab2 => {
-                    ws.update(cx, |w, cx| w.select_tab_by_index(1, cx));
-                    true
-                }
-                ShortcutAction::SwitchToTab3 => {
-                    ws.update(cx, |w, cx| w.select_tab_by_index(2, cx));
-                    true
-                }
-                ShortcutAction::SwitchToTab4 => {
-                    ws.update(cx, |w, cx| w.select_tab_by_index(3, cx));
-                    true
-                }
-                ShortcutAction::SwitchToTab5 => {
-                    ws.update(cx, |w, cx| w.select_tab_by_index(4, cx));
-                    true
-                }
-                ShortcutAction::SwitchToTab6 => {
-                    ws.update(cx, |w, cx| w.select_tab_by_index(5, cx));
-                    true
-                }
-                ShortcutAction::SwitchToTab7 => {
-                    ws.update(cx, |w, cx| w.select_tab_by_index(6, cx));
-                    true
-                }
-                ShortcutAction::SwitchToTab8 => {
-                    ws.update(cx, |w, cx| w.select_tab_by_index(7, cx));
-                    true
-                }
-                ShortcutAction::SwitchToTab9 => {
-                    ws.update(cx, |w, cx| w.select_tab_by_index(8, cx));
-                    true
-                }
-                ShortcutAction::OpenWorkspace => {
-                    ws.update(cx, |w, cx| w.ensure_initial_tab(cx));
-                    store.update(cx, |s, cx| s.set_active_view(ActiveView::Workspace, cx));
-                    true
-                }
-                _ => false,
-            };
-
-            if !handled_workspace {
-                store.update(cx, |s, cx| s.execute_shortcut(action, cx));
-            } else if store.read(cx).active_modal == ActiveModal::CommandPalette {
-                store.update(cx, |s, cx| s.close_modal(cx));
-            }
+            store.update(cx, |s, cx| s.execute_shortcut(action, cx));
             cx.stop_propagation();
         }
     }
@@ -391,16 +309,26 @@ impl Render for AppShell {
                 .text_sm()
                 .text_color(rgb(TEXT_MUTED))
                 .child("Dashboard — scheduled in Phase 7 (press Ctrl+T or click Workspace to open a terminal)"),
-            ActiveView::Sftp => div()
-                .flex_1()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(rgb(BG_PRIMARY))
-                .text_sm()
-                .text_color(rgb(TEXT_MUTED))
-                .child("Dual-Pane SFTP Browser — scheduled in Phase 6"),
+            ActiveView::Sftp => {
+                if let Some(sftp) = &self.sftp_view {
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .size_full()
+                        .child(sftp.clone())
+                } else {
+                    div()
+                        .flex_1()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(rgb(BG_PRIMARY))
+                        .text_sm()
+                        .text_color(rgb(TEXT_MUTED))
+                        .child("Loading SFTP Browser...")
+                }
+            }
         };
 
         let context_menu = render_context_menu_overlay(window, cx);
@@ -415,7 +343,18 @@ impl Render for AppShell {
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_global_key_down))
             .when(unlocked, |el| {
-                el.child(render_top_bar(cx)).child(main_content)
+                let drawer_view = self.active_drawer.as_ref().map(|(_, v)| v.clone());
+                el.child(render_top_bar(cx)).child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .child(main_content)
+                        .when_some(drawer_view, |inner, drawer| inner.child(drawer)),
+                )
             })
             .when_some(
                 if !unlocked {
@@ -424,14 +363,6 @@ impl Render for AppShell {
                     None
                 },
                 |el, gate| el.child(gate),
-            )
-            .when_some(
-                if unlocked {
-                    self.active_drawer.as_ref().map(|(_, v)| v.clone())
-                } else {
-                    None
-                },
-                |el, drawer| el.child(drawer),
             )
             .when_some(self.active_modal.as_ref().map(|(_, v)| v.clone()), |el, modal| {
                 el.child(modal)

@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ToastKind};
-use crate::theme::ui_tokens::*;
-use crate::ui::{Button, Modal, TextInput, TextInputAction};
+use crate::ui::{field_label, form_field, Button, Modal, TextInput, TextInputAction};
 use gpui::{
-    div, px, rgb, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
+    div, px, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
     Render, Styled, Window,
 };
 use kerminal_core::models::ssh::{CreateSSHKeyRequest, UpdateSSHKeyRequest};
@@ -187,14 +186,7 @@ impl Render for SshKeyModal {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_xs().text_color(rgb(TEXT_SECONDARY)).child("Key Name *"))
-                    .child(self.name_input.clone()),
-            )
+            .child(form_field("Key Name *", self.name_input.clone()))
             .child(
                 div()
                     .flex()
@@ -205,12 +197,7 @@ impl Render for SshKeyModal {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(TEXT_SECONDARY))
-                                    .child("Private Key *"),
-                            )
+                            .child(field_label("Private Key *"))
                             .child(
                                 Button::new("ssh-key-browse", "Browse File")
                                     .ghost()
@@ -222,32 +209,11 @@ impl Render for SshKeyModal {
                     )
                     .child(self.key_input.clone()),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(TEXT_SECONDARY))
-                            .child("Passphrase (Optional)"),
-                    )
-                    .child(self.passphrase_input.clone()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(TEXT_SECONDARY))
-                            .child("Description"),
-                    )
-                    .child(self.desc_input.clone()),
-            );
+            .child(form_field(
+                "Passphrase (Optional)",
+                self.passphrase_input.clone(),
+            ))
+            .child(form_field("Description", self.desc_input.clone()));
 
         let footer = div()
             .flex()

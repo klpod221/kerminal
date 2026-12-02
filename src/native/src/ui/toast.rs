@@ -21,28 +21,28 @@ pub fn render_toast_stack(toasts: &[ToastMessage], cx: &App) -> impl IntoElement
         .children(toasts.iter().map(|toast| {
             let (border, icon_bg, icon_name, icon_col) = match toast.kind {
                 ToastKind::Success => (
-                    rgba(0x15803d80),
-                    rgba(0x22c55e33),
+                    rgba(SUCCESS_BORDER),
+                    rgba(SUCCESS_BG),
                     "check",
-                    rgb(0x4ade80),
+                    rgb(SUCCESS_BRIGHT),
                 ),
                 ToastKind::Error => (
-                    rgba(0xb91c1c80),
-                    rgba(0xef444433),
+                    rgba(DANGER_BORDER),
+                    rgba(DANGER_BG_STRONG),
                     "x",
-                    rgb(0xf87171),
+                    rgb(DANGER_ICON),
                 ),
                 ToastKind::Warning => (
-                    rgba(0xa1620780),
-                    rgba(0xeab30833),
+                    rgba(WARNING_BORDER),
+                    rgba(WARNING_BG),
                     "triangle-alert",
-                    rgb(0xfacc15),
+                    rgb(WARNING_TEXT),
                 ),
                 ToastKind::Info => (
-                    rgba(0x1d4ed880),
-                    rgba(0x3b82f633),
+                    rgba(INFO_BORDER),
+                    rgba(BLUE_500_20),
                     "info",
-                    rgb(0x60a5fa),
+                    rgb(BLUE_400),
                 ),
             };
             let toast_id = toast.id;

@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ToastKind};
-use crate::theme::ui_tokens::*;
-use crate::ui::{Button, Modal, TextInput, TextInputAction};
+use crate::ui::{alert_box, form_field, AlertKind, Button, Modal, TextInput, TextInputAction};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement,
-    ParentElement, Render, Styled, Window,
+    div, px, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
+    Render, Styled, Window,
 };
 
 /// Change Master Password modal matching `MasterPasswordChange.vue`.
@@ -95,48 +94,11 @@ impl Render for MasterPasswordChangeModal {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_xs().text_color(rgb(TEXT_SECONDARY)).child("Current Password"))
-                    .child(self.old_pw.clone()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_xs().text_color(rgb(TEXT_SECONDARY)).child("New Password"))
-                    .child(self.new_pw.clone()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(TEXT_SECONDARY))
-                            .child("Confirm New Password"),
-                    )
-                    .child(self.confirm_pw.clone()),
-            )
+            .child(form_field("Current Password", self.old_pw.clone()))
+            .child(form_field("New Password", self.new_pw.clone()))
+            .child(form_field("Confirm New Password", self.confirm_pw.clone()))
             .when_some(self.error_message.clone(), |el, err| {
-                el.child(
-                    div()
-                        .px_3()
-                        .py_2()
-                        .rounded_md()
-                        .bg(rgba(0xef444422))
-                        .border_1()
-                        .border_color(rgba(0xef444455))
-                        .text_xs()
-                        .text_color(rgb(0xfca5a5))
-                        .child(err),
-                )
+                el.child(alert_box(AlertKind::Error, err))
             });
 
         let footer = div()

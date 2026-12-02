@@ -8,5 +8,6 @@ pub fn icon(name: &'static str, size_px: f32, color: impl Into<Hsla>) -> Svg {
     svg()
         .path(format!("icons/{name}.svg"))
         .size(px(size_px))
+        .flex_shrink_0()
         .text_color(color)
 }

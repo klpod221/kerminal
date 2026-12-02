@@ -1,12 +1,12 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::state::{app_store, ActiveDrawer, ToastKind};
+mod menus;
+
+use crate::state::{app_store, ToastKind};
 use crate::theme::ui_tokens::*;
-use crate::ui::{
-    context_menu_store, icon, parse_hex_color, Button, ContextMenuItem,
-};
-use crate::workspace::layout::{BroadcastScope, Panel, SplitDirection, TabStatus};
+use crate::ui::{icon, parse_hex_color, Button};
+use crate::workspace::layout::{Panel, SplitDirection, TabStatus};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -14,6 +14,7 @@ use gpui::{
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
+use menus::{open_add_tab_menu, open_broadcast_scope_menu, open_tab_context_menu};
 
 #[derive(Clone)]
 pub struct DraggedTab {
@@ -32,9 +33,9 @@ impl Render for DraggedTabGhost {
             .px_3()
             .py_1p5()
             .rounded_lg()
-            .bg(rgba(0x171717f0))
+            .bg(rgba(GHOST_BG))
             .border_1()
-            .border_color(rgba(0x74c7ec66))
+            .border_color(rgba(BORDER_ACCENT_ACTIVE_RGBA))
             .shadow_lg()
             .flex()
             .items_center()
@@ -51,18 +52,18 @@ impl Render for DraggedTabGhost {
 
 fn latency_badge_color(ms: u64) -> u32 {
     if ms < 100 {
-        0x34d399
+        SUCCESS_TEXT
     } else if ms < 300 {
-        0xfbbf24
+        AMBER_TEXT
     } else {
-        0xf87171
+        DANGER_ICON
     }
 }
 
 fn render_tab_status_icon(status: &TabStatus, is_active: bool) -> impl IntoElement {
     match status {
         TabStatus::Disconnected(_) => icon("unplug", 13.0, rgb(TEXT_DIM)).into_any_element(),
-        TabStatus::Error(_) => icon("triangle-alert", 13.0, rgb(0xef4444)).into_any_element(),
+        TabStatus::Error(_) => icon("triangle-alert", 13.0, rgb(DANGER_SOLID)).into_any_element(),
         TabStatus::Connected | TabStatus::Connecting => {
             let icon_col = if is_active {
                 rgb(BLUE_400)
@@ -84,7 +85,7 @@ fn render_tab_status_icon(status: &TabStatus, is_active: bool) -> impl IntoEleme
                             .w(px(6.0))
                             .h(px(6.0))
                             .rounded_full()
-                            .bg(rgb(0x22c55e))
+                            .bg(rgb(SUCCESS_DOT))
                             .border_1()
                             .border_color(rgb(BG_PRIMARY)),
                     )
@@ -94,7 +95,12 @@ fn render_tab_status_icon(status: &TabStatus, is_active: bool) -> impl IntoEleme
     }
 }
 
-pub fn render_tab_bar(panel: &Panel, is_active: bool, panel_count: usize, cx: &App) -> impl IntoElement {
+pub fn render_tab_bar(
+    panel: &Panel,
+    is_active: bool,
+    panel_count: usize,
+    cx: &App,
+) -> impl IntoElement {
     let ws = workspace_store(cx);
     let ws_read = ws.read(cx);
     let broadcast_enabled = ws_read.broadcast.is_enabled;
@@ -126,7 +132,6 @@ pub fn render_tab_bar(panel: &Panel, is_active: bool, panel_count: usize, cx: &A
             ))
         })
         .child(
-            // Scrollable tabs + Add Tab button
             div()
                 .id(SharedString::from(format!("tabs-scroll-{}", panel.id)))
                 .flex_1()
@@ -192,7 +197,7 @@ pub fn render_tab_bar(panel: &Panel, is_active: bool, panel_count: usize, cx: &A
                                     .left_0()
                                     .right_0()
                                     .h(px(2.0))
-                                    .bg(rgb(0x3b82f6)),
+                                    .bg(rgb(TAB_ACTIVE_INDICATOR)),
                             )
                         })
                         .on_drag(drag_payload, |dragged, _, _, cx| {
@@ -201,7 +206,10 @@ pub fn render_tab_bar(panel: &Panel, is_active: bool, panel_count: usize, cx: &A
                             })
                         })
                         .drag_over::<DraggedTab>(|style, _, _, _| {
-                            style.bg(rgba(0x3b82f61c)).border_l_2().border_color(rgb(ACCENT_BLUE))
+                            style
+                                .bg(rgba(DROP_ZONE_BG))
+                                .border_l_2()
+                                .border_color(rgb(ACCENT_BLUE))
                         })
                         .on_drop::<DraggedTab>(move |dragged, _, cx| {
                             ws_drop.update(cx, |w, cx| {
@@ -223,60 +231,14 @@ pub fn render_tab_bar(panel: &Panel, is_active: bool, panel_count: usize, cx: &A
                             cx.stop_propagation();
                         })
                         .on_mouse_down(MouseButton::Right, move |event, _, cx| {
-                            let ws_dup = workspace_store(cx);
-                            let ws_others = ws_dup.clone();
-                            let ws_right = ws_dup.clone();
-                            let ws_move = ws_dup.clone();
-                            let p1 = pid_ctx.clone();
-                            let t1 = tid_ctx.clone();
-                            let p2 = pid_ctx.clone();
-                            let t2 = tid_ctx.clone();
-                            let p3 = pid_ctx.clone();
-                            let t3 = tid_ctx.clone();
-                            let p4 = pid_ctx.clone();
-                            let t4 = tid_ctx.clone();
-
-                            let mut items = vec![
-                                ContextMenuItem::new("dup", "Duplicate Tab", move |_, cx| {
-                                    ws_dup.update(cx, |w, cx| w.duplicate_tab(&p1, &t1, cx));
-                                })
-                                .icon("copy-plus"),
-                            ];
-                            if tab_count > 1 {
-                                items.push(
-                                    ContextMenuItem::new("move-new", "Move to New Panel", move |_, cx| {
-                                        ws_move.update(cx, |w, cx| {
-                                            w.move_tab_to_new_panel(&p4, &t4, cx)
-                                        });
-                                    })
-                                    .icon("arrow-right-from-line"),
-                                );
-                                items.push(
-                                    ContextMenuItem::new("close-others", "Close Others", move |_, cx| {
-                                        ws_others.update(cx, |w, cx| {
-                                            w.close_other_tabs(&p2, &t2, cx)
-                                        });
-                                    })
-                                    .icon("x")
-                                    .divider_before(),
-                                );
-                                if tab_idx + 1 < tab_count {
-                                    items.push(
-                                        ContextMenuItem::new(
-                                            "close-right",
-                                            "Close to Right",
-                                            move |_, cx| {
-                                                ws_right.update(cx, |w, cx| {
-                                                    w.close_tabs_to_right(&p3, &t3, cx)
-                                                });
-                                            },
-                                        )
-                                        .icon("x"),
-                                    );
-                                }
-                            }
-                            let pos = event.position;
-                            context_menu_store(cx).update(cx, |m, cx| m.show(pos, items, cx));
+                            open_tab_context_menu(
+                                event.position,
+                                &pid_ctx,
+                                &tid_ctx,
+                                tab_idx,
+                                tab_count,
+                                cx,
+                            );
                             cx.stop_propagation();
                         })
                         .child(render_tab_status_icon(&tab.status, is_tab_active))
@@ -310,7 +272,7 @@ pub fn render_tab_bar(panel: &Panel, is_active: bool, panel_count: usize, cx: &A
                                 .p_0p5()
                                 .rounded_sm()
                                 .cursor_pointer()
-                                .hover(|s| s.bg(rgba(0xef444433)))
+                                .hover(|s| s.bg(rgba(DANGER_BG_STRONG)))
                                 .child(icon("x", 11.0, rgb(TEXT_DIM)))
                                 .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                     ws_close.update(cx, |w, cx| {
@@ -343,65 +305,12 @@ pub fn render_tab_bar(panel: &Panel, is_active: bool, panel_count: usize, cx: &A
                             cx.stop_propagation();
                         })
                         .on_mouse_down(MouseButton::Right, move |event, _, cx| {
-                            let mut items = Vec::new();
-                            let ws_def = workspace_store(cx);
-                            let p_def = pid_menu.clone();
-                            items.push(
-                                ContextMenuItem::new("default-shell", "Default Shell", move |_, cx| {
-                                    ws_def.update(cx, |w, cx| {
-                                        w.add_tab(Some(p_def.clone()), None, cx)
-                                    });
-                                })
-                                .icon("terminal"),
-                            );
-
-                            for (idx, prof) in profiles.iter().enumerate() {
-                                let ws_p = workspace_store(cx);
-                                let p_id = pid_menu.clone();
-                                let prof_clone = prof.clone();
-                                let label = if prof.is_default {
-                                    format!("{} (Default)", prof.name)
-                                } else {
-                                    prof.name.clone()
-                                };
-                                let mut item = ContextMenuItem::new(
-                                    format!("prof-{idx}"),
-                                    label,
-                                    move |_, cx| {
-                                        ws_p.update(cx, |w, cx| {
-                                            w.add_tab(
-                                                Some(p_id.clone()),
-                                                Some(prof_clone.clone()),
-                                                cx,
-                                            )
-                                        });
-                                    },
-                                )
-                                .icon("terminal");
-                                if idx == 0 {
-                                    item = item.divider_before();
-                                }
-                                items.push(item);
-                            }
-
-                            items.push(
-                                ContextMenuItem::new("manage-prof", "Manage Profiles...", |_, cx| {
-                                    app_store(cx).update(cx, |s, cx| {
-                                        s.open_drawer(ActiveDrawer::TerminalProfiles, cx);
-                                    });
-                                })
-                                .icon("settings")
-                                .divider_before(),
-                            );
-
-                            let pos = event.position;
-                            context_menu_store(cx).update(cx, |m, cx| m.show(pos, items, cx));
+                            open_add_tab_menu(event.position, &pid_menu, &profiles, cx);
                             cx.stop_propagation();
                         })
                 }),
         )
         .child(
-            // Panel action buttons on the right
             div()
                 .flex()
                 .items_center()
@@ -480,40 +389,7 @@ pub fn render_tab_bar(panel: &Panel, is_active: bool, panel_count: usize, cx: &A
                             cx.stop_propagation();
                         })
                         .on_mouse_down(MouseButton::Right, move |event, _, cx| {
-                            let ws_w = workspace_store(cx);
-                            let ws_p = ws_w.clone();
-                            let items = vec![
-                                ContextMenuItem::new(
-                                    "bc-ws",
-                                    if broadcast_scope == BroadcastScope::Workspace {
-                                        "Scope: Workspace (Active)"
-                                    } else {
-                                        "Scope: Workspace"
-                                    },
-                                    move |_, cx| {
-                                        ws_w.update(cx, |w, cx| {
-                                            w.set_broadcast_scope(BroadcastScope::Workspace, cx)
-                                        });
-                                    },
-                                )
-                                .icon("layout-grid"),
-                                ContextMenuItem::new(
-                                    "bc-panel",
-                                    if broadcast_scope == BroadcastScope::Panel {
-                                        "Scope: Current Panel (Active)"
-                                    } else {
-                                        "Scope: Current Panel"
-                                    },
-                                    move |_, cx| {
-                                        ws_p.update(cx, |w, cx| {
-                                            w.set_broadcast_scope(BroadcastScope::Panel, cx)
-                                        });
-                                    },
-                                )
-                                .icon("panel-right-open"),
-                            ];
-                            let pos = event.position;
-                            context_menu_store(cx).update(cx, |m, cx| m.show(pos, items, cx));
+                            open_broadcast_scope_menu(event.position, broadcast_scope, cx);
                             cx.stop_propagation();
                         })
                 })
@@ -532,7 +408,7 @@ pub fn render_tab_bar(panel: &Panel, is_active: bool, panel_count: usize, cx: &A
                             },
                             14.0,
                             if guard_enabled {
-                                rgb(0x34d399)
+                                rgb(SUCCESS_TEXT)
                             } else {
                                 rgb(TEXT_DIM)
                             },

@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, AuthGateState, ToastKind};
-use crate::theme::ui_tokens::*;
-use crate::ui::{icon, Button, Modal, TextInput, TextInputAction};
+use crate::ui::{alert_box, form_field, AlertKind, Button, Modal, TextInput, TextInputAction};
 use gpui::{
-    div, px, rgb, rgba, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement,
-    ParentElement, Render, Styled, Window,
+    div, px, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
+    Render, Styled, Window,
 };
 
 /// Confirmation modal requiring the user to type `RESET` before wiping encrypted credentials.
@@ -76,38 +75,11 @@ impl Render for ResetConfirmModal {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .p_3()
-                    .rounded_lg()
-                    .bg(rgba(0xef444418))
-                    .border_1()
-                    .border_color(rgba(0xef444455))
-                    .flex()
-                    .items_start()
-                    .gap_2p5()
-                    .child(icon("triangle-alert", 16.0, rgb(0xf87171)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_xs()
-                            .text_color(rgb(0xfca5a5))
-                            .child("Resetting your master password permanently erases encrypted SSH passwords, private keys, and sync credentials. This action cannot be undone."),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(TEXT_SECONDARY))
-                            .child("Type RESET to confirm"),
-                    )
-                    .child(self.confirm_input.clone()),
-            );
+            .child(alert_box(
+                AlertKind::Error,
+                "Resetting your master password permanently erases encrypted SSH passwords, private keys, and sync credentials. This action cannot be undone.",
+            ))
+            .child(form_field("Type RESET to confirm", self.confirm_input.clone()));
 
         let footer = div()
             .flex()
