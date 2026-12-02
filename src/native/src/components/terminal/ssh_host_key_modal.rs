@@ -4,6 +4,7 @@
 use crate::state::{app_store, ToastKind};
 use crate::theme::ui_tokens::*;
 use crate::ui::{icon, Badge, Button, Modal};
+use crate::workspace::workspace_store;
 use gpui::{
     div, px, rgb, rgba, Context, FontWeight, IntoElement, ParentElement, Render, Styled, Window,
 };
@@ -44,6 +45,8 @@ impl SshHostKeyModal {
                 let store = app_store(cx);
                 match res {
                     Ok(Ok(_)) => {
+                        let retry_prof = pending.retry_profile.clone();
+                        let retry_cfg = pending.retry_config_host.clone();
                         store.update(cx, |s, cx| {
                             s.push_toast(
                                 ToastKind::Success,
@@ -52,6 +55,12 @@ impl SshHostKeyModal {
                             );
                             s.close_modal(cx);
                         });
+                        if let Some(prof) = retry_prof {
+                            workspace_store(cx).update(cx, |w, cx| w.add_ssh_tab(prof, cx));
+                        } else if let Some((host_cfg, pw)) = retry_cfg {
+                            workspace_store(cx)
+                                .update(cx, |w, cx| w.add_ssh_config_tab(host_cfg, pw, cx));
+                        }
                     }
                     Ok(Err(e)) => {
                         store.update(cx, |s, cx| {

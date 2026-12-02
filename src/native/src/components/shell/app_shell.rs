@@ -1,15 +1,23 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::components::auth::{
+    MasterPasswordChangeModal, MasterPasswordGate, MasterPasswordSettingsModal, ResetConfirmModal,
+};
 use crate::components::security::DangerousCommandModal;
 use crate::components::settings::{
     AboutModal, BackupRestoreModal, FontSettingsModal, KeyboardShortcutsModal, ThemeSelectorModal,
 };
 use crate::components::shell::{render_top_bar, CommandPaletteModal};
+use crate::components::ssh::{
+    SshConfigPasswordModal, SshGroupModal, SshKeyManagerModal, SshKeyModal, SshProfileDrawer,
+    SshProfileModal,
+};
 use crate::components::terminal::{HistorySearchModal, SshHostKeyModal};
 use crate::components::terminal_profiles::{TerminalProfileDrawer, TerminalProfileModal};
+use crate::components::tunnels::{TunnelListModal, TunnelModal};
 use crate::shortcuts::ShortcutAction;
-use crate::state::{app_store, ActiveDrawer, ActiveModal, ActiveView};
+use crate::state::{app_store, ActiveDrawer, ActiveModal, ActiveView, AuthGateState};
 use crate::theme::ui_tokens::*;
 use crate::ui::{
     context_menu_store, render_context_menu_overlay, render_toast_stack, ContextMenuStore,
@@ -23,10 +31,11 @@ use gpui::{
 };
 
 /// Root shell composing `TopBar`, active view (`PanelManagerView` / `Dashboard` / `SFTP`),
-/// lazy `ActiveDrawer`, lazy `ActiveModal`, `ContextMenu`, and toast stack.
+/// `MasterPasswordGate`, lazy `ActiveDrawer`, lazy `ActiveModal`, `ContextMenu`, and toast stack.
 pub struct AppShell {
     focus_handle: FocusHandle,
     panel_manager: Entity<PanelManagerView>,
+    auth_gate_view: Option<Entity<MasterPasswordGate>>,
     active_drawer: Option<(ActiveDrawer, AnyView)>,
     active_modal: Option<(ActiveModal, AnyView)>,
     pending_focus: Option<FocusHandle>,
@@ -40,16 +49,44 @@ impl AppShell {
 
         let panel_manager = cx.new(PanelManagerView::new);
         let store = app_store(cx);
+        let initial_gate = store.read(cx).auth_gate;
+        let auth_gate_view = if initial_gate != AuthGateState::Unlocked {
+            Some(cx.new(MasterPasswordGate::new))
+        } else {
+            None
+        };
+        let initial_focus = auth_gate_view
+            .as_ref()
+            .map(|v| v.read(cx).focus_handle(cx));
+
         cx.observe(&store, |this, store, cx| {
+            let mut next_focus = None;
+            let gate = store.read(cx).auth_gate;
+            if gate != AuthGateState::Unlocked {
+                if this.auth_gate_view.is_none() {
+                    let v = cx.new(MasterPasswordGate::new);
+                    next_focus = Some(v.read(cx).focus_handle(cx));
+                    this.auth_gate_view = Some(v);
+                }
+            } else if this.auth_gate_view.is_some() {
+                this.auth_gate_view = None;
+                next_focus = workspace_store(cx)
+                    .read(cx)
+                    .active_terminal_focus_handle(cx);
+            }
+
             let desired_drawer = store.read(cx).active_drawer;
             let current_drawer = this.active_drawer.as_ref().map(|(d, _)| *d);
-            let mut next_focus = None;
-
             if current_drawer != Some(desired_drawer) {
                 this.active_drawer = match desired_drawer {
                     ActiveDrawer::None => None,
                     ActiveDrawer::TerminalProfiles => {
                         let entity = cx.new(TerminalProfileDrawer::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_drawer, AnyView::from(entity)))
+                    }
+                    ActiveDrawer::SshProfiles => {
+                        let entity = cx.new(SshProfileDrawer::new);
                         next_focus = Some(entity.read(cx).focus_handle(cx));
                         Some((desired_drawer, AnyView::from(entity)))
                     }
@@ -104,6 +141,53 @@ impl AppShell {
                         next_focus = Some(entity.read(cx).focus_handle(cx));
                         Some((desired_modal, AnyView::from(entity)))
                     }
+                    ActiveModal::MasterPasswordSettings => Some((
+                        desired_modal,
+                        AnyView::from(cx.new(MasterPasswordSettingsModal::new)),
+                    )),
+                    ActiveModal::MasterPasswordChange => {
+                        let entity = cx.new(MasterPasswordChangeModal::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_modal, AnyView::from(entity)))
+                    }
+                    ActiveModal::ResetMasterPassword => {
+                        let entity = cx.new(ResetConfirmModal::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_modal, AnyView::from(entity)))
+                    }
+                    ActiveModal::SshProfileEditor => {
+                        let entity = cx.new(SshProfileModal::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_modal, AnyView::from(entity)))
+                    }
+                    ActiveModal::SshGroupEditor => {
+                        let entity = cx.new(SshGroupModal::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_modal, AnyView::from(entity)))
+                    }
+                    ActiveModal::SshConfigPassword => {
+                        let entity = cx.new(SshConfigPasswordModal::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_modal, AnyView::from(entity)))
+                    }
+                    ActiveModal::SshKeyManager => Some((
+                        desired_modal,
+                        AnyView::from(cx.new(SshKeyManagerModal::new)),
+                    )),
+                    ActiveModal::SshKeyEditor => {
+                        let entity = cx.new(SshKeyModal::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_modal, AnyView::from(entity)))
+                    }
+                    ActiveModal::TunnelList => Some((
+                        desired_modal,
+                        AnyView::from(cx.new(TunnelListModal::new)),
+                    )),
+                    ActiveModal::TunnelEditor => {
+                        let entity = cx.new(TunnelModal::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_modal, AnyView::from(entity)))
+                    }
                 };
             }
 
@@ -117,9 +201,10 @@ impl AppShell {
         Self {
             focus_handle: cx.focus_handle(),
             panel_manager,
+            auth_gate_view,
             active_drawer: None,
             active_modal: None,
-            pending_focus: None,
+            pending_focus: initial_focus,
         }
     }
 
@@ -166,6 +251,10 @@ impl AppShell {
         }
 
         let store = app_store(cx);
+        if store.read(cx).auth_gate != AuthGateState::Unlocked {
+            return;
+        }
+
         let matched = store.read(cx).shortcuts.match_keystroke(&event.keystroke);
         if let Some(action) = matched {
             let ws = workspace_store(cx);
@@ -275,9 +364,13 @@ impl Render for AppShell {
             window.focus(&focus_handle);
         }
 
-        let (active_view, toasts) = {
+        let (active_view, toasts, unlocked) = {
             let s = app_store(cx).read(cx);
-            (s.active_view, s.toasts.clone())
+            (
+                s.active_view,
+                s.toasts.clone(),
+                s.auth_gate == AuthGateState::Unlocked,
+            )
         };
 
         let main_content = match active_view {
@@ -321,11 +414,25 @@ impl Render for AppShell {
             .bg(rgb(BG_PRIMARY))
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_global_key_down))
-            .child(render_top_bar(cx))
-            .child(main_content)
-            .when_some(self.active_drawer.as_ref().map(|(_, v)| v.clone()), |el, drawer| {
-                el.child(drawer)
+            .when(unlocked, |el| {
+                el.child(render_top_bar(cx)).child(main_content)
             })
+            .when_some(
+                if !unlocked {
+                    self.auth_gate_view.clone()
+                } else {
+                    None
+                },
+                |el, gate| el.child(gate),
+            )
+            .when_some(
+                if unlocked {
+                    self.active_drawer.as_ref().map(|(_, v)| v.clone())
+                } else {
+                    None
+                },
+                |el, drawer| el.child(drawer),
+            )
             .when_some(self.active_modal.as_ref().map(|(_, v)| v.clone()), |el, modal| {
                 el.child(modal)
             })

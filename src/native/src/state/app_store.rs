@@ -8,6 +8,7 @@ use crate::shortcuts::{ShortcutAction, ShortcutRegistry};
 use crate::theme::{CustomTheme, ThemePalette};
 use gpui::{App, Context, Entity, Global};
 use kerminal_core::core::ssh_host_key::SshHostKeyInspection;
+use kerminal_core::models::ssh::{SSHConfigHost, SSHProfile};
 use kerminal_core::models::terminal::WriteTerminalRequest;
 use kerminal_core::services::settings::SettingsStore;
 use kerminal_core::state::AppState;
@@ -22,9 +23,17 @@ pub enum ActiveView {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthGateState {
+    NeedsSetup,
+    Locked,
+    Unlocked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveDrawer {
     None,
     TerminalProfiles,
+    SshProfiles,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,9 +47,18 @@ pub enum ActiveModal {
     About,
     DangerousCommand,
     HistorySearch,
-    #[allow(dead_code)]
     SshHostKey,
     TerminalProfileEditor,
+    MasterPasswordSettings,
+    MasterPasswordChange,
+    ResetMasterPassword,
+    SshProfileEditor,
+    SshGroupEditor,
+    SshConfigPassword,
+    SshKeyManager,
+    SshKeyEditor,
+    TunnelList,
+    TunnelEditor,
 }
 
 #[derive(Debug, Clone)]
@@ -56,6 +74,8 @@ pub struct PendingSshHostKey {
     pub host: String,
     pub port: u16,
     pub inspection: SshHostKeyInspection,
+    pub retry_profile: Option<SSHProfile>,
+    pub retry_config_host: Option<(SSHConfigHost, Option<String>)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,10 +208,16 @@ pub struct AppStore {
     pub emitter: Arc<NativeEventEmitter>,
     pub settings: SettingsState,
     pub shortcuts: ShortcutRegistry,
+    pub auth_gate: AuthGateState,
     pub active_view: ActiveView,
     pub active_drawer: ActiveDrawer,
     pub active_modal: ActiveModal,
     pub editing_terminal_profile_id: Option<String>,
+    pub editing_ssh_profile_id: Option<String>,
+    pub editing_ssh_group_id: Option<String>,
+    pub editing_ssh_key_id: Option<String>,
+    pub editing_tunnel_id: Option<String>,
+    pub pending_ssh_config_host: Option<SSHConfigHost>,
     pub active_terminal_id: Option<String>,
     pub pending_dangerous_command: Option<PendingDangerousCommand>,
     pub pending_ssh_host_key: Option<PendingSshHostKey>,
@@ -213,16 +239,68 @@ impl AppStore {
             emitter,
             settings,
             shortcuts,
+            auth_gate: AuthGateState::Unlocked,
             active_view: ActiveView::Workspace,
             active_drawer: ActiveDrawer::None,
             active_modal: ActiveModal::None,
             editing_terminal_profile_id: None,
+            editing_ssh_profile_id: None,
+            editing_ssh_group_id: None,
+            editing_ssh_key_id: None,
+            editing_tunnel_id: None,
+            pending_ssh_config_host: None,
             active_terminal_id: None,
             pending_dangerous_command: None,
             pending_ssh_host_key: None,
             toasts: Vec::new(),
             next_toast_id: 1,
         }
+    }
+
+    pub fn check_auth_status(&mut self, cx: &mut Context<Self>) {
+        let auth = &self.app_state.auth_service;
+        let status_res = self
+            .tokio_rt
+            .block_on(auth.get_master_password_status());
+
+        self.auth_gate = match status_res {
+            Ok(val) => {
+                let is_setup = val.get("isSetup").and_then(|v| v.as_bool()).unwrap_or(false);
+                let is_unlocked = val
+                    .get("isUnlocked")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                if !is_setup {
+                    AuthGateState::NeedsSetup
+                } else if is_unlocked {
+                    AuthGateState::Unlocked
+                } else {
+                    match self.tokio_rt.block_on(auth.try_auto_unlock()) {
+                        Ok(true) => AuthGateState::Unlocked,
+                        _ => AuthGateState::Locked,
+                    }
+                }
+            }
+            Err(_) => AuthGateState::NeedsSetup,
+        };
+        cx.notify();
+    }
+
+    pub fn set_auth_unlocked(&mut self, cx: &mut Context<Self>) {
+        self.auth_gate = AuthGateState::Unlocked;
+        self.active_modal = ActiveModal::None;
+        self.active_drawer = ActiveDrawer::None;
+        cx.notify();
+    }
+
+    pub fn lock_session(&mut self, cx: &mut Context<Self>) {
+        self.tokio_rt
+            .block_on(self.app_state.auth_service.lock_session());
+        self.auth_gate = AuthGateState::Locked;
+        self.active_modal = ActiveModal::None;
+        self.active_drawer = ActiveDrawer::None;
+        self.push_toast(ToastKind::Info, "Vault locked", cx);
+        cx.notify();
     }
 
     pub fn set_active_view(&mut self, view: ActiveView, cx: &mut Context<Self>) {
@@ -267,10 +345,49 @@ impl AppStore {
         cx.notify();
     }
 
+    pub fn open_ssh_profile_editor(
+        &mut self,
+        profile_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.editing_ssh_profile_id = profile_id;
+        self.active_modal = ActiveModal::SshProfileEditor;
+        cx.notify();
+    }
+
+    pub fn open_ssh_group_editor(&mut self, group_id: Option<String>, cx: &mut Context<Self>) {
+        self.editing_ssh_group_id = group_id;
+        self.active_modal = ActiveModal::SshGroupEditor;
+        cx.notify();
+    }
+
+    pub fn open_ssh_key_editor(&mut self, key_id: Option<String>, cx: &mut Context<Self>) {
+        self.editing_ssh_key_id = key_id;
+        self.active_modal = ActiveModal::SshKeyEditor;
+        cx.notify();
+    }
+
+    pub fn open_tunnel_editor(&mut self, tunnel_id: Option<String>, cx: &mut Context<Self>) {
+        self.editing_tunnel_id = tunnel_id;
+        self.active_modal = ActiveModal::TunnelEditor;
+        cx.notify();
+    }
+
+    pub fn open_ssh_config_password(&mut self, host: SSHConfigHost, cx: &mut Context<Self>) {
+        self.pending_ssh_config_host = Some(host);
+        self.active_modal = ActiveModal::SshConfigPassword;
+        cx.notify();
+    }
+
     pub fn close_modal(&mut self, cx: &mut Context<Self>) {
         if self.active_modal != ActiveModal::None {
             self.active_modal = ActiveModal::None;
             self.editing_terminal_profile_id = None;
+            self.editing_ssh_profile_id = None;
+            self.editing_ssh_group_id = None;
+            self.editing_ssh_key_id = None;
+            self.editing_tunnel_id = None;
+            self.pending_ssh_config_host = None;
             self.pending_dangerous_command = None;
             self.pending_ssh_host_key = None;
             cx.notify();
@@ -357,7 +474,6 @@ impl AppStore {
         cx.notify();
     }
 
-    #[allow(dead_code)]
     pub fn open_ssh_host_key_modal(
         &mut self,
         pending: PendingSshHostKey,
@@ -467,6 +583,10 @@ impl AppStore {
             }
             ShortcutAction::HistorySearch => {
                 self.open_modal(ActiveModal::HistorySearch, cx);
+                return;
+            }
+            ShortcutAction::OpenSSHProfiles => {
+                self.open_drawer(ActiveDrawer::SshProfiles, cx);
                 return;
             }
             ShortcutAction::SplitVertical

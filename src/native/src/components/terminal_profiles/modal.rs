@@ -183,6 +183,7 @@ impl Render for TerminalProfileModal {
         let entity_save = cx.entity().clone();
 
         let body = div()
+            .p_4()
             .flex()
             .flex_col()
             .gap_3()

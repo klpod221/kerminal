@@ -63,7 +63,10 @@ fn main() {
                 if cx.windows().is_empty() {
                     let ws = workspace_store(cx);
                     ws.update(cx, |w, cx| w.close_all_terminals(cx));
-                    cx.quit();
+                    cx.spawn(async move |cx| {
+                        let _ = cx.update(|cx| cx.quit());
+                    })
+                    .detach();
                 }
             })
             .detach();
@@ -75,12 +78,15 @@ fn main() {
                     emitter_for_app.clone(),
                 )
             });
-            cx.set_global(AppStoreHandle(store));
+            store.update(cx, |s, cx| s.check_auth_status(cx));
+            cx.set_global(AppStoreHandle(store.clone()));
 
             let ws = cx.new(|cx| WorkspaceStore::new(ui_rx.clone(), cx));
             cx.set_global(WorkspaceStoreHandle(ws.clone()));
 
-            ws.update(cx, |w, cx| w.ensure_initial_tab(cx));
+            if store.read(cx).auth_gate == crate::state::AuthGateState::Unlocked {
+                ws.update(cx, |w, cx| w.ensure_initial_tab(cx));
+            }
 
             let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
             let window_options = WindowOptions {

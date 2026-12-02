@@ -3,13 +3,14 @@
 
 use crate::bridge::emitter::UiEvent;
 use crate::components::terminal::TerminalView;
-use crate::state::{app_store, ActiveView, ToastKind};
+use crate::state::{app_store, ActiveView, PendingSshHostKey, ToastKind};
 use crate::terminal::session::{PtyWriteCallback, TerminalSession};
 use crate::workspace::layout::{
     BroadcastScope, BroadcastState, DropEdge, Panel, PanelLayout, SplitDirection, Tab, TabStatus,
 };
 use crate::workspace::terminal_registry::{RegisteredTerminal, TerminalRegistry};
 use gpui::{App, AppContext, Context, Entity, FocusHandle, Focusable, Global};
+use kerminal_core::models::ssh::{SSHConfigHost, SSHProfile};
 use kerminal_core::models::terminal::profile::{
     CreateTerminalProfileRequest, TerminalProfile, UpdateTerminalProfileRequest,
 };
@@ -310,6 +311,265 @@ impl WorkspaceStore {
             s.set_active_view(ActiveView::Workspace, cx);
         });
         cx.notify();
+    }
+
+    pub fn add_ssh_tab(&mut self, profile: SSHProfile, cx: &mut Context<Self>) {
+        let title = profile.display_name();
+        let color = profile.color.clone();
+        let ssh_profile_id = Some(profile.base.id.clone());
+        let profile_id = profile.base.id.clone();
+        let host = profile.host.clone();
+        let port = profile.port;
+
+        let (app_state, tokio_rt, emitter) = {
+            let store = app_store(cx).read(cx);
+            (
+                store.app_state.clone(),
+                store.tokio_rt.clone(),
+                store.emitter.clone(),
+            )
+        };
+
+        let (panel_id, tab_id) = self.insert_connecting_tab(
+            title,
+            color,
+            ssh_profile_id,
+            None,
+            cx,
+        );
+
+        let (res_tx, res_rx) = async_channel::bounded::<Result<String, String>>(1);
+        let tm = app_state.terminal_manager.clone();
+        let ssh_svc = app_state.ssh_service.clone();
+        let em = emitter.clone();
+        tokio_rt.spawn(async move {
+            let out = tm
+                .create_ssh_terminal(&ssh_svc, profile_id, Some(em))
+                .await
+                .map(|r| r.terminal_id)
+                .map_err(|e| e.to_string());
+            let _ = res_tx.send(out).await;
+        });
+
+        self.attach_async_terminal(
+            panel_id,
+            tab_id,
+            res_rx,
+            host,
+            port,
+            Some(profile),
+            None,
+            cx,
+        );
+    }
+
+    pub fn add_ssh_config_tab(
+        &mut self,
+        host: SSHConfigHost,
+        password: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let title = host.name.clone();
+        let host_name = host.name.clone();
+        let target_host = host.hostname.clone();
+        let target_port = host.port;
+
+        let (app_state, tokio_rt, emitter) = {
+            let store = app_store(cx).read(cx);
+            (
+                store.app_state.clone(),
+                store.tokio_rt.clone(),
+                store.emitter.clone(),
+            )
+        };
+
+        let (panel_id, tab_id) = self.insert_connecting_tab(
+            title,
+            None,
+            None,
+            Some(host_name.clone()),
+            cx,
+        );
+
+        let (res_tx, res_rx) = async_channel::bounded::<Result<String, String>>(1);
+        let tm = app_state.terminal_manager.clone();
+        let em = emitter.clone();
+        let pw_for_task = password.clone();
+        tokio_rt.spawn(async move {
+            let out = tm
+                .create_ssh_config_terminal(host_name.clone(), Some(host_name), pw_for_task, Some(em))
+                .await
+                .map(|r| r.terminal_id)
+                .map_err(|e| e.to_string());
+            let _ = res_tx.send(out).await;
+        });
+
+        self.attach_async_terminal(
+            panel_id,
+            tab_id,
+            res_rx,
+            target_host,
+            target_port,
+            None,
+            Some((host, password)),
+            cx,
+        );
+    }
+
+    fn insert_connecting_tab(
+        &mut self,
+        title: String,
+        color: Option<String>,
+        ssh_profile_id: Option<String>,
+        ssh_config_host: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> (String, String) {
+        let panel_id = self.active_panel_id.clone().unwrap_or_else(|| {
+            let id = self.next_panel_id();
+            self.layout = Some(PanelLayout::Panel(Panel::new(id.clone())));
+            self.active_panel_id = Some(id.clone());
+            id
+        });
+        if self.layout.is_none() {
+            self.layout = Some(PanelLayout::Panel(Panel::new(panel_id.clone())));
+            self.active_panel_id = Some(panel_id.clone());
+        }
+
+        let tab_id = self.next_tab_id();
+        let tab = Tab {
+            id: tab_id.clone(),
+            title,
+            color,
+            profile_id: None,
+            ssh_profile_id,
+            ssh_config_host,
+            backend_terminal_id: None,
+            status: TabStatus::Connecting,
+            latency_ms: None,
+        };
+
+        if let Some(layout) = self.layout.as_mut() {
+            if let Some(panel) = layout.find_panel_mut(&panel_id) {
+                panel.tabs.push(tab);
+                panel.active_tab_id = Some(tab_id.clone());
+            }
+        }
+
+        self.active_panel_id = Some(panel_id.clone());
+        app_store(cx).update(cx, |s, cx| {
+            s.set_active_view(ActiveView::Workspace, cx);
+        });
+        cx.notify();
+        (panel_id, tab_id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn attach_async_terminal(
+        &self,
+        panel_id: String,
+        tab_id: String,
+        res_rx: async_channel::Receiver<Result<String, String>>,
+        host: String,
+        port: u16,
+        retry_profile: Option<SSHProfile>,
+        retry_config_host: Option<(SSHConfigHost, Option<String>)>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            let Ok(result) = res_rx.recv().await else {
+                return;
+            };
+            let _ = this.update(cx, |store, cx| match result {
+                Ok(backend_tid) => {
+                    let (app_state, tokio_rt, emitter) = {
+                        let s = app_store(cx).read(cx);
+                        (s.app_state.clone(), s.tokio_rt.clone(), s.emitter.clone())
+                    };
+                    let (wakeup_tx, wakeup_rx) = async_channel::bounded::<()>(1);
+                    let pty_write_cell: Arc<OnceLock<PtyWriteCallback>> = Arc::new(OnceLock::new());
+                    let tm_for_write = app_state.terminal_manager.clone();
+                    let rt_for_write = tokio_rt.clone();
+                    let tid_for_write = backend_tid.clone();
+                    let _ = pty_write_cell.set(Arc::new(move |text: String| {
+                        let manager = tm_for_write.clone();
+                        let tid = tid_for_write.clone();
+                        rt_for_write.spawn(async move {
+                            let _ = manager
+                                .write_to_terminal(WriteTerminalRequest {
+                                    terminal_id: tid,
+                                    data: text,
+                                })
+                                .await;
+                        });
+                    }));
+                    let pty_write_cb = pty_write_cell.get().expect("pty_write_cb").clone();
+                    let session = TerminalSession::new(80, 24, wakeup_tx, pty_write_cb);
+                    emitter.register_session(backend_tid.clone(), session.clone());
+
+                    let view = cx.new(|cx| {
+                        TerminalView::new(
+                            backend_tid.clone(),
+                            panel_id.clone(),
+                            session.clone(),
+                            app_state.terminal_manager.clone(),
+                            tokio_rt.clone(),
+                            wakeup_rx,
+                            cx,
+                        )
+                    });
+
+                    store.registry.insert(RegisteredTerminal {
+                        tab_id: tab_id.clone(),
+                        backend_terminal_id: backend_tid.clone(),
+                        session,
+                        view,
+                    });
+
+                    store.update_tab_by_id(&tab_id, |tab| {
+                        tab.backend_terminal_id = Some(backend_tid.clone());
+                        tab.status = TabStatus::Connected;
+                    });
+                    store.pending_focus_tab_id = Some(tab_id);
+                    app_store(cx).update(cx, |s, cx| {
+                        s.set_active_terminal_id(Some(backend_tid), cx);
+                    });
+                    cx.notify();
+                }
+                Err(err) => {
+                    let lower = err.to_lowercase();
+                    if lower.contains("unknown server key") || lower.contains("host key") {
+                        let rt = app_store(cx).read(cx).tokio_rt.clone();
+                        let h = host.clone();
+                        if let Ok(inspection) = rt.block_on(
+                            kerminal_core::core::ssh_host_key::inspect_host_key(&h, port, None),
+                        ) {
+                            store.close_tab(&panel_id, &tab_id, cx);
+                            app_store(cx).update(cx, |s, cx| {
+                                s.open_ssh_host_key_modal(
+                                    PendingSshHostKey {
+                                        host,
+                                        port,
+                                        inspection,
+                                        retry_profile,
+                                        retry_config_host,
+                                    },
+                                    cx,
+                                );
+                            });
+                            return;
+                        }
+                    }
+                    store.update_tab_by_id(&tab_id, |tab| {
+                        tab.status = TabStatus::Error(err.clone());
+                    });
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Error, format!("SSH connection failed: {err}"), cx);
+                    });
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn select_tab(&mut self, panel_id: &str, tab_id: &str, cx: &mut Context<Self>) {

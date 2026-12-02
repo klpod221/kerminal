@@ -72,6 +72,7 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
     let active_drawer = store.active_drawer;
     let active_modal = store.active_modal;
     let store_dash = store_entity.clone();
+    let store_ssh = store_entity.clone();
     let store_tp = store_entity.clone();
 
     div()
@@ -123,7 +124,15 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                     cx,
                 ))
                 .child(div().w(px(1.0)).h(px(20.0)).bg(rgb(BORDER_GRAY_700)))
-                .child(upcoming_icon_btn("top-ssh-profiles", "server", "SSH Profiles", cx))
+                .child(
+                    Button::icon_only("top-ssh-profiles", "server")
+                        .active(active_drawer == ActiveDrawer::SshProfiles)
+                        .on_click(move |_, cx| {
+                            store_ssh.update(cx, |s, cx| {
+                                s.open_drawer(ActiveDrawer::SshProfiles, cx);
+                            });
+                        }),
+                )
                 .child(
                     Button::icon_only("top-term-profiles", "terminal")
                         .active(active_drawer == ActiveDrawer::TerminalProfiles)
@@ -152,8 +161,20 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                 ))
                 .child(upcoming_icon_btn("top-saved-cmds", "file-code", "Saved Commands", cx))
                 .child(upcoming_icon_btn("top-recordings", "video", "Session Recordings", cx))
-                .child(upcoming_icon_btn("top-tunnels", "route", "SSH Tunnels", cx))
-                .child(upcoming_icon_btn("top-ssh-keys", "key", "SSH Keys", cx))
+                .child(modal_icon_btn(
+                    "top-tunnels",
+                    "route",
+                    active_modal == ActiveModal::TunnelList,
+                    ActiveModal::TunnelList,
+                    cx,
+                ))
+                .child(modal_icon_btn(
+                    "top-ssh-keys",
+                    "key",
+                    active_modal == ActiveModal::SshKeyManager,
+                    ActiveModal::SshKeyManager,
+                    cx,
+                ))
                 .child(upcoming_icon_btn("top-sync", "cloud", "Sync Manager", cx))
                 .child(modal_icon_btn(
                     "top-themes",
@@ -183,7 +204,13 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                     ActiveModal::BackupRestore,
                     cx,
                 ))
-                .child(upcoming_icon_btn("top-auth", "shield", "Master Password", cx))
+                .child(modal_icon_btn(
+                    "top-auth",
+                    "shield",
+                    active_modal == ActiveModal::MasterPasswordSettings,
+                    ActiveModal::MasterPasswordSettings,
+                    cx,
+                ))
                 .child(modal_icon_btn(
                     "top-about",
                     "info",
