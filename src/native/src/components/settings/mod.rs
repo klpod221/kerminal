@@ -1,0 +1,14 @@
+// Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+pub mod about_modal;
+pub mod backup_restore_modal;
+pub mod font_settings_modal;
+pub mod keyboard_shortcuts_modal;
+pub mod theme_selector_modal;
+
+pub use about_modal::AboutModal;
+pub use backup_restore_modal::BackupRestoreModal;
+pub use font_settings_modal::FontSettingsModal;
+pub use keyboard_shortcuts_modal::KeyboardShortcutsModal;
+pub use theme_selector_modal::ThemeSelectorModal;

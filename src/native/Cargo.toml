@@ -1,0 +1,25 @@
+[package]
+name = "kerminal-native"
+version = "2.7.3"
+description = "Native GPUI frontend for Kerminal"
+license = "GPL-3.0-or-later"
+authors = ["klpod221 <klpod221@gmail.com>"]
+edition = "2021"
+
+[dependencies]
+kerminal-core = { path = "../core" }
+gpui = "0.2.2"
+alacritty_terminal = "0.26.0"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
+async-channel = "2"
+parking_lot = "0.12"
+dashmap = "5.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+open = "5"
+rfd = "0.15"
+rust-embed = "8"
+regex = "1"
+log = "0.4"
+env_logger = "0.11"

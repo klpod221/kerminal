@@ -1,0 +1,185 @@
+// Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use crate::state::{app_store, ActiveModal, ActiveView, ToastKind};
+use crate::theme::ui_tokens::*;
+use crate::ui::{icon, Button};
+use gpui::{
+    div, img, px, rgb, App, InteractiveElement, IntoElement, MouseButton, ParentElement, Styled,
+};
+
+fn nav_icon_btn(
+    id: &'static str,
+    icon_name: &'static str,
+    active: bool,
+    target: ActiveView,
+    cx: &App,
+) -> impl IntoElement {
+    let store = app_store(cx);
+    let icon_color = if active {
+        rgb(TEXT_PRIMARY)
+    } else {
+        rgb(TEXT_MUTED)
+    };
+    div()
+        .id(id)
+        .h(px(36.0))
+        .px_3()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .bg(if active {
+            rgb(BORDER_GRAY_800)
+        } else {
+            rgb(BG_PRIMARY)
+        })
+        .hover(|s| s.bg(rgb(BORDER_GRAY_800)))
+        .child(icon(icon_name, 16.0, icon_color))
+        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+            store.update(cx, |s, cx| s.set_active_view(target, cx));
+        })
+}
+
+fn upcoming_icon_btn(id: &'static str, icon_name: &'static str, label: &'static str, cx: &App) -> impl IntoElement {
+    let store = app_store(cx);
+    Button::icon_only(id, icon_name).on_click(move |_, cx| {
+        store.update(cx, |s, cx| {
+            s.push_toast(ToastKind::Info, format!("{label} — coming in upcoming phases"), cx);
+        });
+    })
+}
+
+fn modal_icon_btn(
+    id: &'static str,
+    icon_name: &'static str,
+    active: bool,
+    modal: ActiveModal,
+    cx: &App,
+) -> impl IntoElement {
+    let store = app_store(cx);
+    Button::icon_only(id, icon_name)
+        .active(active)
+        .on_click(move |_, cx| {
+            store.update(cx, |s, cx| s.open_modal(modal, cx));
+        })
+}
+
+pub fn render_top_bar(cx: &App) -> impl IntoElement {
+    let store_entity = app_store(cx);
+    let store = store_entity.read(cx);
+    let active_view = store.active_view;
+    let active_modal = store.active_modal;
+    let store_dash = store_entity.clone();
+
+    div()
+        .h(px(36.0))
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_between()
+        .bg(rgb(BG_PRIMARY))
+        .border_b_1()
+        .border_color(rgb(BORDER_GRAY_800))
+        // Left: Dashboard (logo), Workspace, SFTP | SSH Profiles, Terminal Profiles
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .child(
+                    div()
+                        .id("nav-dashboard")
+                        .h(px(36.0))
+                        .px_3()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .bg(if active_view == ActiveView::Dashboard {
+                            rgb(BORDER_GRAY_800)
+                        } else {
+                            rgb(BG_PRIMARY)
+                        })
+                        .hover(|s| s.bg(rgb(BORDER_GRAY_800)))
+                        .child(img("images/logo_250.png").size(px(16.0)))
+                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                            store_dash.update(cx, |s, cx| s.set_active_view(ActiveView::Dashboard, cx));
+                        }),
+                )
+                .child(nav_icon_btn(
+                    "nav-workspace",
+                    "layout-grid",
+                    active_view == ActiveView::Workspace,
+                    ActiveView::Workspace,
+                    cx,
+                ))
+                .child(nav_icon_btn(
+                    "nav-sftp",
+                    "folder-open",
+                    active_view == ActiveView::Sftp,
+                    ActiveView::Sftp,
+                    cx,
+                ))
+                .child(div().w(px(1.0)).h(px(20.0)).bg(rgb(BORDER_GRAY_700)))
+                .child(upcoming_icon_btn("top-ssh-profiles", "server", "SSH Profiles", cx))
+                .child(upcoming_icon_btn("top-term-profiles", "terminal", "Terminal Profiles", cx)),
+        )
+        // Center: SyncStatusIndicator slot (clean like TopBar.vue)
+        .child(div())
+        // Right: Command Palette + TopBar.vue icon strip
+        .child(
+            div()
+                .pr_1()
+                .flex()
+                .items_center()
+                .gap_0p5()
+                .child(modal_icon_btn(
+                    "top-palette",
+                    "search",
+                    active_modal == ActiveModal::CommandPalette,
+                    ActiveModal::CommandPalette,
+                    cx,
+                ))
+                .child(upcoming_icon_btn("top-saved-cmds", "file-code", "Saved Commands", cx))
+                .child(upcoming_icon_btn("top-recordings", "video", "Session Recordings", cx))
+                .child(upcoming_icon_btn("top-tunnels", "route", "SSH Tunnels", cx))
+                .child(upcoming_icon_btn("top-ssh-keys", "key", "SSH Keys", cx))
+                .child(upcoming_icon_btn("top-sync", "cloud", "Sync Manager", cx))
+                .child(modal_icon_btn(
+                    "top-themes",
+                    "palette",
+                    active_modal == ActiveModal::ThemeSelector,
+                    ActiveModal::ThemeSelector,
+                    cx,
+                ))
+                .child(modal_icon_btn(
+                    "top-fonts",
+                    "type",
+                    active_modal == ActiveModal::FontSettings,
+                    ActiveModal::FontSettings,
+                    cx,
+                ))
+                .child(modal_icon_btn(
+                    "top-shortcuts",
+                    "keyboard",
+                    active_modal == ActiveModal::KeyboardShortcuts,
+                    ActiveModal::KeyboardShortcuts,
+                    cx,
+                ))
+                .child(modal_icon_btn(
+                    "top-backup",
+                    "archive",
+                    active_modal == ActiveModal::BackupRestore,
+                    ActiveModal::BackupRestore,
+                    cx,
+                ))
+                .child(upcoming_icon_btn("top-auth", "shield", "Master Password", cx))
+                .child(modal_icon_btn(
+                    "top-about",
+                    "info",
+                    active_modal == ActiveModal::About,
+                    ActiveModal::About,
+                    cx,
+                )),
+        )
+}

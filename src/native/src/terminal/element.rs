@@ -1,0 +1,545 @@
+// Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use crate::terminal::colors::{ansi_fg_to_hsla, ansi_to_hsla};
+use crate::terminal::session::TerminalSession;
+use crate::theme::ui_tokens::ACCENT_BLUE;
+use crate::theme::ThemePalette;
+use crate::components::terminal::TerminalView;
+use alacritty_terminal::index::Side;
+use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
+use gpui::{
+    fill, font, point, px, rgb, size, App, Bounds, Element, ElementId, ElementInputHandler, Entity,
+    FocusHandle, FontStyle, FontWeight, GlobalElementId, Hsla, InspectorElementId, IntoElement,
+    LayoutId, Pixels, Point, SharedString, StrikethroughStyle, TextRun, UnderlineStyle, Window,
+};
+use parking_lot::Mutex;
+use std::sync::Arc;
+
+/// Pixel-to-cell mapping metrics published by `TerminalElement` during `paint`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GridMetrics {
+    pub bounds: Bounds<Pixels>,
+    pub cell_width: Pixels,
+    pub line_height: Pixels,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+impl GridMetrics {
+    /// Converts window coordinates into `(viewport_row, col, side)` clamped to grid bounds.
+    pub fn pixel_to_cell(&self, pos: Point<Pixels>) -> (usize, usize, Side) {
+        let cw = f32::from(self.cell_width).max(1.0);
+        let lh = f32::from(self.line_height).max(1.0);
+        let rel_x = (f32::from(pos.x) - f32::from(self.bounds.origin.x)).max(0.0);
+        let rel_y = (f32::from(pos.y) - f32::from(self.bounds.origin.y)).max(0.0);
+
+        let max_col = self.cols.saturating_sub(1) as usize;
+        let max_row = self.rows.saturating_sub(1) as usize;
+
+        let col_f = rel_x / cw;
+        let col = (col_f.floor() as usize).min(max_col);
+        let row = ((rel_y / lh).floor() as usize).min(max_row);
+        let side = if col_f.fract() >= 0.5 {
+            Side::Right
+        } else {
+            Side::Left
+        };
+        (row, col, side)
+    }
+}
+
+/// Prepaint state computed during layout/prepaint for `TerminalElement`.
+pub struct TerminalPrepaintState {
+    cell_width: Pixels,
+    line_height: Pixels,
+    cols: u16,
+    rows: u16,
+}
+
+/// Custom GPUI `Element` that renders an `alacritty_terminal::Term` grid using batched quads and positioned runs.
+pub struct TerminalElement {
+    session: Arc<TerminalSession>,
+    palette: Arc<ThemePalette>,
+    font_family: SharedString,
+    font_size: Pixels,
+    focus_handle: FocusHandle,
+    entity: Entity<TerminalView>,
+    on_resize: Arc<dyn Fn(u16, u16)>,
+    cursor_bounds_out: Arc<Mutex<Option<Bounds<Pixels>>>>,
+    grid_metrics_out: Arc<Mutex<GridMetrics>>,
+    hovered_link: Option<(usize, usize, usize)>,
+}
+
+impl TerminalElement {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        session: Arc<TerminalSession>,
+        palette: Arc<ThemePalette>,
+        font_family: SharedString,
+        font_size: Pixels,
+        focus_handle: FocusHandle,
+        entity: Entity<TerminalView>,
+        on_resize: Arc<dyn Fn(u16, u16)>,
+        cursor_bounds_out: Arc<Mutex<Option<Bounds<Pixels>>>>,
+        grid_metrics_out: Arc<Mutex<GridMetrics>>,
+        hovered_link: Option<(usize, usize, usize)>,
+    ) -> Self {
+        Self {
+            session,
+            palette,
+            font_family,
+            font_size,
+            focus_handle,
+            entity,
+            on_resize,
+            cursor_bounds_out,
+            grid_metrics_out,
+            hovered_link,
+        }
+    }
+}
+
+impl IntoElement for TerminalElement {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct RunStyle {
+    fg: Hsla,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strikeout: bool,
+}
+
+struct PositionedRun {
+    start_col: usize,
+    text: String,
+    run: TextRun,
+    force_width: Option<Pixels>,
+}
+
+struct RowData {
+    bg_spans: Vec<(usize, usize, Hsla)>,
+    sel_spans: Vec<(usize, usize)>,
+    runs: Vec<PositionedRun>,
+}
+
+struct Snapshot {
+    rows: Vec<RowData>,
+    cursor_col: usize,
+    cursor_row: i32,
+    cursor_shape: CursorShape,
+    is_focused_cursor: bool,
+}
+
+#[inline]
+fn is_pua_or_symbol(ch: char) -> bool {
+    ('\u{E000}'..='\u{F8FF}').contains(&ch)
+        || ('\u{F0000}'..='\u{FFFFD}').contains(&ch)
+        || ('\u{100000}'..='\u{10FFFD}').contains(&ch)
+}
+
+fn build_text_run(font_family: SharedString, style: RunStyle, byte_len: usize) -> TextRun {
+    let mut run_font = font(font_family);
+    if style.bold {
+        run_font.weight = FontWeight::BOLD;
+    }
+    if style.italic {
+        run_font.style = FontStyle::Italic;
+    }
+    TextRun {
+        len: byte_len,
+        font: run_font,
+        color: style.fg,
+        background_color: None,
+        underline: style.underline.then(|| UnderlineStyle {
+            thickness: px(1.0),
+            color: Some(style.fg),
+            wavy: false,
+        }),
+        strikethrough: style.strikeout.then(|| StrikethroughStyle {
+            thickness: px(1.0),
+            color: Some(style.fg),
+        }),
+    }
+}
+
+impl Element for TerminalElement {
+    type RequestLayoutState = ();
+    type PrepaintState = TerminalPrepaintState;
+
+    fn id(&self) -> Option<ElementId> {
+        Some(ElementId::Name("kerminal-terminal-grid".into()))
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let mut style = gpui::Style::default();
+        style.size.width = gpui::relative(1.0).into();
+        style.size.height = gpui::relative(1.0).into();
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        _cx: &mut App,
+    ) -> Self::PrepaintState {
+        let base_font = font(self.font_family.clone());
+        let text_system = window.text_system();
+        let font_id = text_system.resolve_font(&base_font);
+
+        let cell_width = text_system
+            .advance(font_id, self.font_size, 'm')
+            .map(|s| s.width)
+            .unwrap_or(px(8.0))
+            .max(px(6.0));
+
+        let ascent = text_system.ascent(font_id, self.font_size);
+        let descent = text_system.descent(font_id, self.font_size);
+        let font_height = (ascent - descent).abs().max(ascent + descent.abs());
+        let line_height = font_height.max(self.font_size * 1.2).ceil();
+
+        let cols = ((bounds.size.width / cell_width).floor() as u16).max(2);
+        let rows = ((bounds.size.height / line_height).floor() as u16).max(1);
+
+        if self.session.resize(cols, rows) {
+            (self.on_resize)(cols, rows);
+        }
+
+        TerminalPrepaintState {
+            cell_width,
+            line_height,
+            cols,
+            rows,
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        // Register IME / text input handler for this terminal bounds.
+        window.handle_input(
+            &self.focus_handle,
+            ElementInputHandler::new(bounds, self.entity.clone()),
+            cx,
+        );
+
+        let default_bg = self.palette.background;
+        let palette = self.palette.clone();
+        window.paint_quad(fill(bounds, default_bg));
+
+        let font_family = self.font_family.clone();
+        let font_size = self.font_size;
+        let cell_width = prepaint.cell_width;
+        let line_height = prepaint.line_height;
+        let num_rows = prepaint.rows as usize;
+        let num_cols = prepaint.cols as usize;
+
+        *self.grid_metrics_out.lock() = GridMetrics {
+            bounds,
+            cell_width,
+            line_height,
+            cols: prepaint.cols,
+            rows: prepaint.rows,
+        };
+
+        let snapshot = self.session.with_term(|term| {
+            let content = term.renderable_content();
+            let display_offset = content.display_offset as i32;
+            let cursor = content.cursor;
+            let selection = content.selection;
+
+            let mut rows_cells: Vec<Vec<(usize, char, Hsla, Hsla, Flags)>> =
+                vec![Vec::new(); num_rows];
+            let mut sel_rows: Vec<Vec<usize>> = vec![Vec::new(); num_rows];
+
+            for cell in content.display_iter {
+                let row_idx = cell.point.line.0 + display_offset;
+                let col_idx = cell.point.column.0;
+                if row_idx < 0 || (row_idx as usize) >= num_rows || col_idx >= num_cols {
+                    continue;
+                }
+                if let Some(sel) = selection {
+                    if sel.contains(cell.point) {
+                        sel_rows[row_idx as usize].push(col_idx);
+                    }
+                }
+                if cell.flags.contains(Flags::WIDE_CHAR_SPACER)
+                    || cell.flags.contains(Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    continue;
+                }
+
+                let mut fg_color = cell.fg;
+                let mut bg_color = cell.bg;
+                if cell.flags.contains(Flags::INVERSE) {
+                    std::mem::swap(&mut fg_color, &mut bg_color);
+                }
+
+                let mut fg_hsla = if cell.flags.contains(Flags::HIDDEN) {
+                    ansi_to_hsla(bg_color, &palette)
+                } else {
+                    ansi_fg_to_hsla(fg_color, cell.flags.contains(Flags::BOLD), &palette)
+                };
+                if cell.flags.contains(Flags::DIM) {
+                    fg_hsla.a *= 0.65;
+                }
+
+                let bg_hsla = if matches!(bg_color, Color::Named(NamedColor::Background))
+                    && !cell.flags.contains(Flags::INVERSE)
+                {
+                    default_bg
+                } else {
+                    ansi_to_hsla(bg_color, &palette)
+                };
+
+                rows_cells[row_idx as usize].push((col_idx, cell.c, fg_hsla, bg_hsla, cell.flags));
+            }
+
+            let mut rows = Vec::with_capacity(num_rows);
+            for (row_i, mut cells) in rows_cells.into_iter().enumerate() {
+                cells.sort_by_key(|(col, ..)| *col);
+
+                let mut sel_cols = std::mem::take(&mut sel_rows[row_i]);
+                sel_cols.sort_unstable();
+                sel_cols.dedup();
+                let mut sel_spans: Vec<(usize, usize)> = Vec::new();
+                for col in sel_cols {
+                    if let Some((_, prev_end)) = sel_spans.last_mut() {
+                        if *prev_end == col {
+                            *prev_end = col + 1;
+                            continue;
+                        }
+                    }
+                    sel_spans.push((col, col + 1));
+                }
+
+                // Merge adjacent non-default background spans (spanning 2 columns for wide chars)
+                let mut bg_spans: Vec<(usize, usize, Hsla)> = Vec::new();
+                for &(col, _, _, bg, flags) in &cells {
+                    if bg == default_bg {
+                        continue;
+                    }
+                    let span_width = if flags.contains(Flags::WIDE_CHAR) { 2 } else { 1 };
+                    let end_col = (col + span_width).min(num_cols);
+                    if let Some((_, prev_end, last_bg)) = bg_spans.last_mut() {
+                        if *prev_end == col && *last_bg == bg {
+                            *prev_end = end_col;
+                            continue;
+                        }
+                    }
+                    bg_spans.push((col, end_col, bg));
+                }
+
+                // Build positioned runs anchored at exact cell columns
+                let mut runs: Vec<PositionedRun> = Vec::new();
+                let mut active_start_col = 0usize;
+                let mut active_expected_col = 0usize;
+                let mut active_text = String::new();
+                let mut active_style: Option<RunStyle> = None;
+
+                let flush_active = |runs: &mut Vec<PositionedRun>,
+                                    text: &mut String,
+                                    style: &mut Option<RunStyle>,
+                                    start_col: usize| {
+                    if let Some(st) = style.take() {
+                        if !text.is_empty() {
+                            let run = build_text_run(font_family.clone(), st, text.len());
+                            runs.push(PositionedRun {
+                                start_col,
+                                text: std::mem::take(text),
+                                run,
+                                force_width: Some(cell_width),
+                            });
+                        }
+                    }
+                    text.clear();
+                };
+
+                for &(col, ch, fg, _, flags) in &cells {
+                    let has_decor = flags.intersects(
+                        Flags::UNDERLINE
+                            | Flags::DOUBLE_UNDERLINE
+                            | Flags::UNDERCURL
+                            | Flags::DOTTED_UNDERLINE
+                            | Flags::DASHED_UNDERLINE
+                            | Flags::STRIKEOUT,
+                    );
+
+                    // Skip plain space cells without decoration so each segment anchors cleanly
+                    if (ch == ' ' || ch == '\0') && !has_decor {
+                        flush_active(&mut runs, &mut active_text, &mut active_style, active_start_col);
+                        continue;
+                    }
+
+                    let cell_char = if ch == '\0' { ' ' } else { ch };
+                    let style = RunStyle {
+                        fg,
+                        bold: flags.contains(Flags::BOLD),
+                        italic: flags.contains(Flags::ITALIC),
+                        underline: flags.intersects(
+                            Flags::UNDERLINE
+                                | Flags::DOUBLE_UNDERLINE
+                                | Flags::UNDERCURL
+                                | Flags::DOTTED_UNDERLINE
+                                | Flags::DASHED_UNDERLINE,
+                        ),
+                        strikeout: flags.contains(Flags::STRIKEOUT),
+                    };
+
+                    // Wide chars and PUA/Nerd Font symbols render individually with natural glyph width
+                    if flags.contains(Flags::WIDE_CHAR) || is_pua_or_symbol(cell_char) {
+                        flush_active(&mut runs, &mut active_text, &mut active_style, active_start_col);
+                        let mut single = String::with_capacity(4);
+                        single.push(cell_char);
+                        let run = build_text_run(font_family.clone(), style, single.len());
+                        runs.push(PositionedRun {
+                            start_col: col,
+                            text: single,
+                            run,
+                            force_width: None,
+                        });
+                        continue;
+                    }
+
+                    if active_style == Some(style) && col == active_expected_col {
+                        active_text.push(cell_char);
+                        active_expected_col = col + 1;
+                    } else {
+                        flush_active(&mut runs, &mut active_text, &mut active_style, active_start_col);
+                        active_start_col = col;
+                        active_expected_col = col + 1;
+                        active_style = Some(style);
+                        active_text.push(cell_char);
+                    }
+                }
+
+                flush_active(&mut runs, &mut active_text, &mut active_style, active_start_col);
+                rows.push(RowData {
+                    bg_spans,
+                    sel_spans,
+                    runs,
+                });
+            }
+
+            Snapshot {
+                rows,
+                cursor_col: cursor.point.column.0,
+                cursor_row: cursor.point.line.0 + display_offset,
+                cursor_shape: cursor.shape,
+                is_focused_cursor: self.focus_handle.is_focused(window),
+            }
+        });
+
+        // Paint background quads, selection highlights, link underlines, and positioned text runs
+        let mut sel_color = palette.cursor;
+        sel_color.a = 0.30;
+
+        for (row_idx, row) in snapshot.rows.iter().enumerate() {
+            let y = bounds.origin.y + line_height * (row_idx as f32);
+
+            for &(start_col, end_col, bg) in &row.bg_spans {
+                let x = bounds.origin.x + cell_width * (start_col as f32);
+                let w = cell_width * ((end_col - start_col) as f32);
+                window.paint_quad(fill(
+                    Bounds::new(point(x, y), size(w, line_height)),
+                    bg,
+                ));
+            }
+
+            for &(start_col, end_col) in &row.sel_spans {
+                let x = bounds.origin.x + cell_width * (start_col as f32);
+                let w = cell_width * ((end_col - start_col) as f32);
+                window.paint_quad(fill(
+                    Bounds::new(point(x, y), size(w, line_height)),
+                    sel_color,
+                ));
+            }
+
+            if let Some((link_row, link_start, link_end)) = self.hovered_link {
+                if link_row == row_idx && link_end > link_start {
+                    let x = bounds.origin.x + cell_width * (link_start as f32);
+                    let w = cell_width * ((link_end - link_start) as f32);
+                    window.paint_quad(fill(
+                        Bounds::new(point(x, y + line_height - px(2.0)), size(w, px(1.5))),
+                        rgb(ACCENT_BLUE),
+                    ));
+                }
+            }
+
+            for pr in &row.runs {
+                let x = bounds.origin.x + cell_width * (pr.start_col as f32);
+                let shaped = window.text_system().shape_line(
+                    SharedString::from(pr.text.clone()),
+                    font_size,
+                    std::slice::from_ref(&pr.run),
+                    pr.force_width,
+                );
+                let _ = shaped.paint(point(x, y), line_height, window, cx);
+            }
+        }
+
+        // Paint cursor & update cursor bounds for IME popup
+        if snapshot.cursor_row >= 0 && (snapshot.cursor_row as usize) < num_rows {
+            let cx_pos = bounds.origin.x + cell_width * (snapshot.cursor_col as f32);
+            let cy_pos = bounds.origin.y + line_height * (snapshot.cursor_row as f32);
+            let cursor_rect = Bounds::new(point(cx_pos, cy_pos), size(cell_width, line_height));
+            *self.cursor_bounds_out.lock() = Some(cursor_rect);
+
+            let cursor_color = palette.cursor;
+            match snapshot.cursor_shape {
+                CursorShape::Hidden => {}
+                CursorShape::Beam => {
+                    window.paint_quad(fill(
+                        Bounds::new(point(cx_pos, cy_pos), size(px(2.0), line_height)),
+                        cursor_color,
+                    ));
+                }
+                CursorShape::Underline => {
+                    window.paint_quad(fill(
+                        Bounds::new(
+                            point(cx_pos, cy_pos + line_height - px(2.0)),
+                            size(cell_width, px(2.0)),
+                        ),
+                        cursor_color,
+                    ));
+                }
+                CursorShape::Block | CursorShape::HollowBlock => {
+                    let mut color = cursor_color;
+                    color.a = if snapshot.is_focused_cursor { 0.45 } else { 0.25 };
+                    window.paint_quad(fill(cursor_rect, color));
+                }
+            }
+        } else {
+            *self.cursor_bounds_out.lock() = None;
+        }
+    }
+}

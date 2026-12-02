@@ -41,11 +41,14 @@ sed -i.bak -E "s/^version = \"[0-9]+\.[0-9]+\.[0-9]+\"/version = \"$VERSION\"/" 
 # Update version in src/tauri/Cargo.toml
 sed -i.bak -E "s/^version = \"[0-9]+\.[0-9]+\.[0-9]+\"/version = \"$VERSION\"/" src/tauri/Cargo.toml
 
+# Update version in src/native/Cargo.toml
+sed -i.bak -E "s/^version = \"[0-9]+\.[0-9]+\.[0-9]+\"/version = \"$VERSION\"/" src/native/Cargo.toml
+
 # update version in src/tauri/tauri.conf.json
 sed -i.bak -E "s/\"version\": \"[0-9]+\.[0-9]+\.[0-9]+\"/\"version\": \"$VERSION\"/" src/tauri/tauri.conf.json
 
 # Clean up backup files
-rm -f package.json.bak src/core/Cargo.toml.bak src/tauri/Cargo.toml.bak src/tauri/tauri.conf.json.bak
+rm -f package.json.bak src/core/Cargo.toml.bak src/tauri/Cargo.toml.bak src/native/Cargo.toml.bak src/tauri/tauri.conf.json.bak
 
 # Update lock files
 npm install --package-lock-only
