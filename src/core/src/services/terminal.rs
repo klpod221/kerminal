@@ -6,11 +6,13 @@ use crate::database::service::DatabaseService;
 use crate::error::AppError;
 use crate::events::CoreEventEmitter;
 use crate::models::terminal::{
-    CreateTerminalRequest, CreateTerminalResponse, ResizeTerminalRequest,
-    TerminalExited, TerminalInfo, TerminalLatency, TerminalTitleChanged, WriteTerminalRequest,
+    CreateTerminalRequest, CreateTerminalResponse, ResizeTerminalRequest, TerminalConfig,
+    TerminalExited, TerminalInfo, TerminalLatency, TerminalTitleChanged, TerminalType,
+    WriteTerminalRequest,
 };
 use crate::services::recording::SessionRecorder;
-use crate::services::ssh::SSHKeyService;
+use crate::services::ssh::{SSHKeyService, SSHService};
+use crate::services::ssh_config_parser::parse_ssh_config;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{mpsc, Mutex, RwLock};
@@ -298,6 +300,97 @@ impl TerminalManager {
         } else {
             Err(AppError::TerminalNotFound(request.terminal_id))
         }
+    }
+
+    pub async fn create_ssh_terminal(
+        &self,
+        ssh_service: &SSHService,
+        profile_id: String,
+        emitter: Option<Arc<dyn CoreEventEmitter>>,
+    ) -> Result<CreateTerminalResponse, AppError> {
+        let ssh_profile = ssh_service
+            .get_ssh_profile(&profile_id)
+            .await
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+        let config = TerminalConfig {
+            terminal_type: TerminalType::SSH,
+            local_config: None,
+            ssh_profile_id: Some(profile_id),
+            ssh_config_host: None,
+            ssh_config_password: None,
+            terminal_profile_id: None,
+        };
+
+        self.create_terminal(
+            CreateTerminalRequest {
+                config,
+                title: Some(ssh_profile.display_name()),
+            },
+            emitter,
+        )
+        .await
+    }
+
+    pub async fn create_ssh_config_terminal(
+        &self,
+        host_name: String,
+        password: Option<String>,
+        title: Option<String>,
+        emitter: Option<Arc<dyn CoreEventEmitter>>,
+    ) -> Result<CreateTerminalResponse, AppError> {
+        let hosts = parse_ssh_config(None)
+            .await
+            .map_err(|e| AppError::Config(format!("Failed to parse SSH config: {}", e)))?;
+
+        let host = hosts
+            .iter()
+            .find(|h| h.name == host_name)
+            .ok_or_else(|| {
+                AppError::Config(format!("Host '{}' not found in SSH config", host_name))
+            })?;
+
+        if host.requires_password() && password.is_none() {
+            return Err(AppError::authentication_failed(
+                "Password is required for this host",
+            ));
+        }
+
+        let resolved_title = title.unwrap_or_else(|| {
+            format!(
+                "{}@{}",
+                host.user.as_deref().unwrap_or("user"),
+                host.hostname
+            )
+        });
+
+        let config = TerminalConfig {
+            terminal_type: TerminalType::SSHConfig,
+            local_config: None,
+            ssh_profile_id: None,
+            ssh_config_host: Some(host.clone()),
+            ssh_config_password: password,
+            terminal_profile_id: None,
+        };
+
+        self.create_terminal(
+            CreateTerminalRequest {
+                config,
+                title: Some(resolved_title),
+            },
+            emitter,
+        )
+        .await
+    }
+
+    pub async fn write_batch_to_terminal(
+        &self,
+        requests: Vec<WriteTerminalRequest>,
+    ) -> Result<(), AppError> {
+        for write_request in requests {
+            self.write_to_terminal(write_request).await?;
+        }
+        Ok(())
     }
 
     pub async fn resize_terminal(&self, request: ResizeTerminalRequest) -> Result<(), AppError> {

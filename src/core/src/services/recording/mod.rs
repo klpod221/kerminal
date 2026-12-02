@@ -2,5 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 pub mod recorder;
+pub mod service;
 
 pub use recorder::SessionRecorder;
+pub use service::RecordingService;

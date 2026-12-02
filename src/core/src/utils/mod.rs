@@ -5,5 +5,6 @@ pub mod utf8;
 pub mod output_buffer;
 pub mod redaction;
 pub mod runtime;
+pub mod system;
 
 pub use runtime::spawn;
