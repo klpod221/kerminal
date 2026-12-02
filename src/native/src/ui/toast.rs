@@ -1,11 +1,16 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::state::{ToastKind, ToastMessage};
+use crate::state::{app_store, ToastKind, ToastMessage};
 use crate::theme::ui_tokens::*;
-use gpui::{div, rgb, IntoElement, ParentElement, Styled};
+use crate::ui::icon::icon;
+use gpui::{
+    div, px, rgb, rgba, App, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    SharedString, Styled,
+};
 
-pub fn render_toast_stack(toasts: &[ToastMessage]) -> impl IntoElement {
+pub fn render_toast_stack(toasts: &[ToastMessage], cx: &App) -> impl IntoElement {
+    let store = app_store(cx);
     div()
         .absolute()
         .bottom_4()
@@ -14,21 +19,75 @@ pub fn render_toast_stack(toasts: &[ToastMessage]) -> impl IntoElement {
         .flex_col()
         .gap_2()
         .children(toasts.iter().map(|toast| {
-            let (bg, border, text_col) = match toast.kind {
-                ToastKind::Success => (rgb(0x064e3b), rgb(0x10b981), rgb(0xd1fae5)),
-                ToastKind::Error => (rgb(0x450a0a), rgb(0xef4444), rgb(0xfecaca)),
-                ToastKind::Info => (rgb(BG_TERTIARY), rgb(ACCENT_BLUE), rgb(TEXT_PRIMARY)),
+            let (border, icon_bg, icon_name, icon_col) = match toast.kind {
+                ToastKind::Success => (
+                    rgba(0x15803d80),
+                    rgba(0x22c55e33),
+                    "check",
+                    rgb(0x4ade80),
+                ),
+                ToastKind::Error => (
+                    rgba(0xb91c1c80),
+                    rgba(0xef444433),
+                    "x",
+                    rgb(0xf87171),
+                ),
+                ToastKind::Warning => (
+                    rgba(0xa1620780),
+                    rgba(0xeab30833),
+                    "triangle-alert",
+                    rgb(0xfacc15),
+                ),
+                ToastKind::Info => (
+                    rgba(0x1d4ed880),
+                    rgba(0x3b82f633),
+                    "info",
+                    rgb(0x60a5fa),
+                ),
             };
+            let toast_id = toast.id;
+            let store_close = store.clone();
+
             div()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .bg(bg)
+                .min_w(px(280.0))
+                .max_w(px(460.0))
+                .px_3p5()
+                .py_2p5()
+                .rounded_lg()
+                .bg(rgb(BG_TERTIARY))
                 .border_1()
                 .border_color(border)
-                .text_xs()
-                .text_color(text_col)
-                .shadow_md()
-                .child(toast.text.clone())
+                .shadow_lg()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .p_1p5()
+                        .rounded_md()
+                        .bg(icon_bg)
+                        .child(icon(icon_name, 14.0, icon_col)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(rgb(TEXT_SECONDARY))
+                        .child(toast.text.clone()),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("toast-close-{toast_id}")))
+                        .p_1()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                        .child(icon("x", 13.0, rgb(TEXT_MUTED)))
+                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                            store_close.update(cx, |s, cx| s.dismiss_toast(toast_id, cx));
+                            cx.stop_propagation();
+                        }),
+                )
         }))
 }

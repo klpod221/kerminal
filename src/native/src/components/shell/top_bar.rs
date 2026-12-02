@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::state::{app_store, ActiveModal, ActiveView, ToastKind};
+use crate::state::{app_store, ActiveDrawer, ActiveModal, ActiveView, ToastKind};
 use crate::theme::ui_tokens::*;
 use crate::ui::{icon, Button};
 use gpui::{
@@ -69,8 +69,10 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
     let store_entity = app_store(cx);
     let store = store_entity.read(cx);
     let active_view = store.active_view;
+    let active_drawer = store.active_drawer;
     let active_modal = store.active_modal;
     let store_dash = store_entity.clone();
+    let store_tp = store_entity.clone();
 
     div()
         .h(px(36.0))
@@ -122,7 +124,15 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                 ))
                 .child(div().w(px(1.0)).h(px(20.0)).bg(rgb(BORDER_GRAY_700)))
                 .child(upcoming_icon_btn("top-ssh-profiles", "server", "SSH Profiles", cx))
-                .child(upcoming_icon_btn("top-term-profiles", "terminal", "Terminal Profiles", cx)),
+                .child(
+                    Button::icon_only("top-term-profiles", "terminal")
+                        .active(active_drawer == ActiveDrawer::TerminalProfiles)
+                        .on_click(move |_, cx| {
+                            store_tp.update(cx, |s, cx| {
+                                s.open_drawer(ActiveDrawer::TerminalProfiles, cx);
+                            });
+                        }),
+                ),
         )
         // Center: SyncStatusIndicator slot (clean like TopBar.vue)
         .child(div())

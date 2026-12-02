@@ -10,22 +10,30 @@ mod state;
 mod terminal;
 mod theme;
 mod ui;
+mod workspace;
 
 use crate::bridge::emitter::{NativeEventEmitter, UiEvent};
 use crate::bridge::runtime::TokioRuntime;
 use crate::components::shell::AppShell;
-use crate::components::terminal::TerminalView;
 use crate::state::{AppStore, AppStoreHandle};
-use crate::terminal::session::{PtyWriteCallback, TerminalSession};
-use gpui::{px, size, App, AppContext, Application, Bounds, Focusable, WindowBounds, WindowOptions};
-use kerminal_core::models::terminal::{
-    CreateTerminalRequest, LocalConfig, TerminalConfig, TerminalType, WriteTerminalRequest,
-};
+use crate::workspace::{workspace_store, WorkspaceStore, WorkspaceStoreHandle};
+use gpui::{px, size, App, AppContext, Application, Bounds, WindowBounds, WindowOptions};
 use kerminal_core::state::AppState;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 fn main() {
     env_logger::init();
+
+    // WSLg Weston exposes xdg_wm_base v1 while gpui 0.2.2 Wayland requires v2..=5;
+    // transparently fall back to WSLg's XWayland DISPLAY so `cargo run` works out of the box.
+    if (std::env::var_os("WSL_DISTRO_NAME").is_some() || std::path::Path::new("/mnt/wslg").exists())
+        && std::env::var_os("WAYLAND_DISPLAY").is_some()
+    {
+        std::env::remove_var("WAYLAND_DISPLAY");
+        if std::env::var_os("DISPLAY").is_none() {
+            std::env::set_var("DISPLAY", ":0");
+        }
+    }
 
     let tokio_rt = Arc::new(TokioRuntime::new().expect("Failed to initialize Tokio runtime"));
     let app_state = Arc::new(
@@ -35,109 +43,64 @@ fn main() {
     );
 
     let (ui_tx, ui_rx) = async_channel::unbounded::<UiEvent>();
-    let (wakeup_tx, wakeup_rx) = async_channel::bounded::<()>(1);
-
     let emitter = NativeEventEmitter::new(ui_tx);
     tokio_rt.block_on(app_state.start_background_services(emitter.clone()));
 
-    let terminal_manager = app_state.terminal_manager.clone();
-
-    let created = tokio_rt
-        .block_on(terminal_manager.create_terminal(
-            CreateTerminalRequest {
-                config: TerminalConfig {
-                    terminal_type: TerminalType::Local,
-                    local_config: Some(LocalConfig::default()),
-                    ssh_profile_id: None,
-                    terminal_profile_id: None,
-                    ssh_config_host: None,
-                    ssh_config_password: None,
-                },
-                title: Some("Local Terminal".to_string()),
-            },
-            Some(emitter.clone()),
-        ))
-        .expect("Failed to create initial local terminal");
-
-    let terminal_id = created.terminal_id;
-
-    let pty_write_cell: Arc<OnceLock<PtyWriteCallback>> = Arc::new(OnceLock::new());
-    let tm_for_write = terminal_manager.clone();
-    let rt_for_write = tokio_rt.clone();
-    let tid_for_write = terminal_id.clone();
-    let _ = pty_write_cell.set(Arc::new(move |text: String| {
-        let manager = tm_for_write.clone();
-        let tid = tid_for_write.clone();
-        rt_for_write.spawn(async move {
-            let _ = manager
-                .write_to_terminal(WriteTerminalRequest {
-                    terminal_id: tid,
-                    data: text,
-                })
-                .await;
-        });
-    }));
-
-    let pty_write_cb = pty_write_cell
-        .get()
-        .expect("pty_write_cb initialized")
-        .clone();
-    let session = TerminalSession::new(80, 24, wakeup_tx, pty_write_cb);
-    emitter.register_session(terminal_id.clone(), session.clone());
-
-    let tid_for_app = terminal_id.clone();
-    let tm_for_app = terminal_manager.clone();
     let rt_for_app = tokio_rt.clone();
     let app_state_for_app = app_state.clone();
+    let emitter_for_app = emitter.clone();
 
     Application::new()
         .with_assets(assets::KerminalAssets)
         .run(move |cx: &mut App| {
-        cx.on_window_closed(|cx| {
-            if cx.windows().is_empty() {
-                cx.quit();
+            if let Err(err) = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(
+                assets::FIRA_CODE_NERD_FONT,
+            )]) {
+                log::warn!("Failed to register bundled FiraCode Nerd Font: {err}");
             }
-        })
-        .detach();
 
-        let store = cx.new(|_| {
-            let mut s = AppStore::new(app_state_for_app.clone(), rt_for_app.clone());
-            s.active_terminal_id = Some(tid_for_app.clone());
-            s
-        });
-        cx.set_global(AppStoreHandle(store));
+            cx.on_window_closed(|cx| {
+                if cx.windows().is_empty() {
+                    let ws = workspace_store(cx);
+                    ws.update(cx, |w, cx| w.close_all_terminals(cx));
+                    cx.quit();
+                }
+            })
+            .detach();
 
-        let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
-        let window_options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(gpui::TitlebarOptions {
-                title: Some("Kerminal Native".into()),
+            let store = cx.new(|_| {
+                AppStore::new(
+                    app_state_for_app.clone(),
+                    rt_for_app.clone(),
+                    emitter_for_app.clone(),
+                )
+            });
+            cx.set_global(AppStoreHandle(store));
+
+            let ws = cx.new(|cx| WorkspaceStore::new(ui_rx.clone(), cx));
+            cx.set_global(WorkspaceStoreHandle(ws.clone()));
+
+            ws.update(cx, |w, cx| w.ensure_initial_tab(cx));
+
+            let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
+            let window_options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some("Kerminal".into()),
+                    ..Default::default()
+                }),
                 ..Default::default()
-            }),
-            ..Default::default()
-        };
+            };
 
-        let tid = tid_for_app.clone();
-        let tm = tm_for_app.clone();
-        let rt = rt_for_app.clone();
-        let sess = session.clone();
-        let w_rx = wakeup_rx.clone();
-        let u_rx = ui_rx.clone();
+            cx.open_window(window_options, move |window, cx| {
+                let shell = cx.new(AppShell::new);
+                if let Some(focus) = ws.read(cx).active_terminal_focus_handle(cx) {
+                    window.focus(&focus);
+                }
+                shell
+            })
+            .expect("Failed to open GPUI window");
 
-        cx.open_window(window_options, move |window, cx| {
-            let term_view =
-                cx.new(|cx| TerminalView::new(tid, sess, tm, rt, w_rx, u_rx, cx));
-
-            let shell = cx.new(|cx| AppShell::new(term_view.clone(), cx));
-            let term_focus = term_view.read(cx).focus_handle(cx);
-            window.focus(&term_focus);
-            shell
-        })
-        .expect("Failed to open GPUI window");
-
-        cx.activate(true);
-    });
-
-    emitter.unregister_session(&terminal_id);
-    let _ = tokio_rt.block_on(terminal_manager.close_terminal(terminal_id));
+            cx.activate(true);
+        });
 }

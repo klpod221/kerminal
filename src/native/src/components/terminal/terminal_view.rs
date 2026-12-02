@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::bridge::emitter::UiEvent;
 use crate::bridge::runtime::TokioRuntime;
 use crate::security::{detect_dangerous_command, CommandLineBuffer};
 use crate::state::{app_store, PendingDangerousCommand, ToastKind};
@@ -11,6 +10,7 @@ use crate::terminal::links::find_url_at_col;
 use crate::terminal::mouse::{encode_mouse_event, MouseButtonKind, MouseEventKind};
 use crate::terminal::session::TerminalSession;
 use crate::ui::{icon, Button};
+use crate::workspace::workspace_store;
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::TermMode;
 use gpui::prelude::FluentBuilder;
@@ -30,11 +30,10 @@ use std::sync::Arc;
 pub struct TerminalView {
     focus_handle: FocusHandle,
     terminal_id: String,
+    panel_id: String,
     session: Arc<TerminalSession>,
     terminal_manager: Arc<TerminalManager>,
     tokio_rt: Arc<TokioRuntime>,
-    title: String,
-    status: String,
     is_disconnected: bool,
     disconnect_reason: Option<String>,
     marked_text: Option<String>,
@@ -48,11 +47,11 @@ pub struct TerminalView {
 impl TerminalView {
     pub fn new(
         terminal_id: String,
+        panel_id: String,
         session: Arc<TerminalSession>,
         terminal_manager: Arc<TerminalManager>,
         tokio_rt: Arc<TokioRuntime>,
         wakeup_rx: async_channel::Receiver<()>,
-        ui_rx: async_channel::Receiver<UiEvent>,
         cx: &mut Context<Self>,
     ) -> Self {
         let focus_handle = cx.focus_handle();
@@ -71,47 +70,13 @@ impl TerminalView {
         })
         .detach();
 
-        // Core UI metadata event loop (title / exit)
-        let tid = terminal_id.clone();
-        cx.spawn(async move |this, cx| {
-            while let Ok(event) = ui_rx.recv().await {
-                let updated = this.update(cx, |view, cx| match event {
-                    UiEvent::TitleChanged { terminal_id, title } if terminal_id == tid => {
-                        view.title = title;
-                        cx.notify();
-                    }
-                    UiEvent::Exited {
-                        terminal_id,
-                        exit_code,
-                        reason,
-                    } if terminal_id == tid => {
-                        let msg = match (exit_code, reason) {
-                            (Some(code), _) => format!("Exited ({code})"),
-                            (None, Some(r)) => format!("Exited ({r})"),
-                            _ => "Exited".to_string(),
-                        };
-                        view.status = msg.clone();
-                        view.is_disconnected = true;
-                        view.disconnect_reason = Some(msg);
-                        cx.notify();
-                    }
-                    _ => {}
-                });
-                if updated.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-
         Self {
             focus_handle,
             terminal_id,
+            panel_id,
             session,
             terminal_manager,
             tokio_rt,
-            title: "Local Terminal".to_string(),
-            status: "Connected".to_string(),
             is_disconnected: false,
             disconnect_reason: None,
             marked_text: None,
@@ -121,6 +86,16 @@ impl TerminalView {
             hovered_link: None,
             line_buffer: CommandLineBuffer::new(),
         }
+    }
+
+    pub fn set_panel_id(&mut self, panel_id: String) {
+        self.panel_id = panel_id;
+    }
+
+    pub fn mark_disconnected(&mut self, reason: String, cx: &mut Context<Self>) {
+        self.is_disconnected = true;
+        self.disconnect_reason = Some(reason);
+        cx.notify();
     }
 
     fn write_to_pty(&self, data: String) {
@@ -136,6 +111,23 @@ impl TerminalView {
         });
     }
 
+    fn write_to_targets(&self, targets: Vec<String>, data: String) {
+        if data.is_empty() || targets.is_empty() {
+            return;
+        }
+        let manager = self.terminal_manager.clone();
+        self.tokio_rt.spawn(async move {
+            for terminal_id in targets {
+                let _ = manager
+                    .write_to_terminal(WriteTerminalRequest {
+                        terminal_id,
+                        data: data.clone(),
+                    })
+                    .await;
+            }
+        });
+    }
+
     fn send_user_input(&mut self, data: String, cx: &mut Context<Self>) {
         if data.is_empty() {
             return;
@@ -144,23 +136,26 @@ impl TerminalView {
             .read(cx)
             .settings
             .security_protection_enabled;
+        let targets = workspace_store(cx)
+            .read(cx)
+            .resolve_broadcast_targets(&self.terminal_id);
 
         if guard_enabled {
             if let Some(cmd) = self.line_buffer.push_input(&data) {
                 if let Some(pattern) = detect_dangerous_command(&cmd) {
                     let prefix = data.trim_end_matches(['\r', '\n']);
                     if !prefix.is_empty() {
-                        self.write_to_pty(prefix.to_string());
+                        self.write_to_targets(targets.clone(), prefix.to_string());
                     }
                     self.line_buffer.clear();
                     let tid = self.terminal_id.clone();
                     app_store(cx).update(cx, |s, cx| {
                         s.trigger_dangerous_command(
                             PendingDangerousCommand {
-                                terminal_id: tid.clone(),
+                                terminal_id: tid,
                                 command: cmd,
                                 pattern,
-                                affected_terminals: vec![tid],
+                                affected_terminals: targets,
                             },
                             cx,
                         );
@@ -173,7 +168,7 @@ impl TerminalView {
             self.line_buffer.clear();
         }
 
-        self.write_to_pty(data);
+        self.write_to_targets(targets, data);
     }
 
     fn paste_from_clipboard(&mut self, cx: &mut Context<Self>) {
@@ -258,6 +253,10 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus_handle);
+        let pid = self.panel_id.clone();
+        workspace_store(cx).update(cx, |w, cx| {
+            w.set_active_panel(&pid, cx);
+        });
         let tid = self.terminal_id.clone();
         app_store(cx).update(cx, |s, cx| {
             if s.active_terminal_id.as_deref() != Some(&tid) {

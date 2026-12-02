@@ -56,6 +56,11 @@ impl Button {
         self
     }
 
+    pub fn icon(mut self, icon_name: &'static str) -> Self {
+        self.icon_name = Some(icon_name);
+        self
+    }
+
     pub fn danger(mut self) -> Self {
         self.variant = ButtonVariant::Danger;
         self

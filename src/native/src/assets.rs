@@ -14,6 +14,8 @@ struct EmbeddedIcons;
 pub struct KerminalAssets;
 
 const LOGO_BYTES: &[u8] = include_bytes!("../../vue/assets/images/logo_250.png");
+pub const FIRA_CODE_NERD_FONT: &[u8] =
+    include_bytes!("../../vue/assets/fonts/FiraCodeNerdFont.ttf");
 
 impl AssetSource for KerminalAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {

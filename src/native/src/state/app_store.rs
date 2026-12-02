@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::bridge::emitter::NativeEventEmitter;
 use crate::bridge::runtime::TokioRuntime;
 use crate::security::DangerousCommandPattern;
 use crate::shortcuts::{ShortcutAction, ShortcutRegistry};
@@ -21,6 +22,12 @@ pub enum ActiveView {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActiveDrawer {
+    None,
+    TerminalProfiles,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveModal {
     None,
     CommandPalette,
@@ -33,6 +40,7 @@ pub enum ActiveModal {
     HistorySearch,
     #[allow(dead_code)]
     SshHostKey,
+    TerminalProfileEditor,
 }
 
 #[derive(Debug, Clone)]
@@ -54,6 +62,7 @@ pub struct PendingSshHostKey {
 pub enum ToastKind {
     Info,
     Success,
+    Warning,
     Error,
 }
 
@@ -176,10 +185,13 @@ pub fn app_store(cx: &App) -> Entity<AppStore> {
 pub struct AppStore {
     pub app_state: Arc<AppState>,
     pub tokio_rt: Arc<TokioRuntime>,
+    pub emitter: Arc<NativeEventEmitter>,
     pub settings: SettingsState,
     pub shortcuts: ShortcutRegistry,
     pub active_view: ActiveView,
+    pub active_drawer: ActiveDrawer,
     pub active_modal: ActiveModal,
+    pub editing_terminal_profile_id: Option<String>,
     pub active_terminal_id: Option<String>,
     pub pending_dangerous_command: Option<PendingDangerousCommand>,
     pub pending_ssh_host_key: Option<PendingSshHostKey>,
@@ -188,16 +200,23 @@ pub struct AppStore {
 }
 
 impl AppStore {
-    pub fn new(app_state: Arc<AppState>, tokio_rt: Arc<TokioRuntime>) -> Self {
+    pub fn new(
+        app_state: Arc<AppState>,
+        tokio_rt: Arc<TokioRuntime>,
+        emitter: Arc<NativeEventEmitter>,
+    ) -> Self {
         let settings = SettingsState::load(&app_state.settings_store);
         let shortcuts = ShortcutRegistry::load(&app_state.settings_store);
         Self {
             app_state,
             tokio_rt,
+            emitter,
             settings,
             shortcuts,
             active_view: ActiveView::Workspace,
+            active_drawer: ActiveDrawer::None,
             active_modal: ActiveModal::None,
+            editing_terminal_profile_id: None,
             active_terminal_id: None,
             pending_dangerous_command: None,
             pending_ssh_host_key: None,
@@ -213,6 +232,22 @@ impl AppStore {
         }
     }
 
+    pub fn open_drawer(&mut self, drawer: ActiveDrawer, cx: &mut Context<Self>) {
+        if self.active_drawer == drawer {
+            self.active_drawer = ActiveDrawer::None;
+        } else {
+            self.active_drawer = drawer;
+        }
+        cx.notify();
+    }
+
+    pub fn close_drawer(&mut self, cx: &mut Context<Self>) {
+        if self.active_drawer != ActiveDrawer::None {
+            self.active_drawer = ActiveDrawer::None;
+            cx.notify();
+        }
+    }
+
     pub fn open_modal(&mut self, modal: ActiveModal, cx: &mut Context<Self>) {
         if self.active_modal == modal {
             self.active_modal = ActiveModal::None;
@@ -222,9 +257,20 @@ impl AppStore {
         cx.notify();
     }
 
+    pub fn open_terminal_profile_editor(
+        &mut self,
+        profile_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.editing_terminal_profile_id = profile_id;
+        self.active_modal = ActiveModal::TerminalProfileEditor;
+        cx.notify();
+    }
+
     pub fn close_modal(&mut self, cx: &mut Context<Self>) {
         if self.active_modal != ActiveModal::None {
             self.active_modal = ActiveModal::None;
+            self.editing_terminal_profile_id = None;
             self.pending_dangerous_command = None;
             self.pending_ssh_host_key = None;
             cx.notify();
@@ -379,6 +425,11 @@ impl AppStore {
         .detach();
     }
 
+    pub fn dismiss_toast(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.toasts.retain(|t| t.id != id);
+        cx.notify();
+    }
+
     pub fn execute_shortcut(&mut self, action: ShortcutAction, cx: &mut Context<Self>) {
         if self.active_modal == ActiveModal::CommandPalette {
             self.active_modal = ActiveModal::None;
@@ -417,6 +468,92 @@ impl AppStore {
             ShortcutAction::HistorySearch => {
                 self.open_modal(ActiveModal::HistorySearch, cx);
                 return;
+            }
+            ShortcutAction::SplitVertical
+            | ShortcutAction::SplitHorizontal
+            | ShortcutAction::NewTab
+            | ShortcutAction::CloseTab
+            | ShortcutAction::NextTab
+            | ShortcutAction::ToggleBroadcast
+            | ShortcutAction::FocusNextPanel
+            | ShortcutAction::FocusPreviousPanel
+            | ShortcutAction::SwitchToTab1
+            | ShortcutAction::SwitchToTab2
+            | ShortcutAction::SwitchToTab3
+            | ShortcutAction::SwitchToTab4
+            | ShortcutAction::SwitchToTab5
+            | ShortcutAction::SwitchToTab6
+            | ShortcutAction::SwitchToTab7
+            | ShortcutAction::SwitchToTab8
+            | ShortcutAction::SwitchToTab9 => {
+                cx.defer(move |cx| {
+                    let ws = crate::workspace::workspace_store(cx);
+                    match action {
+                        ShortcutAction::SplitVertical => {
+                            let pid = ws.read(cx).active_panel_id.clone();
+                            if let Some(id) = pid {
+                                ws.update(cx, |w, cx| {
+                                    w.split_panel(&id, crate::workspace::SplitDirection::Vertical, cx)
+                                });
+                            }
+                        }
+                        ShortcutAction::SplitHorizontal => {
+                            let pid = ws.read(cx).active_panel_id.clone();
+                            if let Some(id) = pid {
+                                ws.update(cx, |w, cx| {
+                                    w.split_panel(
+                                        &id,
+                                        crate::workspace::SplitDirection::Horizontal,
+                                        cx,
+                                    )
+                                });
+                            }
+                        }
+                        ShortcutAction::NewTab => {
+                            let def = ws.read(cx).default_profile();
+                            ws.update(cx, |w, cx| w.add_tab(None, def, cx));
+                        }
+                        ShortcutAction::CloseTab => ws.update(cx, |w, cx| w.close_active_tab(cx)),
+                        ShortcutAction::NextTab => ws.update(cx, |w, cx| w.next_tab(cx)),
+                        ShortcutAction::ToggleBroadcast => {
+                            ws.update(cx, |w, cx| w.toggle_broadcast(cx))
+                        }
+                        ShortcutAction::FocusNextPanel => {
+                            ws.update(cx, |w, cx| w.focus_adjacent_panel(true, cx))
+                        }
+                        ShortcutAction::FocusPreviousPanel => {
+                            ws.update(cx, |w, cx| w.focus_adjacent_panel(false, cx))
+                        }
+                        ShortcutAction::SwitchToTab1 => {
+                            ws.update(cx, |w, cx| w.select_tab_by_index(0, cx))
+                        }
+                        ShortcutAction::SwitchToTab2 => {
+                            ws.update(cx, |w, cx| w.select_tab_by_index(1, cx))
+                        }
+                        ShortcutAction::SwitchToTab3 => {
+                            ws.update(cx, |w, cx| w.select_tab_by_index(2, cx))
+                        }
+                        ShortcutAction::SwitchToTab4 => {
+                            ws.update(cx, |w, cx| w.select_tab_by_index(3, cx))
+                        }
+                        ShortcutAction::SwitchToTab5 => {
+                            ws.update(cx, |w, cx| w.select_tab_by_index(4, cx))
+                        }
+                        ShortcutAction::SwitchToTab6 => {
+                            ws.update(cx, |w, cx| w.select_tab_by_index(5, cx))
+                        }
+                        ShortcutAction::SwitchToTab7 => {
+                            ws.update(cx, |w, cx| w.select_tab_by_index(6, cx))
+                        }
+                        ShortcutAction::SwitchToTab8 => {
+                            ws.update(cx, |w, cx| w.select_tab_by_index(7, cx))
+                        }
+                        ShortcutAction::SwitchToTab9 => {
+                            ws.update(cx, |w, cx| w.select_tab_by_index(8, cx))
+                        }
+                        _ => {}
+                    }
+                });
             }
             other => {
                 self.push_toast(

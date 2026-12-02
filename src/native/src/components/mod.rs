@@ -5,3 +5,4 @@ pub mod security;
 pub mod settings;
 pub mod shell;
 pub mod terminal;
+pub mod terminal_profiles;

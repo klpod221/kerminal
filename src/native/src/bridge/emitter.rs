@@ -19,6 +19,13 @@ pub enum UiEvent {
         exit_code: Option<i32>,
         reason: Option<String>,
     },
+    Latency {
+        terminal_id: String,
+        latency_ms: u64,
+    },
+    SshConnected {
+        terminal_id: String,
+    },
 }
 
 /// Bridges `kerminal-core` events and PTY/SSH byte streams directly to `TerminalSession`s
@@ -98,6 +105,32 @@ impl CoreEventEmitter for NativeEventEmitter {
                     exit_code,
                     reason,
                 });
+            }
+            "terminal-latency" => {
+                let Some(terminal_id) = payload
+                    .get("terminalId")
+                    .and_then(|v| v.as_str())
+                    .map(ToOwned::to_owned)
+                else {
+                    return;
+                };
+                let Some(latency_ms) = payload.get("latencyMs").and_then(|v| v.as_u64()) else {
+                    return;
+                };
+                let _ = self.ui_tx.try_send(UiEvent::Latency {
+                    terminal_id,
+                    latency_ms,
+                });
+            }
+            "ssh-connected" => {
+                let Some(terminal_id) = payload
+                    .get("terminalId")
+                    .and_then(|v| v.as_str())
+                    .map(ToOwned::to_owned)
+                else {
+                    return;
+                };
+                let _ = self.ui_tx.try_send(UiEvent::SshConnected { terminal_id });
             }
             _ => {}
         }

@@ -3,6 +3,10 @@
 
 pub mod badge;
 pub mod button;
+pub mod color_picker;
+pub mod context_menu;
+pub mod drawer;
+pub mod env_var_editor;
 pub mod icon;
 pub mod modal;
 pub mod text_input;
@@ -10,6 +14,13 @@ pub mod toast;
 
 pub use badge::Badge;
 pub use button::Button;
+pub use color_picker::{parse_hex_color, ColorPicker};
+pub use context_menu::{
+    context_menu_store, render_context_menu_overlay, ContextMenuItem, ContextMenuStore,
+    ContextMenuStoreHandle,
+};
+pub use drawer::{Drawer, DrawerPosition};
+pub use env_var_editor::EnvVarEditor;
 pub use icon::icon;
 pub use modal::Modal;
 pub use text_input::{TextInput, TextInputAction};

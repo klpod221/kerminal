@@ -4,8 +4,8 @@
 pub mod app_store;
 
 pub use app_store::{
-    app_store, ActiveModal, ActiveView, AppStore, AppStoreHandle, PendingDangerousCommand,
-    ToastKind, ToastMessage,
+    app_store, ActiveDrawer, ActiveModal, ActiveView, AppStore, AppStoreHandle,
+    PendingDangerousCommand, ToastKind, ToastMessage,
 };
 #[allow(unused_imports)]
 pub use app_store::PendingSshHostKey;
