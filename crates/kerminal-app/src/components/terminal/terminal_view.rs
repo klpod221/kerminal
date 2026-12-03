@@ -60,12 +60,16 @@ impl TerminalView {
         let store = app_store(cx);
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
 
-        // Coalesced terminal redraw loop
+        // Coalesced terminal redraw loop (immediate first frame, ~120fps cap under heavy bursts)
         cx.spawn(async move |this, cx| {
             while wakeup_rx.recv().await.is_ok() {
                 if this.update(cx, |_, cx| cx.notify()).is_err() {
                     break;
                 }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(8))
+                    .await;
+                while wakeup_rx.try_recv().is_ok() {}
             }
         })
         .detach();

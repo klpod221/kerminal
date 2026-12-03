@@ -194,10 +194,19 @@ EOF
 }
 
 package_windows() {
-    local win_stage win_zip_out win_dist win_root ico_win exe_win lic_win
-    mkdir -p "$STAGE/zip"
+    local win_stage win_zip_out win_dist win_root ico_win exe_win lic_win conpty_win openconsole_win
+    mkdir -p "$STAGE/zip" "$STAGE/conpty"
     install -m755 "$BIN_DIR/kerminal.exe" "$STAGE/zip/kerminal.exe"
     install -m644 "$ROOT/LICENSE" "$STAGE/zip/LICENSE"
+
+    # Bundle modern Microsoft ConPTY (conpty.dll + OpenConsole.exe) so portable-pty sideloads
+    # it instead of falling back to Windows' legacy inbox conhost.exe.
+    local conpty_ver="1.25.261109001"
+    local conpty_nupkg="$STAGE/conpty.zip"
+    curl -fsSL "https://api.nuget.org/v3-flatcontainer/microsoft.windows.console.conpty/${conpty_ver}/microsoft.windows.console.conpty.${conpty_ver}.nupkg" -o "$conpty_nupkg"
+    powershell -NoProfile -Command "Expand-Archive -Path '$(cygpath -w "$conpty_nupkg")' -DestinationPath '$(cygpath -w "$STAGE/conpty")' -Force"
+    install -m755 "$STAGE/conpty/runtimes/win-x64/native/conpty.dll" "$STAGE/zip/conpty.dll"
+    install -m755 "$STAGE/conpty/build/native/runtimes/x64/OpenConsole.exe" "$STAGE/zip/OpenConsole.exe"
 
     win_stage="$(cygpath -w "$STAGE/zip")"
     win_zip_out="$(cygpath -w "$DIST/$ARCHIVE_BASE.zip")"
@@ -208,6 +217,8 @@ package_windows() {
     exe_win="$(cygpath -w "$BIN_DIR/kerminal.exe")"
     lic_win="$(cygpath -w "$ROOT/LICENSE")"
     ico_win="$(cygpath -w "$ROOT/packaging/icons/kerminal.ico")"
+    conpty_win="$(cygpath -w "$STAGE/zip/conpty.dll")"
+    openconsole_win="$(cygpath -w "$STAGE/zip/OpenConsole.exe")"
 
     # 2. NSIS installer (*_x64-setup.exe)
     if command -v makensis >/dev/null 2>&1; then
@@ -234,6 +245,8 @@ Section "Kerminal"
   SetOutPath "\$INSTDIR"
   File "$exe_win"
   File "$lic_win"
+  File "$conpty_win"
+  File "$openconsole_win"
   CreateDirectory "\$SMPROGRAMS\\Kerminal"
   CreateShortCut "\$SMPROGRAMS\\Kerminal\\Kerminal.lnk" "\$INSTDIR\\kerminal.exe" "" "\$INSTDIR\\kerminal.exe" 0
   CreateShortCut "\$DESKTOP\\Kerminal.lnk" "\$INSTDIR\\kerminal.exe" "" "\$INSTDIR\\kerminal.exe" 0
@@ -248,6 +261,8 @@ SectionEnd
 Section "Uninstall"
   Delete "\$INSTDIR\\kerminal.exe"
   Delete "\$INSTDIR\\LICENSE"
+  Delete "\$INSTDIR\\conpty.dll"
+  Delete "\$INSTDIR\\OpenConsole.exe"
   Delete "\$INSTDIR\\uninstall.exe"
   RMDir "\$INSTDIR"
   Delete "\$SMPROGRAMS\\Kerminal\\Kerminal.lnk"
@@ -291,6 +306,8 @@ EOF
                     Advertise="yes" />
         </File>
         <File Id="LicenseFile" Source="$lic_win" />
+        <File Id="ConptyDll" Source="$conpty_win" />
+        <File Id="OpenConsoleExe" Source="$openconsole_win" />
       </Component>
       <Component Id="StartMenuCleanup" Directory="AppProgramsFolder" Guid="A93C1170-2D3F-4E91-8A4B-5C1E7F6B0022">
         <RemoveFolder Id="RemoveAppProgramsFolder" On="uninstall" />
