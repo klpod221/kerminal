@@ -4,7 +4,6 @@
 use crate::theme::ui_tokens::*;
 use gpui::{div, rgb, rgba, App, IntoElement, ParentElement, Styled, Window};
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadgeVariant {
     Accent,
@@ -13,7 +12,7 @@ pub enum BadgeVariant {
     Neutral,
 }
 
-/// Reusable stateless `RenderOnce` badge pill matching `src/vue/components/ui/Badge.vue`.
+/// Reusable stateless `RenderOnce` badge pill.
 #[derive(IntoElement)]
 pub struct Badge {
     label: String,
@@ -38,7 +37,6 @@ impl Badge {
         self
     }
 
-    #[allow(dead_code)]
     pub fn danger(mut self) -> Self {
         self.variant = BadgeVariant::Danger;
         self

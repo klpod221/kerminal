@@ -9,7 +9,7 @@ use gpui::{
     Render, Styled, Window,
 };
 
-/// Change Master Password modal matching `MasterPasswordChange.vue`.
+/// Change Master Password modal.
 pub struct MasterPasswordChangeModal {
     old_pw: Entity<TextInput>,
     new_pw: Entity<TextInput>,

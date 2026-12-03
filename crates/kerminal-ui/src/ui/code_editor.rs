@@ -123,7 +123,6 @@ impl CodeEditor {
         cx.notify();
     }
 
-    #[allow(dead_code)]
     pub fn reset_content(&mut self, content: &str, cx: &mut Context<Self>) {
         self.buffer.reset(content);
         cx.notify();

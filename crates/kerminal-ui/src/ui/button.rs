@@ -17,7 +17,7 @@ pub enum ButtonVariant {
     Ghost,
 }
 
-/// Reusable stateless `RenderOnce` button matching `src/vue/components/ui/Button.vue`.
+/// Reusable stateless `RenderOnce` button.
 #[derive(IntoElement)]
 pub struct Button {
     id: gpui::ElementId,

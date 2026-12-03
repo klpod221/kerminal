@@ -53,7 +53,6 @@ impl SyncScheduler {
     }
 
     /// Stop the scheduler
-    #[allow(dead_code)]
     pub async fn stop(&self) -> DatabaseResult<()> {
         let mut is_running = self.is_running.lock().await;
         *is_running = false;

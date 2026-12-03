@@ -3,8 +3,7 @@
 
 use crate::terminal::session::TerminalSession;
 use dashmap::DashMap;
-use kerminal_core::events::CoreEventEmitter;
-use serde_json::Value;
+use kerminal_core::events::{CoreEvent, CoreEventEmitter};
 use std::sync::Arc;
 
 /// High-level UI events emitted by `kerminal-core` for the GPUI view layer.
@@ -65,71 +64,34 @@ impl NativeEventEmitter {
 }
 
 impl CoreEventEmitter for NativeEventEmitter {
-    fn emit_event(&self, event_name: &str, payload: Value) {
-        match event_name {
-            "terminal-title-changed" => {
-                let Some(terminal_id) = payload
-                    .get("terminalId")
-                    .and_then(|v| v.as_str())
-                    .map(ToOwned::to_owned)
-                else {
-                    return;
-                };
-                let Some(title) = payload
-                    .get("title")
-                    .and_then(|v| v.as_str())
-                    .map(ToOwned::to_owned)
-                else {
-                    return;
-                };
-                let _ = self.ui_tx.try_send(UiEvent::TitleChanged { terminal_id, title });
+    fn emit_event(&self, event: CoreEvent) {
+        match event {
+            CoreEvent::TerminalTitleChanged { terminal_id, title } => {
+                let _ = self
+                    .ui_tx
+                    .try_send(UiEvent::TitleChanged { terminal_id, title });
             }
-            "terminal-exited" => {
-                let Some(terminal_id) = payload
-                    .get("terminalId")
-                    .and_then(|v| v.as_str())
-                    .map(ToOwned::to_owned)
-                else {
-                    return;
-                };
-                let exit_code = payload
-                    .get("exitCode")
-                    .and_then(|v| v.as_i64())
-                    .map(|c| c as i32);
-                let reason = payload
-                    .get("reason")
-                    .and_then(|v| v.as_str())
-                    .map(ToOwned::to_owned);
+            CoreEvent::TerminalExited {
+                terminal_id,
+                exit_code,
+                reason,
+            } => {
                 let _ = self.ui_tx.try_send(UiEvent::Exited {
                     terminal_id,
                     exit_code,
                     reason,
                 });
             }
-            "terminal-latency" => {
-                let Some(terminal_id) = payload
-                    .get("terminalId")
-                    .and_then(|v| v.as_str())
-                    .map(ToOwned::to_owned)
-                else {
-                    return;
-                };
-                let Some(latency_ms) = payload.get("latencyMs").and_then(|v| v.as_u64()) else {
-                    return;
-                };
+            CoreEvent::TerminalLatency {
+                terminal_id,
+                latency_ms,
+            } => {
                 let _ = self.ui_tx.try_send(UiEvent::Latency {
                     terminal_id,
                     latency_ms,
                 });
             }
-            "ssh-connected" => {
-                let Some(terminal_id) = payload
-                    .get("terminalId")
-                    .and_then(|v| v.as_str())
-                    .map(ToOwned::to_owned)
-                else {
-                    return;
-                };
+            CoreEvent::SshConnected { terminal_id } => {
                 let _ = self.ui_tx.try_send(UiEvent::SshConnected { terminal_id });
             }
             _ => {}

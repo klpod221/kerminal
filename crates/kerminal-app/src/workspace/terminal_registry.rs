@@ -12,8 +12,7 @@ use std::sync::Arc;
 pub struct RegisteredTerminal {
     pub tab_id: String,
     pub backend_terminal_id: String,
-    #[allow(dead_code)]
-    pub session: Arc<TerminalSession>,
+    pub _session: Arc<TerminalSession>,
     pub view: Entity<TerminalView>,
 }
 
@@ -43,11 +42,6 @@ impl TerminalRegistry {
         let removed = self.entries.remove(tab_id)?;
         self.by_backend_id.remove(&removed.backend_terminal_id);
         Some(removed)
-    }
-
-    #[allow(dead_code)]
-    pub fn len(&self) -> usize {
-        self.entries.len()
     }
 
     pub fn drain_all(&mut self) -> Vec<RegisteredTerminal> {

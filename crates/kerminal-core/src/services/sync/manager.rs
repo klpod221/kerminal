@@ -114,7 +114,6 @@ impl SyncManager {
     }
 
     /// Disconnect all active connections
-    #[allow(dead_code)]
     pub async fn disconnect_all(&self) -> DatabaseResult<()> {
         let mut connections = self.active_connections.write().await;
         connections.clear();
@@ -191,7 +190,6 @@ impl SyncManager {
 
     /// Perform health check on all active connections
     /// Returns health status for each connection
-    #[allow(dead_code)]
     pub async fn health_check_all(&self) -> Vec<HealthCheckResult> {
         let connections = self.active_connections.read().await;
         let mut results = Vec::new();
@@ -216,7 +214,6 @@ impl SyncManager {
     }
 
     /// Perform health check on a specific connection
-    #[allow(dead_code)]
     pub async fn health_check(&self, database_id: &str) -> Option<HealthCheckResult> {
         let connections = self.active_connections.read().await;
 
@@ -247,7 +244,6 @@ pub struct ConnectionStats {
 }
 
 /// Health check result for a single connection
-#[allow(dead_code)]
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HealthCheckResult {
@@ -258,7 +254,6 @@ pub struct HealthCheckResult {
 }
 
 /// Health status of a connection
-#[allow(dead_code)]
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HealthStatus {

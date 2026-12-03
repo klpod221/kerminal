@@ -24,7 +24,7 @@ pub(super) enum ProfileTab {
     Network,
 }
 
-/// 3-tab SSH Profile Create/Edit modal matching `SSHProfileModal.vue`.
+/// 3-tab SSH Profile Create/Edit modal.
 pub struct SshProfileModal {
     pub(super) editing_id: Option<String>,
     pub(super) active_tab: ProfileTab,

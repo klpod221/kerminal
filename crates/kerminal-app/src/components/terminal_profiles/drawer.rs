@@ -16,7 +16,7 @@ use gpui::{
 };
 use kerminal_core::models::terminal::profile::TerminalProfile;
 
-/// Left slide-over drawer for Terminal Profiles matching `TerminalProfileDrawer.vue`.
+/// Left slide-over drawer for Terminal Profiles.
 pub struct TerminalProfileDrawer {
     search_input: Entity<TextInput>,
     pending_delete_id: Option<String>,

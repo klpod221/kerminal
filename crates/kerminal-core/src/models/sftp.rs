@@ -9,14 +9,13 @@ pub mod sync;
 pub mod transfer;
 
 // Re-export FileType which is commonly used
-#[allow(unused_imports)]
 pub use file_entry::FileType;
 
 use serde::{Deserialize, Serialize};
 
 /// Response returned by sftp_connect.
 /// Bundles session ID together with the server-resolved home directory so the
-/// frontend can navigate there immediately without a second round-trip.
+/// UI can navigate there immediately without a second round-trip.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectResponse {

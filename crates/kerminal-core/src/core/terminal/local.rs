@@ -191,10 +191,10 @@ impl LocalTerminal {
         &self.config
     }
 
-    /// Start reading from terminal and send output to the provided sender
+    /// Start reading from terminal and send output directly to the emitter
     pub async fn start_read_loop(
         &mut self,
-        sender: Arc<crate::utils::output_buffer::TerminalOutputBuffer>,
+        emitter: Option<Arc<dyn crate::events::CoreEventEmitter>>,
         title_sender: Option<mpsc::UnboundedSender<String>>,
         exit_sender: Option<mpsc::UnboundedSender<TerminalExited>>,
         _latency_sender: Option<mpsc::UnboundedSender<crate::models::terminal::TerminalLatency>>,
@@ -222,32 +222,27 @@ impl LocalTerminal {
                                     warn!("Exit event channel closed for terminal {}", terminal_id);
                                 }
                             }
-                            tokio::runtime::Handle::current().block_on(async {
-                                sender.push_async(&[]).await;
-                            });
                             break;
                         }
                         Ok(n) => {
-                            let data = buffer[..n].to_vec();
+                            let data = &buffer[..n];
 
                             if let Some(ref title_sender) = title_sender {
-                                if let Some(new_title) = title_detector.process_output(&data) {
+                                if let Some(new_title) = title_detector.process_output(data) {
                                     let _ = title_sender.send(new_title);
                                 }
                             }
 
-                            tokio::runtime::Handle::current().block_on(async {
-                                sender.push_async(&data).await;
-                            });
+                            if let Some(ref em) = emitter {
+                                em.send_terminal_output(&terminal_id, data);
+                            }
                         }
                         Err(e) => {
                             error!("Failed to read from PTY: {}", e);
-                            let error_msg = format!("PTY read error: {}", e).into_bytes();
-                            tokio::runtime::Handle::current().block_on(async {
-                                sender.push_async(&error_msg).await;
-                                // signal EOF
-                                sender.push_async(&[]).await;
-                            });
+                            if let Some(ref em) = emitter {
+                                let error_msg = format!("PTY read error: {}", e);
+                                em.send_terminal_output(&terminal_id, error_msg.as_bytes());
+                            }
                             break;
                         }
                     }

@@ -5,7 +5,7 @@ use crate::database::error::{DatabaseError, EncryptionError, SSHError};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// Unified application error type for frontend communication
+/// Unified application error type for service and UI error reporting
 #[derive(Debug, Serialize, Deserialize)]
 pub enum AppError {
     /// Database-related errors

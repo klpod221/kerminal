@@ -12,7 +12,7 @@ use gpui::{
 use kerminal_core::core::ssh_host_key::get_default_known_hosts_path;
 use kerminal_core::models::ssh::{SSHProfile, TunnelStatus, TunnelType, TunnelWithStatus};
 
-/// SSH Tunnels Manager modal matching `TunnelList.vue`.
+/// SSH Tunnels Manager modal.
 pub struct TunnelListModal {
     tunnels: Vec<TunnelWithStatus>,
     profiles: Vec<SSHProfile>,

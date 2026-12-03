@@ -1,6 +1,10 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::images::{
+    decode_iterm2_inline, decode_sixel_inline, DecodedInlineImage, ImageStreamScanner,
+    InlineImageOutcome, InlineImageStore, KittyDecoder, PlacedImage, StreamChunk,
+};
 use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Point, Side};
@@ -60,6 +64,11 @@ impl EventListener for EventProxy {
 pub struct TerminalSession {
     term: Arc<FairMutex<Term<EventProxy>>>,
     processor: Mutex<Processor>,
+    image_scanner: Mutex<ImageStreamScanner>,
+    kitty_decoder: Mutex<KittyDecoder>,
+    images: Mutex<InlineImageStore>,
+    pty_write_cb: PtyWriteCallback,
+    cell_size: Mutex<(f32, f32)>,
     wakeup_tx: async_channel::Sender<()>,
     cols: AtomicU16,
     rows: AtomicU16,
@@ -75,7 +84,7 @@ impl TerminalSession {
     ) -> Arc<Self> {
         let proxy = EventProxy {
             wakeup_tx: wakeup_tx.clone(),
-            pty_write_cb,
+            pty_write_cb: pty_write_cb.clone(),
         };
         let size = TermSize {
             cols: cols.max(2) as usize,
@@ -90,10 +99,68 @@ impl TerminalSession {
         Arc::new(Self {
             term: Arc::new(FairMutex::new(term)),
             processor: Mutex::new(Processor::new()),
+            image_scanner: Mutex::new(ImageStreamScanner::new()),
+            kitty_decoder: Mutex::new(KittyDecoder::default()),
+            images: Mutex::new(InlineImageStore::default()),
+            pty_write_cb,
+            cell_size: Mutex::new((8.0, 16.0)),
             wakeup_tx,
             cols: AtomicU16::new(cols.max(2)),
             rows: AtomicU16::new(rows.max(1)),
         })
+    }
+
+    /// Updates the cell dimensions (in pixels) used to convert inline image heights into terminal rows.
+    pub fn set_cell_size(&self, cell_width: f32, line_height: f32) {
+        *self.cell_size.lock() = (cell_width.max(1.0), line_height.max(1.0));
+    }
+
+    /// Returns a snapshot of placed inline images for rendering.
+    pub fn image_placements(&self) -> Vec<PlacedImage> {
+        self.images.lock().placements().to_vec()
+    }
+
+    fn place_and_advance(
+        &self,
+        term: &mut Term<EventProxy>,
+        processor: &mut Processor,
+        image: DecodedInlineImage,
+        kitty_id: Option<u32>,
+    ) {
+        let (col, line_index) = {
+            let pt = term.grid().cursor.point;
+            (pt.column.0, pt.line.0 as i64)
+        };
+        let (cell_w, cell_h) = *self.cell_size.lock();
+        let term_cols = self.cols.load(Ordering::Relaxed).max(1) as f32;
+        let max_w = (term_cols - col as f32).max(1.0) * cell_w;
+        let scaled_h = if image.width_px as f32 > max_w {
+            image.height_px as f32 * (max_w / image.width_px as f32)
+        } else {
+            image.height_px as f32
+        };
+        let rows_needed = image
+            .rows
+            .map(|r| r as usize)
+            .unwrap_or_else(|| (scaled_h / cell_h).ceil().max(1.0) as usize)
+            .min(self.rows.load(Ordering::Relaxed).max(1) as usize);
+
+        {
+            let mut images = self.images.lock();
+            if let Some(id) = kitty_id {
+                images.cache_kitty(id, &image);
+            }
+            images.place(image, col, line_index, kitty_id);
+        }
+
+        let old_history = term.grid().history_size();
+        for _ in 0..rows_needed {
+            processor.advance(term, b"\r\n");
+        }
+        let scrolled = term.grid().history_size().saturating_sub(old_history);
+        if scrolled > 0 {
+            self.images.lock().scroll_up(scrolled);
+        }
     }
 
     /// Parses incoming PTY/SSH bytes on the caller thread and triggers a coalesced UI wakeup.
@@ -101,11 +168,84 @@ impl TerminalSession {
         if data.is_empty() {
             return;
         }
+        let mut scanner = self.image_scanner.lock();
         let mut processor = self.processor.lock();
         let mut term = self.term.lock();
-        processor.advance(&mut *term, data);
+
+        scanner.scan(data, |chunk| match chunk {
+            StreamChunk::Text(bytes) => {
+                let old_history = term.grid().history_size();
+                processor.advance(&mut *term, bytes);
+                let scrolled = term.grid().history_size().saturating_sub(old_history);
+                if scrolled > 0 {
+                    self.images.lock().scroll_up(scrolled);
+                }
+            }
+            StreamChunk::Sixel(payload) => {
+                if let Some(img) = decode_sixel_inline(&payload) {
+                    self.place_and_advance(&mut *term, &mut processor, img, None);
+                }
+            }
+            StreamChunk::ITerm2(payload) => {
+                if let Some(img) = decode_iterm2_inline(&payload) {
+                    self.place_and_advance(&mut *term, &mut processor, img, None);
+                }
+            }
+            StreamChunk::Kitty(payload) => {
+                let (outcome, response) = self.kitty_decoder.lock().process(&payload);
+                if let Some(resp) = response {
+                    (self.pty_write_cb)(resp);
+                }
+                match outcome {
+                    InlineImageOutcome::Place { image, kitty_id } => {
+                        self.place_and_advance(&mut *term, &mut processor, image, kitty_id);
+                    }
+                    InlineImageOutcome::CacheOnly { kitty_id, image } => {
+                        self.images.lock().cache_kitty(kitty_id, &image);
+                    }
+                    InlineImageOutcome::PlaceCached {
+                        kitty_id,
+                        cols,
+                        rows,
+                    } => {
+                        let (col, line_index) = {
+                            let pt = term.grid().cursor.point;
+                            (pt.column.0, pt.line.0 as i64)
+                        };
+                        let placed = self
+                            .images
+                            .lock()
+                            .place_cached_kitty(kitty_id, col, line_index, cols, rows);
+                        if let Some((_w, h)) = placed {
+                            let (_, cell_h) = *self.cell_size.lock();
+                            let rows_needed = rows
+                                .map(|r| r as usize)
+                                .unwrap_or_else(|| (h as f32 / cell_h).ceil().max(1.0) as usize)
+                                .min(self.rows.load(Ordering::Relaxed).max(1) as usize);
+                            let old_history = term.grid().history_size();
+                            for _ in 0..rows_needed {
+                                processor.advance(&mut *term, b"\r\n");
+                            }
+                            let scrolled = term.grid().history_size().saturating_sub(old_history);
+                            if scrolled > 0 {
+                                self.images.lock().scroll_up(scrolled);
+                            }
+                        }
+                    }
+                    InlineImageOutcome::DeleteAll => {
+                        self.images.lock().delete_all();
+                    }
+                    InlineImageOutcome::DeleteById(id) => {
+                        self.images.lock().delete_by_id(id);
+                    }
+                    InlineImageOutcome::None => {}
+                }
+            }
+        });
+
         drop(term);
         drop(processor);
+        drop(scanner);
         let _ = self.wakeup_tx.try_send(());
     }
 

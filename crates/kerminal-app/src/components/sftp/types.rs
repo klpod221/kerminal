@@ -17,8 +17,6 @@ pub enum SortField {
     Name,
     Size,
     Modified,
-    #[allow(dead_code)]
-    Type,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,21 +182,6 @@ pub fn sort_and_filter_entries(
             SortField::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
             SortField::Size => a.size.unwrap_or(0).cmp(&b.size.unwrap_or(0)),
             SortField::Modified => a.modified.cmp(&b.modified),
-            SortField::Type => {
-                let ext_a = Path::new(&a.name)
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_lowercase();
-                let ext_b = Path::new(&b.name)
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_lowercase();
-                ext_a
-                    .cmp(&ext_b)
-                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            }
         };
 
         match order {

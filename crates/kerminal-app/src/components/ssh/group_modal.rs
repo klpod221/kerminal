@@ -9,7 +9,7 @@ use gpui::{
 };
 use kerminal_core::models::ssh::{CreateSSHGroupRequest, UpdateSSHGroupRequest};
 
-/// Create / Edit SSH Group modal matching `SSHGroupModal.vue`.
+/// Create / Edit SSH Group modal.
 pub struct SshGroupModal {
     editing_id: Option<String>,
     name_input: Entity<TextInput>,

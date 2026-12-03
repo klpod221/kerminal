@@ -462,7 +462,6 @@ impl AppStore {
         cx.notify();
     }
 
-    #[allow(dead_code)]
     pub fn toggle_security_protection(&mut self, cx: &mut Context<Self>) {
         self.settings.security_protection_enabled = !self.settings.security_protection_enabled;
         let _ = self.app_state.settings_store.set(

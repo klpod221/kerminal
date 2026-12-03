@@ -38,9 +38,15 @@ impl SyncService {
     /// Emit progress event
     async fn emit_progress(&self, event: SyncProgressEvent) {
         if let Some(ref em) = *self.emitter.read().await {
-            if let Ok(val) = serde_json::to_value(event) {
-                em.emit_event("sync_progress", val);
-            }
+            let percentage = if event.total > 0 {
+                ((event.processed * 100) / event.total).min(100) as u8
+            } else {
+                0
+            };
+            em.emit_event(crate::events::CoreEvent::SyncProgress {
+                percentage,
+                message: format!("{}: {}", event.operation, event.current_item),
+            });
         }
     }
 

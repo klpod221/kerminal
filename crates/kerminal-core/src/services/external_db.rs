@@ -52,9 +52,10 @@ impl ExternalDbService {
             .map_err(|e| format!("Failed to save external database: {}", e))?;
 
         if let Some(em) = emitter {
-            if let Ok(val) = serde_json::to_value(&config) {
-                em.emit_event("sync_database_created", val);
-            }
+            em.emit_event(crate::events::CoreEvent::SyncDatabaseChanged {
+                action: "created",
+                id: config.base.id.clone(),
+            });
         }
         Ok(config)
     }
@@ -127,9 +128,10 @@ impl ExternalDbService {
             .map_err(|e| format!("Failed to update external database: {}", e))?;
 
         if let Some(em) = emitter {
-            if let Ok(val) = serde_json::to_value(&config) {
-                em.emit_event("sync_database_updated", val);
-            }
+            em.emit_event(crate::events::CoreEvent::SyncDatabaseChanged {
+                action: "updated",
+                id: config.base.id.clone(),
+            });
         }
         Ok(config)
     }
@@ -146,7 +148,10 @@ impl ExternalDbService {
             .map_err(|e| format!("Failed to delete external database: {}", e))?;
 
         if let Some(em) = emitter {
-            em.emit_event("sync_database_deleted", serde_json::json!({ "id": id }));
+            em.emit_event(crate::events::CoreEvent::SyncDatabaseChanged {
+                action: "deleted",
+                id: id.to_string(),
+            });
         }
         Ok(())
     }

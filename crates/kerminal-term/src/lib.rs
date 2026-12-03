@@ -3,8 +3,8 @@
 
 pub mod colors;
 pub mod element;
+pub mod images;
 pub mod input;
 pub mod links;
 pub mod mouse;
 pub mod session;
-pub mod sixel;

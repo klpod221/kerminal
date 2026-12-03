@@ -45,13 +45,11 @@ impl ContextMenuItem {
         self
     }
 
-    #[allow(dead_code)]
     pub fn shortcut(mut self, shortcut: impl Into<String>) -> Self {
         self.shortcut = Some(shortcut.into());
         self
     }
 
-    #[allow(dead_code)]
     pub fn danger(mut self, danger: bool) -> Self {
         self.danger = danger;
         self

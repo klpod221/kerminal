@@ -1263,7 +1263,6 @@ impl DatabaseService {
         db.save_external_database(config).await
     }
 
-    #[allow(dead_code)]
     pub async fn find_external_database_by_id(
         &self,
         id: &str,

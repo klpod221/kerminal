@@ -60,7 +60,6 @@ impl client::Handler for SFTPClientHandler {
 }
 
 /// A cloneable, lock-free SFTP connection handle
-#[allow(dead_code)]
 #[derive(Clone)]
 pub struct SftpConnection {
     pub session_id: String,
@@ -181,7 +180,6 @@ impl SftpConnectionManager {
     }
 
     /// List all active session IDs
-    #[allow(dead_code)]
     pub async fn list_sessions(&self) -> Vec<SftpConnection> {
         let conns = self.connections.read().await;
         conns.values().cloned().collect()

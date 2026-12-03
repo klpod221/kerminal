@@ -24,16 +24,11 @@ pub struct DeviceKeyManager {
 /// Device encryption key information
 #[derive(Clone)]
 pub struct DeviceEncryptionKey {
-    #[allow(dead_code)]
     pub device_id: String,
-    #[allow(dead_code)]
     pub device_name: String,
     pub encryption_key: [u8; 32],
-    #[allow(dead_code)]
     pub key_salt: [u8; 32],
-    #[allow(dead_code)]
     pub key_version: u32,
-    #[allow(dead_code)]
     pub created_at: DateTime<Utc>,
     pub last_used_at: DateTime<Utc>,
 }
@@ -221,7 +216,6 @@ impl DeviceKeyManager {
     }
 
     /// Try to auto-unlock using keychain
-    #[allow(dead_code)]
     pub fn try_auto_unlock(&mut self, device_id: &str) -> EncryptionResult<bool> {
         if !self.keychain.is_available() {
             return Ok(false);
@@ -251,7 +245,6 @@ impl DeviceKeyManager {
     }
 
     /// Add device key from sync
-    #[allow(dead_code)]
     pub fn add_device_key(
         &mut self,
         device_id: String,

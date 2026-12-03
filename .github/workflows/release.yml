@@ -4,12 +4,6 @@ on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Existing release tag to regenerate latest.json & SHA256SUMS (e.g. v3.0.0)"
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -20,7 +14,6 @@ env:
 jobs:
   create-release:
     name: Create Release
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -53,7 +46,6 @@ jobs:
 
   build:
     name: Build ${{ matrix.suffix }}
-    if: github.event_name == 'push'
     needs: create-release
     permissions:
       contents: write
@@ -134,7 +126,6 @@ jobs:
 
   publish-metadata:
     name: Publish latest.json & checksums
-    if: always() && (github.event_name == 'workflow_dispatch' || (needs.create-release.result == 'success' && needs.build.result == 'success'))
     needs: [create-release, build]
     runs-on: ubuntu-latest
     permissions:
@@ -144,68 +135,25 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VERSION: ${{ needs.create-release.outputs.version }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG_NAME="${{ github.event.inputs.tag }}"
-          else
-            TAG_NAME="$GITHUB_REF_NAME"
-          fi
-          VERSION="${TAG_NAME#v}"
-
           mkdir -p assets && cd assets
-          gh release download "$TAG_NAME" \
+          gh release download "$GITHUB_REF_NAME" \
             -p "*.tar.gz" -p "*.zip" -p "*.deb" -p "*.rpm" -p "*.AppImage" -p "*.dmg" -p "*-setup.exe" -p "*.msi" \
             --clobber
           sha256sum * > SHA256SUMS
 
-          BASE_URL="https://github.com/${GH_REPO}/releases/download/${TAG_NAME}"
-          PLATFORMS="{}"
-
-          sign_and_add() {
-            local file="$1"
-            shift
-            if [ -f "$file" ]; then
-              npx --yes @tauri-apps/cli@2 signer sign "$file" >/dev/null
-              local sig
-              sig=$(cat "${file}.sig")
-              for platform in "$@"; do
-                PLATFORMS=$(echo "$PLATFORMS" | jq -c \
-                  --arg p "$platform" \
-                  --arg url "${BASE_URL}/${file}" \
-                  --arg sig "$sig" \
-                  '. + {($p): {url: $url, signature: $sig}}')
-              done
-            fi
-          }
-
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            sign_and_add "Kerminal_${VERSION}_aarch64.app.tar.gz" "darwin-aarch64" "darwin-aarch64-app"
-            sign_and_add "Kerminal_${VERSION}_x64.app.tar.gz"     "darwin-x86_64" "darwin-x86_64-app"
-            sign_and_add "Kerminal_${VERSION}_x64_en-US.msi"      "windows-x86_64" "windows-x86_64-msi"
-            sign_and_add "Kerminal_${VERSION}_x64-setup.exe"      "windows-x86_64-nsis"
-            sign_and_add "Kerminal_${VERSION}_amd64.AppImage"     "linux-x86_64" "linux-x86_64-appimage"
-            sign_and_add "Kerminal_${VERSION}_amd64.deb"          "linux-x86_64-deb"
-            sign_and_add "Kerminal-${VERSION}-1.x86_64.rpm"       "linux-x86_64-rpm"
-            sign_and_add "Kerminal_${VERSION}_arm64.AppImage"     "linux-aarch64" "linux-aarch64-appimage"
-            sign_and_add "Kerminal_${VERSION}_arm64.deb"          "linux-aarch64-deb"
-            sign_and_add "Kerminal-${VERSION}-1.aarch64.rpm"      "linux-aarch64-rpm"
-          fi
-
-          NOTES=$(gh release view "$TAG_NAME" --json body --jq .body)
+          NOTES=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)
           jq -n \
             --arg version "$VERSION" \
             --arg notes "$NOTES" \
             --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --argjson platforms "$PLATFORMS" \
-            '{version: $version, notes: $notes, pub_date: $pub_date, platforms: $platforms}' > latest.json
+            '{version: $version, notes: $notes, pub_date: $pub_date}' > latest.json
 
-          gh release upload "$TAG_NAME" latest.json SHA256SUMS --clobber
+          gh release upload "$GITHUB_REF_NAME" latest.json SHA256SUMS --clobber
 
   build-flatpak:
     name: Build Flatpak (${{ matrix.arch }})
-    if: github.event_name == 'push'
     needs: [create-release, build]
     permissions:
       contents: write
@@ -255,7 +203,6 @@ jobs:
 
   publish-aur:
     name: Publish to AUR (${{ matrix.repo }})
-    if: github.event_name == 'push'
     needs: [create-release, build]
     runs-on: ubuntu-latest
     permissions:

@@ -22,7 +22,6 @@ use crate::services::ssh::SSHService;
 use crate::services::ssh::key::SSHKeyService;
 
 /// Compatibility session data for legacy transfer manager until Bước 3 & 4
-#[allow(dead_code)]
 pub struct SFTPSessionData {
     pub sftp: Arc<RawSftpSession>,
     pub client: Arc<russh::client::Handle<SFTPClientHandler>>,

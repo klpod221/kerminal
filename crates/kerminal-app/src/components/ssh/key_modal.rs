@@ -9,7 +9,7 @@ use gpui::{
 };
 use kerminal_core::models::ssh::{CreateSSHKeyRequest, UpdateSSHKeyRequest};
 
-/// Create / Edit SSH Key modal matching `SSHKeyModal.vue`.
+/// Create / Edit SSH Key modal.
 pub struct SshKeyModal {
     editing_id: Option<String>,
     name_input: Entity<TextInput>,

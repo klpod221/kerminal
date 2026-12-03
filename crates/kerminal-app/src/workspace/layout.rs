@@ -22,11 +22,9 @@ pub enum DropEdge {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TabStatus {
-    #[allow(dead_code)]
     Connecting,
     Connected,
     Disconnected(Option<String>),
-    #[allow(dead_code)]
     Error(String),
 }
 
@@ -36,9 +34,7 @@ pub struct Tab {
     pub title: String,
     pub color: Option<String>,
     pub profile_id: Option<String>,
-    #[allow(dead_code)]
     pub ssh_profile_id: Option<String>,
-    #[allow(dead_code)]
     pub ssh_config_host: Option<String>,
     pub backend_terminal_id: Option<String>,
     pub status: TabStatus,

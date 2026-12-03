@@ -4,7 +4,6 @@
 use crate::models::sftp::transfer::TransferDirection;
 
 /// Transfer internal metadata for tracking execution and resume
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct TransferMetadata {
     pub transfer_id: String,

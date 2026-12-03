@@ -6,7 +6,6 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, Semaphore};
 
 /// A request to sync a database
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct SyncRequest {
     pub database_id: String,
@@ -36,7 +35,6 @@ impl SyncQueue {
 
     /// Enqueue a sync request
     /// Returns true if enqueued, false if already in queue or in progress
-    #[allow(dead_code)]
     pub async fn enqueue(&self, request: SyncRequest) -> bool {
         let in_progress = self.in_progress.lock().await;
 
@@ -83,21 +81,18 @@ impl SyncQueue {
     }
 
     /// Check if a database is currently syncing
-    #[allow(dead_code)]
     pub async fn is_syncing(&self, database_id: &str) -> bool {
         let in_progress = self.in_progress.lock().await;
         in_progress.contains(&database_id.to_string())
     }
 
     /// Get the number of pending sync requests
-    #[allow(dead_code)]
     pub async fn pending_count(&self) -> usize {
         let pending = self.pending.lock().await;
         pending.len()
     }
 
     /// Get the number of currently active syncs
-    #[allow(dead_code)]
     pub async fn active_count(&self) -> usize {
         let in_progress = self.in_progress.lock().await;
         in_progress.len()
@@ -109,7 +104,6 @@ impl SyncQueue {
 pub struct SyncGuard {
     database_id: String,
     in_progress: Arc<Mutex<Vec<String>>>,
-    #[allow(dead_code)]
     _permit: tokio::sync::OwnedSemaphorePermit,
 }
 

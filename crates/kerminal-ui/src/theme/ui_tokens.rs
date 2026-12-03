@@ -1,13 +1,11 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Exact UI color tokens matching `src/vue/assets/css/main.css`, `AboutModal.vue`, `Modal.vue`,
-//! `Button.vue`, and `useFormStyles.ts`.
+//! UI color tokens for Kerminal's dark theme.
 
 pub const BG_PRIMARY: u32 = 0x0d0d0d;
 pub const BG_SECONDARY: u32 = 0x171717;
 pub const BG_TERTIARY: u32 = 0x1a1a1a;
-#[allow(dead_code)]
 pub const BG_QUATERNARY: u32 = 0x0a0a0a;
 
 pub const BORDER_GRAY_800: u32 = 0x222226;
@@ -65,52 +63,29 @@ pub const TEXT_MUTED: u32 = 0x9ca3af;
 pub const TEXT_DIM: u32 = 0x6b7280;
 
 // Semantic status & overlay tokens
-#[allow(dead_code)]
 pub const DANGER_BG: u32 = 0xef444418;
-#[allow(dead_code)]
 pub const DANGER_BG_HOVER: u32 = 0xef444428;
-#[allow(dead_code)]
 pub const DANGER_BG_STRONG: u32 = 0xef444433;
-#[allow(dead_code)]
 pub const DANGER_BORDER: u32 = 0xef444455;
-#[allow(dead_code)]
 pub const DANGER_TEXT: u32 = 0xfca5a5;
-#[allow(dead_code)]
 pub const DANGER_ICON: u32 = 0xf87171;
-#[allow(dead_code)]
 pub const DANGER_SOLID: u32 = 0xef4444;
 
-#[allow(dead_code)]
 pub const SUCCESS_BG: u32 = 0x22c55e33;
-#[allow(dead_code)]
 pub const SUCCESS_BORDER: u32 = 0x15803d80;
-#[allow(dead_code)]
 pub const SUCCESS_TEXT: u32 = 0x34d399;
-#[allow(dead_code)]
 pub const SUCCESS_BRIGHT: u32 = 0x4ade80;
-#[allow(dead_code)]
 pub const SUCCESS_DOT: u32 = 0x22c55e;
 
-#[allow(dead_code)]
 pub const WARNING_BG: u32 = 0xeab30833;
-#[allow(dead_code)]
 pub const WARNING_BORDER: u32 = 0xa1620780;
-#[allow(dead_code)]
 pub const WARNING_TEXT: u32 = 0xfacc15;
-#[allow(dead_code)]
 pub const BROADCAST_BADGE_BG: u32 = 0x451a03cc;
 
-#[allow(dead_code)]
 pub const INFO_BORDER: u32 = 0x1d4ed880;
-#[allow(dead_code)]
 pub const TAB_ACTIVE_INDICATOR: u32 = 0x3b82f6;
-#[allow(dead_code)]
 pub const SPLITTER_HOVER: u32 = 0x4b5563;
-#[allow(dead_code)]
 pub const DROP_ZONE_BG: u32 = 0x3b82f61c;
-#[allow(dead_code)]
 pub const DROP_ZONE_PILL_BG: u32 = 0x111827eb;
-#[allow(dead_code)]
 pub const GHOST_BG: u32 = 0x171717f0;
-#[allow(dead_code)]
 pub const OVERLAY_BACKDROP: u32 = 0x00000080;

@@ -13,7 +13,7 @@ use gpui::{
 use kerminal_core::database::encryption::master_password::SetupMasterPasswordRequest;
 
 /// Non-dismissible startup authentication gate handling both first-time Master Password setup
-/// and vault unlock, matching `MasterPasswordSetup.vue` & `MasterPasswordUnlock.vue`.
+/// and vault unlock.
 pub struct MasterPasswordGate {
     device_name_input: Entity<TextInput>,
     password_input: Entity<TextInput>,

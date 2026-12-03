@@ -3804,11 +3804,15 @@ version = "3.0.0"
 dependencies = [
  "alacritty_terminal",
  "async-channel 2.5.0",
+ "base64 0.22.1",
+ "flate2",
  "gpui",
+ "image",
  "kerminal-ui",
  "log",
  "parking_lot",
  "regex",
+ "smallvec",
 ]
 
 [[package]]

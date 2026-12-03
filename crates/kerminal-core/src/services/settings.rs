@@ -9,7 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// Framework-agnostic JSON key-value store compatible with `tauri-plugin-store` (`settings.json`).
+/// Framework-agnostic JSON key-value store (`settings.json`).
 pub struct SettingsStore {
     path: PathBuf,
     lock: Mutex<()>,

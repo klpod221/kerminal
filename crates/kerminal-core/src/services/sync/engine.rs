@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use chrono::{DateTime, Utc};
-use log::info;
 use std::sync::Arc;
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::Mutex;
 
 use crate::database::{
     error::{DatabaseError, DatabaseResult},
@@ -16,17 +15,12 @@ use crate::models::sync::{
     log::{SyncDirection, SyncLog, SyncStatus},
     ConflictResolutionStrategy,
 };
-use crate::services::sync::{
-    manager::SyncManager,
-    resolver::{ConflictResolver, DataConflict},
-};
+use crate::services::sync::manager::SyncManager;
 
 /// Sync engine for managing data synchronization
 pub struct SyncEngine {
     database_service: Arc<Mutex<DatabaseService>>,
     sync_manager: Arc<SyncManager>,
-    #[allow(dead_code)]
-    conflict_resolver: Arc<ConflictResolver>,
 }
 
 impl SyncEngine {
@@ -37,7 +31,6 @@ impl SyncEngine {
         Self {
             database_service,
             sync_manager,
-            conflict_resolver: Arc::new(ConflictResolver::new()),
         }
     }
 
@@ -573,292 +566,6 @@ impl SyncEngine {
         Ok(logs.first().and_then(|log| log.completed_at))
     }
 
-    /// Save conflict for manual resolution
-    async fn save_conflict_for_manual_resolution<T>(
-        &self,
-        conflict: DataConflict<T>,
-    ) -> DatabaseResult<()>
-    where
-        T: serde::Serialize,
-    {
-        let db_service = self.database_service.lock().await;
-        let local = db_service.get_local_database();
-
-        let conflict_resolution = crate::models::sync::conflict::ConflictResolution {
-            id: uuid::Uuid::new_v4().to_string(),
-            entity_type: conflict.entity_type,
-            entity_id: conflict.entity_id,
-            local_data: serde_json::to_value(&conflict.local_data)
-                .map_err(DatabaseError::SerializationError)?,
-            remote_data: serde_json::to_value(&conflict.remote_data)
-                .map_err(DatabaseError::SerializationError)?,
-            resolution_strategy: None,
-            resolved_at: None,
-            created_at: Utc::now(),
-        };
-
-        let guard = local.write().await;
-        guard.save_conflict_resolution(&conflict_resolution).await?;
-
-        info!(
-            "[INFO] Saved conflict for manual resolution: {} ({})",
-            conflict_resolution.entity_type, conflict_resolution.entity_id
-        );
-
-        Ok(())
-    }
-
-    /// Sync SSH Profiles with conflict detection
-    #[allow(dead_code)]
-    async fn sync_ssh_profiles(
-        &self,
-        local: &Arc<RwLock<crate::database::providers::sqlite::SQLiteProvider>>,
-        remote: &Arc<dyn crate::database::traits::Database>,
-        last_sync: Option<DateTime<Utc>>,
-        strategy: ConflictResolutionStrategy,
-    ) -> DatabaseResult<SyncStats> {
-        let mut stats = SyncStats::default();
-
-        let local_guard = local.read().await;
-        let local_profiles = local_guard.find_all_ssh_profiles().await?;
-        drop(local_guard);
-
-        let remote_profiles = remote.find_all_ssh_profiles().await?;
-
-        let local_data: Vec<_> = local_profiles
-            .iter()
-            .map(|p| (p.base.id.clone(), p.clone(), p.base.updated_at))
-            .collect();
-
-        let remote_data: Vec<_> = remote_profiles
-            .iter()
-            .map(|p| (p.base.id.clone(), p.clone(), p.base.updated_at))
-            .collect();
-
-        let conflicts = self.conflict_resolver.detect_conflicts(
-            local_data,
-            remote_data,
-            last_sync,
-            "SSHProfile".to_string(),
-        );
-
-        for conflict in &conflicts {
-            match self.conflict_resolver.resolve(conflict.clone(), strategy)? {
-                crate::services::sync::resolver::ConflictResolution::UseLocal(item) => {
-                    remote.save_ssh_profile(&item).await?;
-                    stats.total_synced += 1;
-                    stats.conflicts_resolved += 1;
-                }
-                crate::services::sync::resolver::ConflictResolution::UseRemote(item) => {
-                    let local_guard = local.write().await;
-                    local_guard.save_ssh_profile(&item).await?;
-                    drop(local_guard);
-                    stats.total_synced += 1;
-                    stats.conflicts_resolved += 1;
-                }
-                crate::services::sync::resolver::ConflictResolution::UseMerged(item) => {
-                    remote.save_ssh_profile(&item).await?;
-                    let local_guard = local.write().await;
-                    local_guard.save_ssh_profile(&item).await?;
-                    drop(local_guard);
-                    stats.total_synced += 1;
-                    stats.conflicts_resolved += 1;
-                }
-                crate::services::sync::resolver::ConflictResolution::RequiresManual(c) => {
-                    self.save_conflict_for_manual_resolution(c).await?;
-                    stats.manual_conflicts += 1;
-                }
-            }
-        }
-
-        for profile in local_profiles {
-            if conflicts.iter().any(|c| c.entity_id == profile.base.id) {
-                continue;
-            }
-            remote.save_ssh_profile(&profile).await?;
-            stats.total_synced += 1;
-        }
-
-        for profile in remote_profiles {
-            if conflicts.iter().any(|c| c.entity_id == profile.base.id) {
-                continue;
-            }
-            let local_guard = local.write().await;
-            local_guard.save_ssh_profile(&profile).await?;
-            drop(local_guard);
-            stats.total_synced += 1;
-        }
-
-        Ok(stats)
-    }
-
-    /// Sync SSH Groups with conflict detection
-    #[allow(dead_code)]
-    async fn sync_ssh_groups(
-        &self,
-        local: &Arc<RwLock<crate::database::providers::sqlite::SQLiteProvider>>,
-        remote: &Arc<dyn crate::database::traits::Database>,
-        last_sync: Option<DateTime<Utc>>,
-        strategy: ConflictResolutionStrategy,
-    ) -> DatabaseResult<SyncStats> {
-        let mut stats = SyncStats::default();
-
-        let local_guard = local.read().await;
-        let local_groups = local_guard.find_all_ssh_groups().await?;
-        drop(local_guard);
-
-        let remote_groups = remote.find_all_ssh_groups().await?;
-
-        let local_data: Vec<_> = local_groups
-            .iter()
-            .map(|g| (g.base.id.clone(), g.clone(), g.base.updated_at))
-            .collect();
-
-        let remote_data: Vec<_> = remote_groups
-            .iter()
-            .map(|g| (g.base.id.clone(), g.clone(), g.base.updated_at))
-            .collect();
-
-        let conflicts = self.conflict_resolver.detect_conflicts(
-            local_data,
-            remote_data,
-            last_sync,
-            "SSHGroup".to_string(),
-        );
-
-        for conflict in &conflicts {
-            match self.conflict_resolver.resolve(conflict.clone(), strategy)? {
-                crate::services::sync::resolver::ConflictResolution::UseLocal(item) => {
-                    remote.save_ssh_group(&item).await?;
-                    stats.total_synced += 1;
-                    stats.conflicts_resolved += 1;
-                }
-                crate::services::sync::resolver::ConflictResolution::UseRemote(item) => {
-                    let local_guard = local.write().await;
-                    local_guard.save_ssh_group(&item).await?;
-                    drop(local_guard);
-                    stats.total_synced += 1;
-                    stats.conflicts_resolved += 1;
-                }
-                crate::services::sync::resolver::ConflictResolution::UseMerged(item) => {
-                    remote.save_ssh_group(&item).await?;
-                    let local_guard = local.write().await;
-                    local_guard.save_ssh_group(&item).await?;
-                    drop(local_guard);
-                    stats.total_synced += 1;
-                    stats.conflicts_resolved += 1;
-                }
-                crate::services::sync::resolver::ConflictResolution::RequiresManual(c) => {
-                    self.save_conflict_for_manual_resolution(c).await?;
-                    stats.manual_conflicts += 1;
-                }
-            }
-        }
-
-        for group in local_groups {
-            if conflicts.iter().any(|c| c.entity_id == group.base.id) {
-                continue;
-            }
-            remote.save_ssh_group(&group).await?;
-            stats.total_synced += 1;
-        }
-
-        for group in remote_groups {
-            if conflicts.iter().any(|c| c.entity_id == group.base.id) {
-                continue;
-            }
-            let local_guard = local.write().await;
-            local_guard.save_ssh_group(&group).await?;
-            drop(local_guard);
-            stats.total_synced += 1;
-        }
-
-        Ok(stats)
-    }
-
-    /// Sync SSH Keys with conflict detection
-    #[allow(dead_code)]
-    async fn sync_ssh_keys(
-        &self,
-        local: &Arc<RwLock<crate::database::providers::sqlite::SQLiteProvider>>,
-        remote: &Arc<dyn crate::database::traits::Database>,
-        last_sync: Option<DateTime<Utc>>,
-        strategy: ConflictResolutionStrategy,
-    ) -> DatabaseResult<SyncStats> {
-        let mut stats = SyncStats::default();
-
-        let local_guard = local.read().await;
-        let local_keys = local_guard.find_all_ssh_keys().await?;
-        drop(local_guard);
-
-        let remote_keys = remote.find_all_ssh_keys().await?;
-
-        let local_data: Vec<_> = local_keys
-            .iter()
-            .map(|k| (k.base.id.clone(), k.clone(), k.base.updated_at))
-            .collect();
-
-        let remote_data: Vec<_> = remote_keys
-            .iter()
-            .map(|k| (k.base.id.clone(), k.clone(), k.base.updated_at))
-            .collect();
-
-        let conflicts = self.conflict_resolver.detect_conflicts(
-            local_data,
-            remote_data,
-            last_sync,
-            "SSHKey".to_string(),
-        );
-
-        for conflict in &conflicts {
-            match self.conflict_resolver.resolve(conflict.clone(), strategy)? {
-                crate::services::sync::resolver::ConflictResolution::UseLocal(item) => {
-                    remote.save_ssh_key(&item).await?;
-                    stats.total_synced += 1;
-                    stats.conflicts_resolved += 1;
-                }
-                crate::services::sync::resolver::ConflictResolution::UseRemote(item) => {
-                    let local_guard = local.write().await;
-                    local_guard.save_ssh_key(&item).await?;
-                    drop(local_guard);
-                    stats.total_synced += 1;
-                    stats.conflicts_resolved += 1;
-                }
-                crate::services::sync::resolver::ConflictResolution::UseMerged(item) => {
-                    remote.save_ssh_key(&item).await?;
-                    let local_guard = local.write().await;
-                    local_guard.save_ssh_key(&item).await?;
-                    drop(local_guard);
-                    stats.total_synced += 1;
-                    stats.conflicts_resolved += 1;
-                }
-                crate::services::sync::resolver::ConflictResolution::RequiresManual(c) => {
-                    self.save_conflict_for_manual_resolution(c).await?;
-                    stats.manual_conflicts += 1;
-                }
-            }
-        }
-
-        for key in local_keys {
-            if conflicts.iter().any(|c| c.entity_id == key.base.id) {
-                continue;
-            }
-            remote.save_ssh_key(&key).await?;
-            stats.total_synced += 1;
-        }
-
-        for key in remote_keys {
-            if conflicts.iter().any(|c| c.entity_id == key.base.id) {
-                continue;
-            }
-            let local_guard = local.write().await;
-            local_guard.save_ssh_key(&key).await?;
-            drop(local_guard);
-            stats.total_synced += 1;
-        }
-
-        Ok(stats)
-    }
 }
 
 /// Sync statistics

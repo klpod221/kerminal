@@ -4,7 +4,7 @@
 mod engine;
 mod manager;
 mod queue;
-mod resolver;
+pub mod resolver;
 mod scheduler;
 mod serializer;
 
@@ -124,7 +124,6 @@ impl SyncService {
         Ok(())
     }
     /// Shutdown sync service
-    #[allow(dead_code)]
     pub async fn shutdown(&self) -> DatabaseResult<()> {
         self.sync_scheduler.stop().await?;
 
@@ -161,7 +160,6 @@ impl SyncService {
     }
 
     /// Check if database is connected
-    #[allow(dead_code)]
     pub async fn is_connected(&self, database_id: &str) -> bool {
         self.sync_manager.is_connected(database_id).await
     }

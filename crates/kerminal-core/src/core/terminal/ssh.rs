@@ -18,7 +18,7 @@ use tokio::sync::{mpsc, Mutex};
 /// SSH client handler implementation
 #[derive(Clone)]
 pub struct ClientHandler {
-    output_sender: Arc<tokio::sync::Mutex<Option<Arc<crate::utils::output_buffer::TerminalOutputBuffer>>>>,
+    output_sender: Arc<tokio::sync::Mutex<Option<Arc<dyn crate::events::CoreEventEmitter>>>>,
     exit_sender: Arc<Mutex<Option<mpsc::UnboundedSender<crate::models::terminal::TerminalExited>>>>,
     title_sender: Arc<Mutex<Option<mpsc::UnboundedSender<String>>>>,
     title_detector: Arc<Mutex<crate::core::title_detector::TitleDetector>>,
@@ -42,8 +42,8 @@ impl ClientHandler {
         }
     }
 
-    async fn set_output_sender(&self, sender: Arc<crate::utils::output_buffer::TerminalOutputBuffer>) {
-        *self.output_sender.lock().await = Some(sender);
+    async fn set_output_sender(&self, sender: Option<Arc<dyn crate::events::CoreEventEmitter>>) {
+        *self.output_sender.lock().await = sender;
     }
 
     async fn set_exit_sender(
@@ -67,7 +67,7 @@ impl Handler for ClientHandler {
         server_public_key: &PublicKey,
     ) -> Result<bool, Self::Error> {
         if !self.known_hosts_path.exists() {
-            return Ok(false); // Refuse if unknown (frontend must pre-probe)
+            return Ok(false); // Refuse if unknown (host key must be verified beforehand)
         }
         
         match russh_keys::check_known_hosts_path(&self.host, self.port, server_public_key, &self.known_hosts_path) {
@@ -83,7 +83,8 @@ impl Handler for ClientHandler {
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
         if let Some(sender) = self.output_sender.lock().await.as_ref() {
-            sender.push_async(data).await;
+            let tid = self.terminal_id.lock().await.clone();
+            sender.send_terminal_output(&tid, data);
         }
         if let Some(sender) = self.title_sender.lock().await.as_ref() {
             if let Some(new_title) = self.title_detector.lock().await.process_output(data) {
@@ -101,7 +102,8 @@ impl Handler for ClientHandler {
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
         if let Some(sender) = self.output_sender.lock().await.as_ref() {
-            sender.push_async(data).await;
+            let tid = self.terminal_id.lock().await.clone();
+            sender.send_terminal_output(&tid, data);
         }
         if let Some(sender) = self.title_sender.lock().await.as_ref() {
             if let Some(new_title) = self.title_detector.lock().await.process_output(data) {
@@ -117,9 +119,9 @@ impl Handler for ClientHandler {
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
         if let Some(sender) = self.output_sender.lock().await.as_ref() {
+            let tid = self.terminal_id.lock().await.clone();
             let eof_msg = b"[SSH: Connection closed by remote host]\r\n";
-            sender.push_async(eof_msg).await;
-            sender.push_async(&[]).await;
+            sender.send_terminal_output(&tid, eof_msg);
         }
 
         if let Some(sender) = self.exit_sender.lock().await.as_ref() {
@@ -173,8 +175,8 @@ impl Handler for ClientHandler {
 
         let output_sender = self.output_sender.lock().await;
         if let Some(sender) = output_sender.as_ref() {
-            sender.push_async(message.as_bytes()).await;
-            sender.push_async(&[]).await;
+            let tid = self.terminal_id.lock().await.clone();
+            sender.send_terminal_output(&tid, message.as_bytes());
         }
 
         let exit_sender = self.exit_sender.lock().await;
@@ -887,15 +889,15 @@ impl SSHTerminal {
         &self.config
     }
 
-    /// Start reading from SSH terminal and send output to the provided sender
+    /// Start reading from SSH terminal and send output directly to the emitter
     pub async fn start_read_loop(
         &mut self,
-        sender: Arc<crate::utils::output_buffer::TerminalOutputBuffer>,
+        emitter: Option<Arc<dyn crate::events::CoreEventEmitter>>,
         title_sender: Option<mpsc::UnboundedSender<String>>,
         exit_sender: Option<mpsc::UnboundedSender<crate::models::terminal::TerminalExited>>,
         latency_sender: Option<mpsc::UnboundedSender<crate::models::terminal::TerminalLatency>>,
     ) -> Result<(), AppError> {
-        self.handler.set_output_sender(sender).await;
+        self.handler.set_output_sender(emitter).await;
         if let Some(title_sender) = title_sender {
             self.handler.set_title_sender(title_sender).await;
         }

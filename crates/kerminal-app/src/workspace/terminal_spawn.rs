@@ -319,7 +319,7 @@ impl WorkspaceStore {
         self.registry.insert(RegisteredTerminal {
             tab_id: tab_id.to_string(),
             backend_terminal_id: backend_tid.to_string(),
-            session,
+            _session: session,
             view,
         });
     }

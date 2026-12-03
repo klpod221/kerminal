@@ -68,7 +68,6 @@ impl CodeBuffer {
         }
     }
 
-    #[allow(dead_code)]
     pub fn reset(&mut self, text: &str) {
         *self = Self::from_str(text);
     }

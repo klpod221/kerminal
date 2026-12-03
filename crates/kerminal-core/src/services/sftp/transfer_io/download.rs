@@ -28,7 +28,6 @@ pub struct DownloadOptions {
 }
 
 /// Result of a download operation
-#[allow(dead_code)]
 pub struct DownloadResult {
     pub final_path: String,
     pub partial_path: String,

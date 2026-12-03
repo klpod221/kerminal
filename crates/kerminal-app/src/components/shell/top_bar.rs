@@ -149,9 +149,9 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                         }),
                 ),
         )
-        // Center: SyncStatusIndicator slot (clean like TopBar.vue)
+        // Center: SyncStatusIndicator slot
         .child(div())
-        // Right: Command Palette + TopBar.vue icon strip
+        // Right: Command Palette + action icon strip
         .child(
             div()
                 .pr_1()

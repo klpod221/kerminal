@@ -11,7 +11,7 @@ use gpui::{
 };
 use kerminal_core::models::ssh::SSHKey;
 
-/// SSH Key Manager modal matching `SSHKeyManager.vue`.
+/// SSH Key Manager modal.
 pub struct SshKeyManagerModal {
     keys: Vec<SSHKey>,
     usage_counts: Vec<(String, u32)>,

@@ -58,7 +58,7 @@ macro_rules! theme {
     };
 }
 
-/// All 28 built-in terminal themes matching `src/vue/config/terminalThemes.ts`.
+/// All 28 built-in terminal themes.
 pub const BUILTIN_THEMES: &[(&str, fn() -> TerminalTheme)] = &[
     ("Default", || theme!(bg: "#171717", fg: "#d4d4d4")),
     ("Arc Dark", || theme!(

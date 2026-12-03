@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Throttle interval for emitting progress events to frontend (150ms)
+/// Throttle interval for emitting progress events to the UI (150ms)
 pub const DEFAULT_PROGRESS_INTERVAL_MS: u64 = 150;
 
 /// Snapshot of transfer progress metrics
@@ -19,7 +19,7 @@ pub struct ProgressSnapshot {
     pub eta_seconds: Option<u64>,
 }
 
-/// Throttled progress tracker to prevent frontend IPC saturation
+/// Throttled progress tracker to avoid saturating the UI event channel
 pub struct ProgressTracker {
     total_bytes: u64,
     transferred: Arc<AtomicU64>,
@@ -49,7 +49,6 @@ impl ProgressTracker {
     }
 
     /// Get current transferred bytes
-    #[allow(dead_code)]
     pub fn current_bytes(&self) -> u64 {
         self.transferred.load(Ordering::Relaxed)
     }

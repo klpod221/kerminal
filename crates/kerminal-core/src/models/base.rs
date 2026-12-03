@@ -41,7 +41,6 @@ impl BaseModel {
         self.sync_status = SyncStatus::Pending;
     }
 
-    #[allow(dead_code)]
     pub fn generate_checksum<T: Serialize>(&self, model: &T) -> String {
         let json = serde_json::to_string(model).unwrap_or_default();
         let mut hasher = Sha256::new();

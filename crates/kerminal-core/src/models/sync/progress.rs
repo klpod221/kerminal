@@ -60,7 +60,6 @@ impl SyncProgressEvent {
         }
     }
 
-    #[allow(dead_code)]
     pub fn database_progress(table: &str, processed: u32, total: u32) -> Self {
         Self {
             sync_type: "database".to_string(),
@@ -73,7 +72,6 @@ impl SyncProgressEvent {
         }
     }
 
-    #[allow(dead_code)]
     pub fn database_completed(total: u32) -> Self {
         Self {
             sync_type: "database".to_string(),

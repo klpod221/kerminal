@@ -16,7 +16,7 @@ struct EnvRow {
     value: Entity<TextInput>,
 }
 
-/// Collapsible KEY=VALUE environment variable editor matching `src/vue/components/ui/EnvVarEditor.vue`.
+/// Collapsible KEY=VALUE environment variable editor.
 pub struct EnvVarEditor {
     rows: Vec<EnvRow>,
     next_id: u64,

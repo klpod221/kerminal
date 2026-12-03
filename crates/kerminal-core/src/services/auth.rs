@@ -48,7 +48,6 @@ impl AuthService {
     }
 
     /// Check if master password is setup
-    #[allow(dead_code)]
     pub async fn is_master_password_setup(&self) -> DatabaseResult<bool> {
         let db_service = self.database_service.lock().await;
         db_service.is_master_password_setup().await

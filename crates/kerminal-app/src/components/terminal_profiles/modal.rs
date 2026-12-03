@@ -14,7 +14,7 @@ use kerminal_core::models::terminal::profile::{
     CreateTerminalProfileRequest, UpdateTerminalProfileRequest,
 };
 
-/// Create / Edit Terminal Profile modal matching `TerminalProfileModal.vue`.
+/// Create / Edit Terminal Profile modal.
 pub struct TerminalProfileModal {
     editing_id: Option<String>,
     name_input: Entity<TextInput>,

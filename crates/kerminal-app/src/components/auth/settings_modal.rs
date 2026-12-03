@@ -20,7 +20,7 @@ const TIMEOUT_OPTIONS: &[(Option<u32>, &str)] = &[
     (Some(60), "60 min"),
 ];
 
-/// Security & Master Password settings modal matching `MasterPasswordSettings.vue`.
+/// Security & Master Password settings modal.
 pub struct MasterPasswordSettingsModal {
     initial_auto_unlock: bool,
     auto_unlock: bool,

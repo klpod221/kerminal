@@ -193,7 +193,6 @@ impl SQLiteProvider {
     }
 
     /// Get global sync settings (single instance)
-    #[allow(dead_code)]
     pub async fn get_global_sync_settings(
         &self,
     ) -> DatabaseResult<Option<crate::models::sync::SyncSettings>> {
@@ -222,7 +221,6 @@ impl SQLiteProvider {
     }
 
     /// Save global sync settings (upsert)
-    #[allow(dead_code)]
     pub async fn save_global_sync_settings(
         &self,
         settings: &crate::models::sync::SyncSettings,
@@ -266,7 +264,6 @@ impl SQLiteProvider {
     }
 
     /// Update global sync settings with partial data
-    #[allow(dead_code)]
     pub async fn update_sync_settings(
         &self,
         request: &crate::models::sync::UpdateSyncSettingsRequest,
@@ -305,7 +302,6 @@ impl SQLiteProvider {
         self.save_global_sync_settings(&settings).await
     }
 
-    #[allow(dead_code)]
     fn map_sync_settings_row(
         &self,
         row: &sqlx::sqlite::SqliteRow,

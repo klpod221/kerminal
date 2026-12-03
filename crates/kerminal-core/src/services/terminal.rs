@@ -4,11 +4,10 @@
 use crate::core::terminal::{TerminalFactory, TerminalWrapper};
 use crate::database::service::DatabaseService;
 use crate::error::AppError;
-use crate::events::CoreEventEmitter;
+use crate::events::{CoreEvent, CoreEventEmitter};
 use crate::models::terminal::{
     CreateTerminalRequest, CreateTerminalResponse, ResizeTerminalRequest, TerminalConfig,
-    TerminalExited, TerminalInfo, TerminalLatency, TerminalTitleChanged, TerminalType,
-    WriteTerminalRequest,
+    TerminalExited, TerminalInfo, TerminalLatency, TerminalType, WriteTerminalRequest,
 };
 use crate::services::ssh::{SSHKeyService, SSHService};
 use crate::services::ssh_config_parser::parse_ssh_config;
@@ -22,7 +21,6 @@ pub struct TerminalManager {
     database_service: Arc<Mutex<DatabaseService>>,
     ssh_key_service: Option<Arc<Mutex<SSHKeyService>>>,
     titles: Arc<RwLock<HashMap<String, String>>>,
-    output_buffers: Arc<RwLock<HashMap<String, Arc<crate::utils::output_buffer::TerminalOutputBuffer>>>>,
 }
 
 impl TerminalManager {
@@ -35,7 +33,6 @@ impl TerminalManager {
             database_service,
             ssh_key_service: Some(ssh_key_service),
             titles: Arc::new(RwLock::new(HashMap::new())),
-            output_buffers: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -138,14 +135,11 @@ impl TerminalManager {
 
         if let Err(e) = connect_result {
             if let Some(emitter) = &emitter {
-                let error_event = TerminalExited {
+                emitter.emit_event(CoreEvent::TerminalExited {
                     terminal_id: terminal_id.clone(),
                     exit_code: Some(1),
                     reason: Some("error".to_string()),
-                };
-                if let Ok(val) = serde_json::to_value(&error_event) {
-                    emitter.emit_event("terminal-exited", val);
-                }
+                });
             }
 
             return Err(e);
@@ -155,10 +149,9 @@ impl TerminalManager {
                 | crate::models::terminal::TerminalType::SSHConfig
         ) {
             if let Some(emitter) = &emitter {
-                emitter.emit_event(
-                    "ssh-connected",
-                    serde_json::json!({ "terminalId": terminal_id }),
-                );
+                emitter.emit_event(CoreEvent::SshConnected {
+                    terminal_id: terminal_id.clone(),
+                });
             }
         }
 
@@ -166,45 +159,14 @@ impl TerminalManager {
         let (exit_tx, mut exit_rx) = mpsc::unbounded_channel::<TerminalExited>();
         let (latency_tx, mut latency_rx) = mpsc::unbounded_channel::<TerminalLatency>();
 
-        let buffer = crate::utils::output_buffer::TerminalOutputBuffer::new(1024 * 1024); // 1MB
-
-        {
-            let mut buffers = self.output_buffers.write().await;
-            buffers.insert(terminal_id.clone(), buffer.clone());
-        }
-
         terminal
             .start_read_loop(
-                buffer.clone(),
+                emitter.clone(),
                 Some(title_tx),
                 Some(exit_tx),
                 Some(latency_tx),
             )
             .await?;
-
-        let terminal_id_clone = terminal_id.clone();
-        let emitter_clone = emitter.clone();
-
-        crate::utils::spawn(async move {
-            loop {
-                let (data, dropped_count) = buffer.pop_all().await;
-                if data.is_empty() {
-                    break; // EOF
-                }
-
-                if let Some(emitter) = &emitter_clone {
-                    if dropped_count > 0 {
-                        let warning_msg = format!(
-                            "\r\n\x1b[31m[Kerminal Warning: output too fast, dropped {} bytes]\x1b[0m\r\n",
-                            dropped_count
-                        );
-                        emitter.send_terminal_output(&terminal_id_clone, warning_msg.as_bytes());
-                    }
-
-                    emitter.send_terminal_output(&terminal_id_clone, &data);
-                }
-            }
-        });
 
         let terminal_id_clone = terminal_id.clone();
         let emitter_clone = emitter.clone();
@@ -222,15 +184,11 @@ impl TerminalManager {
                     titles.insert(terminal_id_clone.clone(), new_title.clone());
                 }
 
-                let title_event = TerminalTitleChanged {
-                    terminal_id: terminal_id_clone.clone(),
-                    title: new_title,
-                };
-
                 if let Some(emitter) = &emitter_clone {
-                    if let Ok(val) = serde_json::to_value(&title_event) {
-                        emitter.emit_event("terminal-title-changed", val);
-                    }
+                    emitter.emit_event(CoreEvent::TerminalTitleChanged {
+                        terminal_id: terminal_id_clone.clone(),
+                        title: new_title,
+                    });
                 }
             }
         });
@@ -239,9 +197,11 @@ impl TerminalManager {
         crate::utils::spawn(async move {
             while let Some(exit_event) = exit_rx.recv().await {
                 if let Some(emitter) = &emitter_clone {
-                    if let Ok(val) = serde_json::to_value(&exit_event) {
-                        emitter.emit_event("terminal-exited", val);
-                    }
+                    emitter.emit_event(CoreEvent::TerminalExited {
+                        terminal_id: exit_event.terminal_id,
+                        exit_code: exit_event.exit_code,
+                        reason: exit_event.reason,
+                    });
                 }
             }
         });
@@ -250,9 +210,10 @@ impl TerminalManager {
         crate::utils::spawn(async move {
             while let Some(latency_event) = latency_rx.recv().await {
                 if let Some(emitter) = &emitter_clone {
-                    if let Ok(val) = serde_json::to_value(&latency_event) {
-                        emitter.emit_event("terminal-latency", val);
-                    }
+                    emitter.emit_event(CoreEvent::TerminalLatency {
+                        terminal_id: latency_event.terminal_id,
+                        latency_ms: latency_event.latency_ms,
+                    });
                 }
             }
         });
@@ -403,11 +364,6 @@ impl TerminalManager {
         };
 
         {
-            let mut buffers = self.output_buffers.write().await;
-            buffers.remove(&terminal_id);
-        }
-
-        {
             let mut titles = self.titles.write().await;
             titles.remove(&terminal_id);
         }
@@ -459,14 +415,5 @@ impl TerminalManager {
         }
 
         Ok(terminal_infos)
-    }
-
-    pub async fn get_terminal_metrics(&self, terminal_id: String) -> Result<crate::utils::output_buffer::TerminalMetrics, AppError> {
-        let buffers = self.output_buffers.read().await;
-        if let Some(buffer) = buffers.get(&terminal_id) {
-            Ok(buffer.get_metrics())
-        } else {
-            Err(AppError::TerminalNotFound(terminal_id))
-        }
     }
 }

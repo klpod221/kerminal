@@ -16,7 +16,7 @@ use kerminal_core::models::ssh::{
     CreateSSHTunnelRequest, SSHProfile, TunnelType, UpdateSSHTunnelRequest,
 };
 
-/// Create / Edit SSH Tunnel modal matching `TunnelModal.vue`.
+/// Create / Edit SSH Tunnel modal.
 pub struct TunnelModal {
     editing_id: Option<String>,
     profiles: Vec<SSHProfile>,

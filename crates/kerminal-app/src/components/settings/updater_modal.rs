@@ -6,13 +6,37 @@ use crate::theme::ui_tokens::*;
 use crate::ui::{alert_box, empty_state, AlertKind, Badge, Button};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, rgb, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window,
+    div, relative, rgb, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Render, StatefulInteractiveElement, Styled, Window,
 };
-use kerminal_core::services::updater::{check_for_updates, UpdateInfo};
+use kerminal_core::services::updater::{
+    check_for_updates, download_and_install_update, UpdateAsset, UpdateInfo, UpdateProgress,
+};
+
+enum UpdateEvent {
+    Progress(UpdateProgress),
+    Done(Result<(), String>),
+}
+
+fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut val = bytes as f64;
+    let mut idx = 0;
+    while val >= 1024.0 && idx + 1 < UNITS.len() {
+        val /= 1024.0;
+        idx += 1;
+    }
+    if idx == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{val:.1} {}", UNITS[idx])
+    }
+}
 
 pub struct UpdaterModal {
     checking: bool,
+    updating: bool,
+    progress: Option<UpdateProgress>,
     info: Option<UpdateInfo>,
     error: Option<String>,
 }
@@ -22,6 +46,8 @@ impl UpdaterModal {
         let cached = app_store(cx).read(cx).latest_update.clone();
         let mut modal = Self {
             checking: false,
+            updating: false,
+            progress: None,
             info: cached.clone(),
             error: None,
         };
@@ -32,7 +58,7 @@ impl UpdaterModal {
     }
 
     fn run_check(&mut self, cx: &mut Context<Self>) {
-        if self.checking {
+        if self.checking || self.updating {
             return;
         }
         self.checking = true;
@@ -66,6 +92,58 @@ impl UpdaterModal {
                 }
                 cx.notify();
             });
+        })
+        .detach();
+    }
+
+    fn run_update(&mut self, asset: UpdateAsset, cx: &mut Context<Self>) {
+        if self.updating {
+            return;
+        }
+        self.updating = true;
+        self.error = None;
+        self.progress = Some(UpdateProgress::Downloading {
+            downloaded: 0,
+            total: None,
+        });
+        cx.notify();
+
+        let tokio_rt = app_store(cx).read(cx).tokio_rt.clone();
+        let (tx, rx) = async_channel::unbounded::<UpdateEvent>();
+        let tx_prog = tx.clone();
+
+        tokio_rt.spawn(async move {
+            let res = download_and_install_update(&asset, move |p| {
+                let _ = tx_prog.try_send(UpdateEvent::Progress(p));
+            })
+            .await;
+            let _ = tx.send(UpdateEvent::Done(res)).await;
+        });
+
+        cx.spawn(async move |this, cx| {
+            while let Ok(ev) = rx.recv().await {
+                match ev {
+                    UpdateEvent::Progress(p) => {
+                        let _ = this.update(cx, |this, cx| {
+                            this.progress = Some(p);
+                            cx.notify();
+                        });
+                    }
+                    UpdateEvent::Done(Ok(())) => {
+                        let _ = cx.update(|cx| cx.quit());
+                        break;
+                    }
+                    UpdateEvent::Done(Err(err)) => {
+                        let _ = this.update(cx, |this, cx| {
+                            this.updating = false;
+                            this.progress = None;
+                            this.error = Some(err);
+                            cx.notify();
+                        });
+                        break;
+                    }
+                }
+            }
         })
         .detach();
     }
@@ -148,6 +226,49 @@ impl Render for UpdaterModal {
                 .unwrap_or("No release notes provided.")
                 .to_string();
 
+            let progress_card = self.progress.as_ref().filter(|_| self.updating).map(|p| {
+                let (label, pct) = match p {
+                    UpdateProgress::Downloading { downloaded, total } => {
+                        let label = match total {
+                            Some(t) if *t > 0 => format!(
+                                "Downloading update... {} / {} ({:.0}%)",
+                                format_bytes(*downloaded),
+                                format_bytes(*t),
+                                (*downloaded as f32 / *t as f32) * 100.0
+                            ),
+                            _ => format!("Downloading update... {}", format_bytes(*downloaded)),
+                        };
+                        let pct = match total {
+                            Some(t) if *t > 0 => (*downloaded as f32 / *t as f32).clamp(0.0, 1.0),
+                            _ => 0.15,
+                        };
+                        (label, pct)
+                    }
+                    UpdateProgress::Verifying => ("Verifying SHA-256 checksum...".to_string(), 1.0),
+                    UpdateProgress::Installing => ("Installing & restarting...".to_string(), 1.0),
+                };
+
+                div()
+                    .p_3()
+                    .rounded_lg()
+                    .bg(rgb(BG_SECONDARY))
+                    .border_1()
+                    .border_color(rgb(BORDER_GRAY_800))
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().text_xs().text_color(rgb(TEXT_PRIMARY)).child(label))
+                    .child(
+                        div()
+                            .w_full()
+                            .h_1p5()
+                            .rounded_full()
+                            .bg(rgb(BG_PRIMARY))
+                            .overflow_hidden()
+                            .child(div().h_full().w(relative(pct)).bg(rgb(ACCENT_BLUE))),
+                    )
+            });
+
             div()
                 .flex_1()
                 .min_h_0()
@@ -155,6 +276,7 @@ impl Render for UpdaterModal {
                 .flex_col()
                 .gap_3()
                 .child(status_card)
+                .when_some(progress_card, |el, card| el.child(card))
                 .child(
                     div()
                         .text_xs()
@@ -196,11 +318,12 @@ impl Render for UpdaterModal {
             .flex_col()
             .child(content);
 
-        let release_url = self
+        let available_info = self
             .info
             .as_ref()
             .filter(|i| i.available)
-            .map(|i| i.release_url.clone());
+            .map(|i| (i.release_url.clone(), i.asset.clone()));
+        let ent_update = entity.clone();
 
         div()
             .flex_1()
@@ -231,15 +354,51 @@ impl Render for UpdaterModal {
                             ent_check.update(cx, |this, cx| this.run_check(cx));
                         }),
                     )
-                    .when_some(release_url, |el, url| {
-                        el.child(
-                            Button::new("upd-download", "Download Release")
-                                .primary()
-                                .icon("external-link")
-                                .on_click(move |_, _| {
-                                    let _ = open::that(&url);
-                                }),
-                        )
+                    .when_some(available_info, |el, (url, asset)| {
+                        let url_btn = url.clone();
+                        if let Some(asset) = asset {
+                            let updating = self.updating;
+                            el.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        Button::new("upd-release-page", "GitHub Release")
+                                            .icon("external-link")
+                                            .on_click(move |_, _| {
+                                                let _ = open::that(&url_btn);
+                                            }),
+                                    )
+                                    .child(
+                                        Button::new(
+                                            "upd-install",
+                                            if updating {
+                                                "Updating..."
+                                            } else {
+                                                "Update & Restart"
+                                            },
+                                        )
+                                        .primary()
+                                        .icon("download")
+                                        .on_click(move |_, cx| {
+                                            let asset = asset.clone();
+                                            ent_update.update(cx, |this, cx| {
+                                                this.run_update(asset, cx);
+                                            });
+                                        }),
+                                    ),
+                            )
+                        } else {
+                            el.child(
+                                Button::new("upd-download", "Download Release")
+                                    .primary()
+                                    .icon("external-link")
+                                    .on_click(move |_, _| {
+                                        let _ = open::that(&url);
+                                    }),
+                            )
+                        }
                     }),
             )
     }

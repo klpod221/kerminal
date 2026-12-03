@@ -10,7 +10,7 @@ use gpui::{
 };
 use std::sync::Arc;
 
-/// Reusable `RenderOnce` modal matching `src/vue/components/ui/Modal.vue`.
+/// Reusable `RenderOnce` modal.
 #[derive(IntoElement)]
 pub struct Modal {
     title: String,

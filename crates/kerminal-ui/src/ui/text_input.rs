@@ -22,7 +22,7 @@ pub enum TextInputAction {
     ArrowDown,
 }
 
-/// Reusable GPUI single-line text input matching `src/vue/components/ui/Input.vue`.
+/// Reusable GPUI single-line text input.
 /// Supports selection (`Ctrl+A`, `Shift+Left/Right/Home/End`, double-click),
 /// clipboard (`Ctrl+C`/`X`/`V`), cursor navigation, and IME (`fcitx5`).
 pub struct TextInput {

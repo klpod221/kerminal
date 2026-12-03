@@ -12,7 +12,6 @@ use gpui::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum AlertKind {
     Error,
     Warning,

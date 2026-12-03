@@ -1,13 +1,60 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use serde_json::Value;
 use std::sync::Arc;
 
-/// Core interface for event emission from services to UI layer (Tauri or Native GUI)
+/// Typed events emitted from `kerminal-core` services to the UI layer.
+#[derive(Debug, Clone)]
+pub enum CoreEvent {
+    TerminalTitleChanged {
+        terminal_id: String,
+        title: String,
+    },
+    TerminalExited {
+        terminal_id: String,
+        exit_code: Option<i32>,
+        reason: Option<String>,
+    },
+    TerminalLatency {
+        terminal_id: String,
+        latency_ms: u64,
+    },
+    SshConnected {
+        terminal_id: String,
+    },
+    AuthSessionUnlocked {
+        device_id: String,
+    },
+    AuthSessionLocked {
+        reason: Option<String>,
+    },
+    SyncDatabaseChanged {
+        action: &'static str,
+        id: String,
+    },
+    SftpTransferProgress {
+        transfer_id: String,
+        transferred: u64,
+        total: u64,
+        status: String,
+    },
+    SftpTransferComplete {
+        transfer_id: String,
+    },
+    SftpTransferError {
+        transfer_id: String,
+        error: String,
+    },
+    SyncProgress {
+        percentage: u8,
+        message: String,
+    },
+}
+
+/// Core interface for event emission from services to the Native GUI layer.
 pub trait CoreEventEmitter: Send + Sync + 'static {
-    /// Emit a structured JSON event to the UI
-    fn emit_event(&self, event_name: &str, payload: Value);
+    /// Emit a typed core event to the UI
+    fn emit_event(&self, event: CoreEvent);
 
     /// Send raw binary output from terminal PTY or SSH stream
     fn send_terminal_output(&self, terminal_id: &str, data: &[u8]);
@@ -18,7 +65,7 @@ pub trait CoreEventEmitter: Send + Sync + 'static {
 pub struct NoopEventEmitter;
 
 impl CoreEventEmitter for NoopEventEmitter {
-    fn emit_event(&self, _event_name: &str, _payload: Value) {}
+    fn emit_event(&self, _event: CoreEvent) {}
     fn send_terminal_output(&self, _terminal_id: &str, _data: &[u8]) {}
 }
 

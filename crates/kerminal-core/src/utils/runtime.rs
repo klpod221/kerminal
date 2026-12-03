@@ -10,7 +10,7 @@ static FALLBACK_RUNTIME: OnceLock<Runtime> = OnceLock::new();
 ///
 /// If called from within an active Tokio runtime thread, this uses
 /// `tokio::runtime::Handle::current().spawn(future)`.
-/// If called from a non-Tokio thread (e.g. main OS thread during GUI/Tauri setup),
+/// If called from a non-Tokio thread (e.g. main OS thread during GUI setup),
 /// it automatically falls back to a shared multi-thread Tokio runtime instead of panicking.
 pub fn spawn<F>(future: F) -> tokio::task::JoinHandle<F::Output>
 where

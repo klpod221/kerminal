@@ -33,7 +33,7 @@ pub fn parse_hex_color(hex: &str) -> Option<u32> {
 
 type ColorSelectCallback = Arc<dyn Fn(String, &mut Window, &mut App) + 'static>;
 
-/// Reusable preset swatch color picker matching `src/vue/components/ui/ColorPicker.vue`.
+/// Reusable preset swatch color picker.
 #[derive(IntoElement)]
 pub struct ColorPicker {
     selected: String,

@@ -28,7 +28,6 @@ pub struct UploadOptions {
 }
 
 /// Result of a upload operation
-#[allow(dead_code)]
 pub struct UploadResult {
     pub final_path: String,
     pub partial_path: String,

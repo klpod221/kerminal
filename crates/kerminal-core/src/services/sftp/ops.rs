@@ -282,7 +282,6 @@ pub async fn read_symlink(sftp: &Arc<RawSftpSession>, path: &str) -> Result<Stri
 }
 
 /// Resolve remote user's home directory via SSH_FXP_REALPATH (".")
-#[allow(dead_code)]
 pub async fn resolve_home_dir(sftp: &Arc<RawSftpSession>) -> Result<String, SftpError> {
     let name = sftp
         .realpath(".")

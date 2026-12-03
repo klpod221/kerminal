@@ -133,6 +133,7 @@ struct RowData {
 
 struct Snapshot {
     rows: Vec<RowData>,
+    display_offset: i64,
     cursor_col: usize,
     cursor_row: i32,
     cursor_shape: CursorShape,
@@ -226,6 +227,8 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
         if self.session.resize(cols, rows) {
             (self.on_resize)(cols, rows);
         }
+        self.session
+            .set_cell_size(f32::from(cell_width), f32::from(line_height));
 
         TerminalPrepaintState {
             cell_width,
@@ -452,6 +455,7 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
 
             Snapshot {
                 rows,
+                display_offset: display_offset as i64,
                 cursor_col: cursor.point.column.0,
                 cursor_row: cursor.point.line.0 + display_offset,
                 cursor_shape: cursor.shape,
@@ -505,6 +509,58 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                 );
                 let _ = shaped.paint(point(x, y), line_height, window, cx);
             }
+        }
+
+        // Paint inline images (Sixel, iTerm2 OSC 1337, Kitty Graphics) clipped to terminal bounds
+        let placements = self.session.image_placements();
+        if !placements.is_empty() {
+            let cw = f32::from(cell_width).max(1.0);
+            let lh = f32::from(line_height).max(1.0);
+            window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+                for placement in placements {
+                    let viewport_row = placement.line_index + snapshot.display_offset;
+                    let avail_w = ((num_cols.saturating_sub(placement.col)) as f32).max(1.0) * cw;
+
+                    let (w, h) = match (placement.cols, placement.rows) {
+                        (Some(c), Some(r)) => ((c as f32 * cw).min(avail_w), r as f32 * lh),
+                        (Some(c), None) => {
+                            let w = (c as f32 * cw).min(avail_w);
+                            let aspect = placement.height_px as f32 / (placement.width_px.max(1) as f32);
+                            (w, w * aspect)
+                        }
+                        (None, Some(r)) => {
+                            let h = r as f32 * lh;
+                            let aspect = placement.width_px as f32 / (placement.height_px.max(1) as f32);
+                            ((h * aspect).min(avail_w), h)
+                        }
+                        (None, None) => {
+                            let nat_w = placement.width_px as f32;
+                            let nat_h = placement.height_px as f32;
+                            if nat_w > avail_w {
+                                (avail_w, nat_h * (avail_w / nat_w))
+                            } else {
+                                (nat_w, nat_h)
+                            }
+                        }
+                    };
+
+                    let img_rows = (h / lh).ceil() as i64;
+                    if viewport_row + img_rows <= 0 || viewport_row >= num_rows as i64 {
+                        continue;
+                    }
+
+                    let img_x = bounds.origin.x + cell_width * (placement.col as f32);
+                    let img_y = bounds.origin.y + line_height * (viewport_row as f32);
+                    let img_bounds = Bounds::new(point(img_x, img_y), size(px(w), px(h)));
+                    let _ = window.paint_image(
+                        img_bounds,
+                        gpui::Corners::default(),
+                        placement.render_image,
+                        0,
+                        false,
+                    );
+                }
+            });
         }
 
         // Paint cursor & update cursor bounds for IME popup

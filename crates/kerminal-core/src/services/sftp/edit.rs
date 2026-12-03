@@ -47,7 +47,6 @@ impl FileRevision {
 }
 
 /// Request to read a remote file for editing
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadTextFileRequest {
@@ -378,7 +377,6 @@ pub async fn write_text_file(
 }
 
 /// Delete a file if it exists, ignoring not found errors
-#[allow(dead_code)]
 pub async fn delete_if_exists(sftp: &Arc<RawSftpSession>, path: &str) -> Result<(), SftpError> {
     let _ = sftp.remove(path).await;
     Ok(())

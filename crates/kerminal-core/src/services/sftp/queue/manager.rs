@@ -123,11 +123,12 @@ impl TransferManager {
         };
 
         if let Some(e) = em {
-            e.emit_event("sftp_transfer_progress", serde_json::json!({
-                "transferId": transfer_id,
-                "transferredBytes": 0,
-                "totalBytes": progress.total_bytes,
-            }));
+            e.emit_event(crate::events::CoreEvent::SftpTransferProgress {
+                transfer_id: transfer_id.clone(),
+                transferred: 0,
+                total: progress.total_bytes,
+                status: "queued".to_string(),
+            });
         }
 
         Ok(transfer_id)
@@ -189,11 +190,12 @@ impl TransferManager {
         };
 
         if let Some(e) = em {
-            e.emit_event("sftp_transfer_progress", serde_json::json!({
-                "transferId": transfer_id,
-                "transferredBytes": 0,
-                "totalBytes": progress.total_bytes,
-            }));
+            e.emit_event(crate::events::CoreEvent::SftpTransferProgress {
+                transfer_id: transfer_id.clone(),
+                transferred: 0,
+                total: progress.total_bytes,
+                status: "queued".to_string(),
+            });
         }
 
         Ok(transfer_id)
@@ -287,13 +289,12 @@ impl TransferManager {
             }
 
             if let Some(ref em) = current_emitter {
-                em.emit_event("sftp_transfer_progress", serde_json::json!({
-                    "transferId": tid_progress,
-                    "transferredBytes": snap.bytes_transferred,
-                    "totalBytes": snap.total_bytes,
-                    "speed": snap.speed_bytes_per_sec,
-                    "eta": snap.eta_seconds,
-                }));
+                em.emit_event(crate::events::CoreEvent::SftpTransferProgress {
+                    transfer_id: tid_progress.clone(),
+                    transferred: snap.bytes_transferred,
+                    total: snap.total_bytes,
+                    status: "in_progress".to_string(),
+                });
             }
         };
 
@@ -341,9 +342,9 @@ impl TransferManager {
                         t.completed_at = Some(Utc::now());
                     }
                     if let Some(em) = self.get_emitter().await {
-                        em.emit_event("sftp_transfer_complete", serde_json::json!({
-                            "transferId": transfer_id,
-                        }));
+                        em.emit_event(crate::events::CoreEvent::SftpTransferComplete {
+                            transfer_id: transfer_id.clone(),
+                        });
                     }
                 } else {
                     let is_cancelled = {
@@ -381,10 +382,10 @@ impl TransferManager {
             t.error = Some(error.to_string());
         }
         if let Some(em) = self.get_emitter().await {
-            em.emit_event("sftp_transfer_error", serde_json::json!({
-                "transferId": transfer_id,
-                "error": error,
-            }));
+            em.emit_event(crate::events::CoreEvent::SftpTransferError {
+                transfer_id: transfer_id.to_string(),
+                error: error.to_string(),
+            });
         }
     }
 
@@ -398,7 +399,9 @@ impl TransferManager {
             if t.status == TransferStatus::InProgress || t.status == TransferStatus::Queued {
                 t.status = TransferStatus::Paused;
                 if let Some(em) = self.get_emitter().await {
-                    em.emit_event("sftp_transfer_complete", serde_json::json!({ "transferId": transfer_id }));
+                    em.emit_event(crate::events::CoreEvent::SftpTransferComplete {
+                        transfer_id: transfer_id.clone(),
+                    });
                 }
                 return Ok(());
             }
@@ -415,11 +418,12 @@ impl TransferManager {
                 t.status = TransferStatus::Queued;
                 t.error = None;
                 if let Some(em) = self.get_emitter().await {
-                    em.emit_event("sftp_transfer_progress", serde_json::json!({
-                        "transferId": transfer_id,
-                        "transferredBytes": t.transferred_bytes,
-                        "totalBytes": t.total_bytes,
-                    }));
+                    em.emit_event(crate::events::CoreEvent::SftpTransferProgress {
+                        transfer_id: transfer_id.clone(),
+                        transferred: t.transferred_bytes,
+                        total: t.total_bytes,
+                        status: "queued".to_string(),
+                    });
                 }
                 return Ok(());
             }
@@ -438,7 +442,9 @@ impl TransferManager {
         if let Some(t) = transfers.get_mut(&transfer_id) {
             t.status = TransferStatus::Cancelled;
             if let Some(em) = self.get_emitter().await {
-                em.emit_event("sftp_transfer_complete", serde_json::json!({ "transferId": transfer_id }));
+                em.emit_event(crate::events::CoreEvent::SftpTransferComplete {
+                    transfer_id: transfer_id.clone(),
+                });
             }
             return Ok(());
         }
@@ -454,11 +460,12 @@ impl TransferManager {
                 t.retry_count += 1;
                 t.error = None;
                 if let Some(em) = self.get_emitter().await {
-                    em.emit_event("sftp_transfer_progress", serde_json::json!({
-                        "transferId": transfer_id,
-                        "transferredBytes": t.transferred_bytes,
-                        "totalBytes": t.total_bytes,
-                    }));
+                    em.emit_event(crate::events::CoreEvent::SftpTransferProgress {
+                        transfer_id: transfer_id.clone(),
+                        transferred: t.transferred_bytes,
+                        total: t.total_bytes,
+                        status: "queued".to_string(),
+                    });
                 }
                 return Ok(());
             }

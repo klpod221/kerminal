@@ -6,7 +6,7 @@ use kerminal_core::services::settings::SettingsStore;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// All 27 keyboard shortcut actions matching `src/vue/types/shortcuts.ts`.
+/// All 27 keyboard shortcut actions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ShortcutAction {
     SplitVertical,

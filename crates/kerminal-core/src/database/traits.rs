@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 /// Core database trait that all providers must implement
 #[async_trait]
-#[allow(dead_code, clippy::double_must_use)]
+#[allow(clippy::double_must_use)]
 pub trait Database: Send + Sync {
     /// Connect to the database
     async fn connect(&mut self) -> DatabaseResult<()>;
@@ -122,7 +122,6 @@ pub trait Database: Send + Sync {
 }
 
 /// Trait for models that can be synchronized across databases
-#[allow(dead_code)]
 pub trait Syncable: Send + Sync {
     /// Get the table/collection name for this model
     fn table_name() -> &'static str;
@@ -166,7 +165,6 @@ pub trait Syncable: Send + Sync {
 }
 
 /// Trait for models with encrypted fields
-#[allow(dead_code)]
 pub trait Encryptable: Send + Sync {
     /// Get fields that should be encrypted
     fn encrypted_fields() -> Vec<&'static str>;

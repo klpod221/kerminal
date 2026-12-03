@@ -13,10 +13,7 @@ pub mod sync;
 pub mod transfer;
 pub mod transfer_io;
 
-#[allow(unused_imports)]
 pub use connection::{SftpConnection, SftpConnectionManager};
-#[allow(unused_imports)]
 pub use edit::{FileRevision, ReadTextFileResponse, WriteTextFileRequest, WriteTextFileResponse};
-#[allow(unused_imports)]
 pub use errors::SftpError;
 pub use service::SFTPService;

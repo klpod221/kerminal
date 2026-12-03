@@ -58,11 +58,9 @@ impl AuthSessionManager {
         self.emitter = Some(emitter);
     }
 
-    fn emit_event(&self, event_name: &str, payload: &impl serde::Serialize) {
+    fn emit_event(&self, event: crate::events::CoreEvent) {
         if let Some(emitter) = &self.emitter {
-            if let Ok(val) = serde_json::to_value(payload) {
-                emitter.emit_event(event_name, val);
-            }
+            emitter.emit_event(event);
         }
     }
 
@@ -94,7 +92,9 @@ impl AuthSessionManager {
                         via_auto_unlock: true,
                     };
                     let _ = self.event_sender.send(event.clone());
-                    self.emit_event("auth_session_unlocked", &event);
+                    self.emit_event(crate::events::CoreEvent::AuthSessionUnlocked {
+                        device_id: String::new(),
+                    });
                 }
 
                 success
@@ -140,16 +140,9 @@ impl AuthSessionManager {
                             let _ = event_sender.send(event.clone());
 
                             if let Some(emitter) = &emitter {
-                                if let Ok(val) = serde_json::to_value(&event) {
-                                    emitter.emit_event("auth_session_locked", val);
-                                }
-                                emitter.emit_event(
-                                    "auth_session_updated",
-                                    serde_json::json!({
-                                        "sessionActive": false,
-                                        "sessionExpiresAt": serde_json::Value::Null,
-                                    }),
-                                );
+                                emitter.emit_event(crate::events::CoreEvent::AuthSessionLocked {
+                                    reason: Some("timeout".to_string()),
+                                });
                             }
                         }
                     }
@@ -161,9 +154,9 @@ impl AuthSessionManager {
                         let _ = event_sender.send(event.clone());
 
                         if let Some(emitter) = &emitter {
-                            if let Ok(val) = serde_json::to_value(&event) {
-                                emitter.emit_event("auth_session_locked", val);
-                            }
+                            emitter.emit_event(crate::events::CoreEvent::AuthSessionLocked {
+                                reason: Some("Session check failed".to_string()),
+                            });
                         }
 
                         break; // Stop monitoring on error
@@ -190,18 +183,23 @@ impl AuthSessionManager {
             via_auto_unlock: false,
         };
         let _ = self.event_sender.send(event.clone());
-        self.emit_event("auth_session_unlocked", &event);
+        self.emit_event(crate::events::CoreEvent::AuthSessionUnlocked {
+            device_id: String::new(),
+        });
         Ok(())
     }
 
     /// Handle manual lock
     pub async fn on_session_locked(&self, reason: SessionLockReason) -> DatabaseResult<()> {
+        let reason_str = format!("{reason:?}");
         let event = AuthEvent::SessionLocked {
             timestamp: Utc::now(),
             reason,
         };
-        let _ = self.event_sender.send(event.clone());
-        self.emit_event("auth_session_locked", &event);
+        let _ = self.event_sender.send(event);
+        self.emit_event(crate::events::CoreEvent::AuthSessionLocked {
+            reason: Some(reason_str),
+        });
         Ok(())
     }
 }

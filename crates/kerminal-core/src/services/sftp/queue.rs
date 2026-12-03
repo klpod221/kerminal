@@ -5,8 +5,6 @@ pub mod checkpoint;
 pub mod manager;
 pub mod task;
 
-#[allow(unused_imports)]
 pub use checkpoint::{CheckpointInfo, CheckpointStore};
 pub use manager::TransferManager;
-#[allow(unused_imports)]
 pub use task::TransferMetadata;

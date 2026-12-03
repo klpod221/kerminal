@@ -8,7 +8,7 @@ use gpui::{Hsla, Rgba};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-/// Terminal color theme schema compatible with `src/vue/config/terminalThemes.ts`.
+/// Terminal color theme schema.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalTheme {

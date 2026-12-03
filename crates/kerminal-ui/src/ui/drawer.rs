@@ -13,13 +13,12 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DrawerPosition {
     Left,
-    #[allow(dead_code)]
     Right,
 }
 
 type DrawerCloseCallback = Arc<dyn Fn(&mut Window, &mut App) + 'static>;
 
-/// Reusable `RenderOnce` slide-over drawer matching `src/vue/components/ui/Drawer.vue`.
+/// Reusable `RenderOnce` slide-over drawer.
 #[derive(IntoElement)]
 pub struct Drawer {
     title: String,
