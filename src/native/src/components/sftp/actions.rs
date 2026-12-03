@@ -6,12 +6,13 @@ use super::types::{
 };
 use super::{SftpBrowserView, SftpOverlay};
 use crate::state::{app_store, ToastKind};
-use crate::ui::{TextInput, TextInputAction};
+use crate::ui::{CodeEditor, TextInput, TextInputAction};
 use gpui::{AppContext, Context};
 use kerminal_core::core::ssh_host_key::get_default_known_hosts_path;
 use kerminal_core::models::sftp::file_entry::FileType;
 use kerminal_core::models::sftp::sync::{SyncDirection, SyncOperation};
 use kerminal_core::models::sftp::transfer::TransferStatus;
+use kerminal_core::services::sftp::WriteTextFileRequest;
 use std::path::Path;
 use std::time::Duration;
 
@@ -919,13 +920,13 @@ impl SftpBrowserView {
         .detach();
     }
 
-    pub(super) fn open_file_preview(
+    pub(super) fn open_file_editor(
         &mut self,
         side: PaneSide,
         path: String,
         cx: &mut Context<Self>,
     ) {
-        const MAX_PREVIEW_BYTES: usize = 512 * 1024;
+        const MAX_EDIT_BYTES: usize = 2 * 1024 * 1024;
         let title = Path::new(&path)
             .file_name()
             .and_then(|n| n.to_str())
@@ -935,19 +936,33 @@ impl SftpBrowserView {
         match side {
             PaneSide::Local => match std::fs::read(&path) {
                 Ok(bytes) => {
-                    let truncated = bytes.len() > MAX_PREVIEW_BYTES;
-                    let slice = &bytes[..bytes.len().min(MAX_PREVIEW_BYTES)];
+                    let truncated = bytes.len() > MAX_EDIT_BYTES;
+                    let slice = &bytes[..bytes.len().min(MAX_EDIT_BYTES)];
                     let is_binary = slice.contains(&0);
                     let content = if is_binary {
                         String::new()
                     } else {
                         String::from_utf8_lossy(slice).to_string()
                     };
-                    self.overlay = SftpOverlay::FilePreview {
+                    let ent_save = cx.entity().clone();
+                    let title_for_ed = title.clone();
+                    let editor = cx.new(|cx| {
+                        CodeEditor::new(&content, &title_for_ed, cx)
+                            .read_only(is_binary || truncated)
+                            .with_on_save(move |_, cx| {
+                                ent_save.update(cx, |this, cx| this.save_open_file(false, cx));
+                            })
+                    });
+                    self.overlay = SftpOverlay::FileEditor {
+                        side,
+                        path,
                         title,
-                        content,
+                        editor,
+                        revision: None,
                         is_binary,
                         truncated,
+                        saving: false,
+                        conflict_error: None,
                     };
                     cx.notify();
                 }
@@ -965,11 +980,12 @@ impl SftpBrowserView {
                     let s = app_store(cx).read(cx);
                     (s.app_state.clone(), s.tokio_rt.clone())
                 };
+                let path_req = path.clone();
                 let (tx, rx) = async_channel::bounded(1);
                 tokio_rt.spawn(async move {
                     let res = app_state
                         .sftp_service
-                        .read_text_file(sid, path, MAX_PREVIEW_BYTES)
+                        .read_text_file(sid, path_req, MAX_EDIT_BYTES)
                         .await
                         .map_err(|e| e.to_string());
                     let _ = tx.send(res).await;
@@ -980,17 +996,34 @@ impl SftpBrowserView {
                     };
                     let _ = this.update(cx, |this, cx| match res {
                         Ok(resp) => {
-                            this.overlay = SftpOverlay::FilePreview {
+                            let ent_save = cx.entity().clone();
+                            let title_for_ed = title.clone();
+                            let ro = resp.is_binary || resp.truncated;
+                            let editor = cx.new(|cx| {
+                                CodeEditor::new(&resp.content, &title_for_ed, cx)
+                                    .read_only(ro)
+                                    .with_on_save(move |_, cx| {
+                                        ent_save.update(cx, |this, cx| {
+                                            this.save_open_file(false, cx);
+                                        });
+                                    })
+                            });
+                            this.overlay = SftpOverlay::FileEditor {
+                                side,
+                                path,
                                 title,
-                                content: resp.content,
+                                editor,
+                                revision: Some(resp.revision),
                                 is_binary: resp.is_binary,
                                 truncated: resp.truncated,
+                                saving: false,
+                                conflict_error: None,
                             };
                             cx.notify();
                         }
                         Err(err) => {
                             app_store(cx).update(cx, |s, cx| {
-                                s.push_toast(ToastKind::Error, format!("Preview failed: {err}"), cx);
+                                s.push_toast(ToastKind::Error, format!("Open failed: {err}"), cx);
                             });
                         }
                     });
@@ -998,6 +1031,175 @@ impl SftpBrowserView {
                 .detach();
             }
         }
+    }
+
+    pub(super) fn save_open_file(&mut self, force_overwrite: bool, cx: &mut Context<Self>) {
+        let (side, path, editor, revision, read_only) = match &mut self.overlay {
+            SftpOverlay::FileEditor {
+                side,
+                path,
+                editor,
+                revision,
+                is_binary,
+                truncated,
+                saving,
+                conflict_error,
+                ..
+            } => {
+                if *saving || *is_binary || *truncated {
+                    return;
+                }
+                *saving = true;
+                *conflict_error = None;
+                (*side, path.clone(), editor.clone(), revision.clone(), *is_binary || *truncated)
+            }
+            _ => return,
+        };
+        if read_only {
+            return;
+        }
+        let content = editor.read(cx).content();
+        cx.notify();
+
+        let (app_state, tokio_rt) = {
+            let s = app_store(cx).read(cx);
+            (s.app_state.clone(), s.tokio_rt.clone())
+        };
+
+        match side {
+            PaneSide::Local => {
+                let path_w = path.clone();
+                let (tx, rx) = async_channel::bounded(1);
+                tokio_rt.spawn(async move {
+                    let res = tokio::fs::write(&path_w, content.as_bytes())
+                        .await
+                        .map_err(|e| e.to_string());
+                    let _ = tx.send(res).await;
+                });
+                cx.spawn(async move |this, cx| {
+                    let Ok(res) = rx.recv().await else {
+                        return;
+                    };
+                    let _ = this.update(cx, |this, cx| {
+                        if let SftpOverlay::FileEditor { saving, editor, .. } = &mut this.overlay {
+                            *saving = false;
+                            if res.is_ok() {
+                                editor.update(cx, |ed, cx| ed.mark_saved(cx));
+                            }
+                        }
+                        match res {
+                            Ok(()) => {
+                                app_store(cx).update(cx, |s, cx| {
+                                    s.push_toast(ToastKind::Success, "File saved", cx);
+                                });
+                                let lp = this.local_path.clone();
+                                this.load_local_dir(lp, cx);
+                            }
+                            Err(err) => {
+                                app_store(cx).update(cx, |s, cx| {
+                                    s.push_toast(
+                                        ToastKind::Error,
+                                        format!("Save failed: {err}"),
+                                        cx,
+                                    );
+                                });
+                            }
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            PaneSide::Remote => {
+                let Some(sid) = self.session_id.clone() else {
+                    if let SftpOverlay::FileEditor { saving, .. } = &mut self.overlay {
+                        *saving = false;
+                    }
+                    return;
+                };
+                let (tx, rx) = async_channel::bounded(1);
+                tokio_rt.spawn(async move {
+                    let req = WriteTextFileRequest {
+                        session_id: sid,
+                        path,
+                        content,
+                        expected_revision: if force_overwrite { None } else { revision },
+                        overwrite: force_overwrite,
+                    };
+                    let res = app_state
+                        .sftp_service
+                        .write_text_file(req)
+                        .await
+                        .map_err(|e| e.to_string());
+                    let _ = tx.send(res).await;
+                });
+                cx.spawn(async move |this, cx| {
+                    let Ok(res) = rx.recv().await else {
+                        return;
+                    };
+                    let _ = this.update(cx, |this, cx| {
+                        match res {
+                            Ok(resp) => {
+                                if let SftpOverlay::FileEditor {
+                                    saving,
+                                    revision,
+                                    conflict_error,
+                                    editor,
+                                    ..
+                                } = &mut this.overlay
+                                {
+                                    *saving = false;
+                                    *revision = Some(resp.new_revision);
+                                    *conflict_error = None;
+                                    editor.update(cx, |ed, cx| ed.mark_saved(cx));
+                                }
+                                app_store(cx).update(cx, |s, cx| {
+                                    s.push_toast(ToastKind::Success, "Remote file saved", cx);
+                                });
+                                let rp = this.remote_path.clone();
+                                this.load_remote_dir(rp, cx);
+                            }
+                            Err(err) => {
+                                let lower = err.to_lowercase();
+                                let is_conflict = lower.contains("conflict")
+                                    || lower.contains("revision")
+                                    || lower.contains("modified");
+                                if let SftpOverlay::FileEditor {
+                                    saving,
+                                    conflict_error,
+                                    ..
+                                } = &mut this.overlay
+                                {
+                                    *saving = false;
+                                    if is_conflict {
+                                        *conflict_error = Some(err.clone());
+                                    }
+                                }
+                                if !is_conflict {
+                                    app_store(cx).update(cx, |s, cx| {
+                                        s.push_toast(
+                                            ToastKind::Error,
+                                            format!("Save failed: {err}"),
+                                            cx,
+                                        );
+                                    });
+                                }
+                            }
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        }
+    }
+
+    pub(super) fn reload_open_file(&mut self, cx: &mut Context<Self>) {
+        let (side, path) = match &self.overlay {
+            SftpOverlay::FileEditor { side, path, .. } => (*side, path.clone()),
+            _ => return,
+        };
+        self.open_file_editor(side, path, cx);
     }
 
     pub(super) fn open_search_dialog(&mut self, cx: &mut Context<Self>) {
@@ -1215,7 +1417,7 @@ impl SftpBrowserView {
                 PaneSide::Remote => self.load_remote_dir(entry.path.clone(), cx),
             }
         } else {
-            self.open_file_preview(side, entry.path.clone(), cx);
+            self.open_file_editor(side, entry.path.clone(), cx);
         }
     }
 }

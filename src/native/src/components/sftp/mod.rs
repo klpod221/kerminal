@@ -9,7 +9,9 @@ pub mod types;
 
 use crate::state::{app_store, ToastKind};
 use crate::theme::ui_tokens::*;
-use crate::ui::{icon, select_field, Badge, Button, SelectOption, TextInput, TextInputAction};
+use crate::ui::{
+    icon, select_field, Badge, Button, CodeEditor, SelectOption, TextInput, TextInputAction,
+};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     div, px, rgb, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
@@ -19,6 +21,7 @@ use kerminal_core::models::sftp::search::SearchResult;
 use kerminal_core::models::sftp::sync::{DiffEntry, SyncDirection};
 use kerminal_core::models::sftp::transfer::TransferProgress;
 use kerminal_core::models::ssh::SSHProfile;
+use kerminal_core::services::sftp::FileRevision;
 use std::collections::HashSet;
 use types::{default_local_dir, BrowserEntry, PaneSide, SortField, SortOrder};
 
@@ -42,11 +45,16 @@ pub(super) enum SftpOverlay {
         path: String,
         mode_input: Entity<TextInput>,
     },
-    FilePreview {
+    FileEditor {
+        side: PaneSide,
+        path: String,
         title: String,
-        content: String,
+        editor: Entity<CodeEditor>,
+        revision: Option<FileRevision>,
         is_binary: bool,
         truncated: bool,
+        saving: bool,
+        conflict_error: Option<String>,
     },
     SearchRemote {
         query_input: Entity<TextInput>,

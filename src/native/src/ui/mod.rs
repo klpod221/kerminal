@@ -3,6 +3,7 @@
 
 pub mod badge;
 pub mod button;
+pub mod code_editor;
 pub mod color_picker;
 pub mod context_menu;
 pub mod drawer;
@@ -16,6 +17,7 @@ pub mod toast;
 
 pub use badge::Badge;
 pub use button::Button;
+pub use code_editor::CodeEditor;
 pub use color_picker::{parse_hex_color, ColorPicker};
 pub use context_menu::{
     context_menu_store, render_context_menu_overlay, ContextMenuItem, ContextMenuStore,

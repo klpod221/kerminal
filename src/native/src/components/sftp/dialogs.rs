@@ -202,58 +202,170 @@ impl SftpBrowserView {
                     .into_any_element()
             }
 
-            SftpOverlay::FilePreview {
+            SftpOverlay::FileEditor {
+                side,
+                path,
                 title,
-                content,
+                editor,
                 is_binary,
                 truncated,
+                saving,
+                conflict_error,
+                ..
             } => {
                 let ent_close = entity.clone();
                 let ent_btn = entity.clone();
+                let ent_save = entity.clone();
+                let ent_reload = entity.clone();
+                let ent_reload_c = entity.clone();
+                let ent_force = entity.clone();
+                let is_dirty = editor.read(cx).is_dirty();
+                let modal_title = if is_dirty {
+                    format!("{title} •")
+                } else {
+                    title.clone()
+                };
+                let side_badge = match side {
+                    super::types::PaneSide::Local => Badge::new("Local"),
+                    super::types::PaneSide::Remote => Badge::new("Remote").accent(),
+                };
+
                 let body = div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
                     .p_4()
                     .flex()
                     .flex_col()
-                    .gap_2()
+                    .gap_2p5()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(side_badge)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .text_color(rgb(TEXT_DIM))
+                                    .truncate()
+                                    .child(path.clone()),
+                            ),
+                    )
                     .when(*truncated, |el| {
                         el.child(alert_box(
                             AlertKind::Warning,
-                            "Preview truncated to 512 KB.",
+                            "File exceeds 2 MB and was opened in read-only mode.",
                         ))
                     })
-                    .child(if *is_binary {
-                        empty_state(
-                            "file-warning",
-                            "Binary File",
-                            "This file contains binary data and cannot be previewed as text.",
-                            None,
+                    .when_some(conflict_error.clone(), |el, err| {
+                        el.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(alert_box(AlertKind::Error, err))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_end()
+                                        .gap_2()
+                                        .child(
+                                            Button::new("sftp-ed-conflict-reload", "Reload")
+                                                .icon("refresh-cw")
+                                                .on_click(move |_, cx| {
+                                                    ent_reload_c.update(cx, |this, cx| {
+                                                        this.reload_open_file(cx);
+                                                    });
+                                                }),
+                                        )
+                                        .child(
+                                            Button::new(
+                                                "sftp-ed-conflict-force",
+                                                "Overwrite Anyway",
+                                            )
+                                            .danger()
+                                            .on_click(move |_, cx| {
+                                                ent_force.update(cx, |this, cx| {
+                                                    this.save_open_file(true, cx);
+                                                });
+                                            }),
+                                        ),
+                                ),
                         )
-                        .into_any_element()
-                    } else {
+                    })
+                    .child(if *is_binary {
                         div()
-                            .id("sftp-preview-scroll")
-                            .h(px(360.0))
-                            .p_3()
-                            .rounded_md()
-                            .bg(rgb(BG_PRIMARY))
-                            .border_1()
-                            .border_color(rgb(BORDER_GRAY_800))
-                            .overflow_y_scroll()
-                            .text_xs()
-                            .text_color(rgb(TEXT_SECONDARY))
-                            .child(content.clone())
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(empty_state(
+                                "file-warning",
+                                "Binary File",
+                                "This file contains binary data and cannot be edited as text.",
+                                None,
+                            ))
                             .into_any_element()
+                    } else {
+                        editor.clone().into_any_element()
                     });
-                let footer = div().flex().justify_end().w_full().child(
-                    Button::new("sftp-preview-close", "Close").on_click(move |_, cx| {
-                        ent_btn.update(cx, |this, cx| {
-                            this.overlay = SftpOverlay::None;
-                            cx.notify();
-                        });
-                    }),
-                );
-                Modal::new(title.clone(), px(720.0), px(520.0), body)
-                    .icon("file-text")
+
+                let footer = div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .w_full()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(TEXT_DIM))
+                            .child("Ctrl+F Find  •  Ctrl+S Save"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("sftp-ed-reload", "Reload")
+                                    .ghost()
+                                    .icon("refresh-cw")
+                                    .on_click(move |_, cx| {
+                                        ent_reload.update(cx, |this, cx| {
+                                            this.reload_open_file(cx);
+                                        });
+                                    }),
+                            )
+                            .child(Button::new("sftp-ed-close", "Close").on_click(move |_, cx| {
+                                ent_btn.update(cx, |this, cx| {
+                                    this.overlay = SftpOverlay::None;
+                                    cx.notify();
+                                });
+                            }))
+                            .when(!*is_binary && !*truncated, |el| {
+                                el.child(
+                                    Button::new(
+                                        "sftp-ed-save",
+                                        if *saving { "Saving..." } else { "Save" },
+                                    )
+                                    .primary()
+                                    .icon("save")
+                                    .on_click(move |_, cx| {
+                                        ent_save.update(cx, |this, cx| {
+                                            this.save_open_file(false, cx);
+                                        });
+                                    }),
+                                )
+                            }),
+                    );
+
+                Modal::new(modal_title, px(920.0), px(640.0), body)
+                    .icon("file-code")
+                    .fixed_height()
                     .footer(footer)
                     .on_close(move |_, cx| {
                         ent_close.update(cx, |this, cx| {

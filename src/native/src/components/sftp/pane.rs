@@ -690,7 +690,7 @@ impl SftpBrowserView {
                 if entry.is_directory() {
                     "Open Folder"
                 } else {
-                    "Preview File"
+                    "Edit File"
                 },
                 move |_, cx| {
                     let e = e_open.clone();
@@ -700,7 +700,7 @@ impl SftpBrowserView {
             .icon(if entry.is_directory() {
                 "folder-open"
             } else {
-                "eye"
+                "file-code"
             }),
         );
 

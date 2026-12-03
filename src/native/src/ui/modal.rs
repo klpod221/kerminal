@@ -17,6 +17,7 @@ pub struct Modal {
     icon_name: Option<&'static str>,
     width: Pixels,
     max_height: Pixels,
+    fixed_height: bool,
     body: AnyElement,
     footer: Option<AnyElement>,
     on_close: Option<Arc<dyn Fn(&mut Window, &mut App) + 'static>>,
@@ -34,6 +35,7 @@ impl Modal {
             icon_name: None,
             width,
             max_height,
+            fixed_height: false,
             body: body.into_any_element(),
             footer: None,
             on_close: None,
@@ -42,6 +44,11 @@ impl Modal {
 
     pub fn icon(mut self, name: &'static str) -> Self {
         self.icon_name = Some(name);
+        self
+    }
+
+    pub fn fixed_height(mut self) -> Self {
+        self.fixed_height = true;
         self
     }
 
@@ -76,7 +83,11 @@ impl gpui::RenderOnce for Modal {
             .child(
                 div()
                     .w(self.width)
-                    .max_h(self.max_height)
+                    .max_w(gpui::relative(0.92))
+                    .when(self.fixed_height, |el| {
+                        el.h(self.max_height).max_h(gpui::relative(0.9))
+                    })
+                    .when(!self.fixed_height, |el| el.max_h(self.max_height))
                     .flex()
                     .flex_col()
                     .bg(rgb(BG_TERTIARY))
@@ -136,14 +147,24 @@ impl gpui::RenderOnce for Modal {
                                     }),
                             ),
                     )
-                    .child(
+                    .child(if self.fixed_height {
+                        div()
+                            .flex_1()
+                            .min_h(px(0.0))
+                            .overflow_hidden()
+                            .flex()
+                            .flex_col()
+                            .child(self.body)
+                            .into_any_element()
+                    } else {
                         div()
                             .id("modal-body-scroll")
                             .flex_1()
                             .min_h(px(0.0))
                             .overflow_y_scroll()
-                            .child(self.body),
-                    )
+                            .child(self.body)
+                            .into_any_element()
+                    })
                     .when_some(self.footer, |el, f| {
                         el.child(
                             div()
