@@ -4,6 +4,7 @@
 use crate::state::{app_store, ActiveDrawer, ActiveModal, ActiveView};
 use crate::theme::ui_tokens::*;
 use crate::ui::{icon, Button};
+use gpui::prelude::FluentBuilder;
 use gpui::{
     div, img, px, rgb, App, InteractiveElement, IntoElement, MouseButton, ParentElement, Styled,
 };
@@ -62,6 +63,7 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
     let active_view = store.active_view;
     let active_drawer = store.active_drawer;
     let active_modal = store.active_modal;
+    let has_update = store.latest_update.as_ref().is_some_and(|u| u.available);
     let store_dash = store_entity.clone();
     let store_ssh = store_entity.clone();
     let store_tp = store_entity.clone();
@@ -212,6 +214,29 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                     ActiveModal::MasterPasswordSettings,
                     cx,
                 ))
+                .child(
+                    div()
+                        .relative()
+                        .child(modal_icon_btn(
+                            "top-updater",
+                            "download",
+                            active_modal == ActiveModal::Updater,
+                            ActiveModal::Updater,
+                            cx,
+                        ))
+                        .when(has_update, |el| {
+                            el.child(
+                                div()
+                                    .absolute()
+                                    .top(px(4.0))
+                                    .right(px(4.0))
+                                    .w(px(6.0))
+                                    .h(px(6.0))
+                                    .rounded_full()
+                                    .bg(rgb(0x34d399)),
+                            )
+                        }),
+                )
                 .child(modal_icon_btn(
                     "top-about",
                     "info",

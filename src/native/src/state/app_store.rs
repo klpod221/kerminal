@@ -12,6 +12,7 @@ use kerminal_core::models::ssh::{SSHConfigHost, SSHProfile};
 use kerminal_core::models::sync::conflict::ConflictResolution;
 use kerminal_core::models::terminal::WriteTerminalRequest;
 use kerminal_core::services::settings::SettingsStore;
+use kerminal_core::services::updater::{check_for_updates, UpdateInfo};
 use kerminal_core::state::AppState;
 use std::sync::Arc;
 use std::time::Duration;
@@ -65,6 +66,7 @@ pub enum ActiveModal {
     SyncManager,
     ExternalDatabaseEditor,
     ConflictResolution,
+    Updater,
 }
 
 #[derive(Debug, Clone)]
@@ -232,6 +234,7 @@ pub struct AppStore {
     pub active_terminal_id: Option<String>,
     pub pending_dangerous_command: Option<PendingDangerousCommand>,
     pub pending_ssh_host_key: Option<PendingSshHostKey>,
+    pub latest_update: Option<UpdateInfo>,
     pub toasts: Vec<ToastMessage>,
     next_toast_id: u64,
 }
@@ -268,9 +271,31 @@ impl AppStore {
             active_terminal_id: None,
             pending_dangerous_command: None,
             pending_ssh_host_key: None,
+            latest_update: None,
             toasts: Vec::new(),
             next_toast_id: 1,
         }
+    }
+
+    pub fn check_updates_background(&self, cx: &mut Context<Self>) {
+        let tokio_rt = self.tokio_rt.clone();
+        let (tx, rx) = async_channel::bounded(1);
+        tokio_rt.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            if let Ok(info) = check_for_updates(env!("CARGO_PKG_VERSION")).await {
+                let _ = tx.send(info).await;
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(info) = rx.recv().await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.latest_update = Some(info);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn check_auth_status(&mut self, cx: &mut Context<Self>) {

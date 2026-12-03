@@ -10,6 +10,7 @@ use crate::components::saved_commands::{
 use crate::components::security::DangerousCommandModal;
 use crate::components::settings::{
     AboutModal, BackupRestoreModal, FontSettingsModal, KeyboardShortcutsModal, ThemeSelectorModal,
+    UpdaterModal,
 };
 use crate::components::sftp::SftpBrowserView;
 use crate::components::shell::{render_top_bar, CommandPaletteModal};
@@ -63,6 +64,8 @@ impl AppShell {
         let initial_focus = auth_gate_view
             .as_ref()
             .map(|v| v.read(cx).focus_handle(cx));
+
+        store.update(cx, |s, cx| s.check_updates_background(cx));
 
         cx.observe(&store, |this, store, cx| {
             let mut next_focus = None;
@@ -132,6 +135,9 @@ impl AppShell {
                     )),
                     ActiveModal::About => {
                         Some((desired_modal, AnyView::from(cx.new(AboutModal::new))))
+                    }
+                    ActiveModal::Updater => {
+                        Some((desired_modal, AnyView::from(cx.new(UpdaterModal::new))))
                     }
                     ActiveModal::DangerousCommand => {
                         let entity = cx.new(DangerousCommandModal::new);
