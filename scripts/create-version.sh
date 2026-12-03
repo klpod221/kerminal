@@ -31,9 +31,11 @@ echo "$SEPARATOR"
 echo ""
 
 VERSION="${TAG:1}"  # Remove the 'v' prefix
-echo "🔄 Updating version to $VERSION in workspace Cargo.toml..."
+echo "🔄 Updating version to $VERSION in workspace Cargo.toml and AUR PKGBUILDs..."
 sed -i.bak -E "s/^version = \"[0-9]+\.[0-9]+\.[0-9]+\"/version = \"$VERSION\"/" Cargo.toml
-rm -f Cargo.toml.bak
+sed -i.bak -E "s/^pkgver=.*/pkgver=$VERSION/; s/^pkgrel=.*/pkgrel=1/" packaging/aur/kerminal/PKGBUILD
+sed -i.bak -E "s/^pkgver=.*/pkgver=$VERSION/; s/^pkgrel=.*/pkgrel=1/" packaging/aur/kerminal-bin/PKGBUILD
+rm -f Cargo.toml.bak packaging/aur/kerminal/PKGBUILD.bak packaging/aur/kerminal-bin/PKGBUILD.bak
 
 cargo check --workspace
 

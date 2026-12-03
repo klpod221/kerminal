@@ -94,7 +94,7 @@ jobs:
           workspaces: ". -> target"
           shared-key: release-${{ matrix.target }}
 
-      - name: Install Linux build dependencies
+      - name: Install Linux build and packaging dependencies
         if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
@@ -102,7 +102,16 @@ jobs:
             build-essential clang cmake pkg-config libssl-dev \
             libfontconfig-dev libfreetype-dev \
             libxcb1-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libwayland-dev libvulkan-dev libasound2-dev
+            libwayland-dev libvulkan-dev libasound2-dev \
+            rpm wget
+
+      - name: Install Windows packaging tools
+        if: matrix.platform == 'windows'
+        run: |
+          choco install nsis -y
+          dotnet tool install --global wix --version 5.0.2
+          echo "/c/Program Files (x86)/NSIS" >> "$GITHUB_PATH"
+          echo "$USERPROFILE/.dotnet/tools" >> "$GITHUB_PATH"
 
       - name: Build release binary
         run: cargo build --release --locked -p kerminal-app --target ${{ matrix.target }}
@@ -113,7 +122,7 @@ jobs:
       - name: Upload artifact to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/kerminal-*-${{ matrix.suffix }}.* --clobber
+        run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber
 
   publish-metadata:
     name: Publish latest.json & checksums
@@ -129,8 +138,10 @@ jobs:
           VERSION: ${{ needs.create-release.outputs.version }}
         run: |
           mkdir -p assets && cd assets
-          gh release download "$GITHUB_REF_NAME" -p "kerminal-*.tar.gz" -p "kerminal-*.zip" --clobber
-          sha256sum kerminal-*.tar.gz kerminal-*.zip > SHA256SUMS
+          gh release download "$GITHUB_REF_NAME" \
+            -p "*.tar.gz" -p "*.zip" -p "*.deb" -p "*.rpm" -p "*.AppImage" -p "*.dmg" -p "*-setup.exe" -p "*.msi" \
+            --clobber
+          sha256sum * > SHA256SUMS
 
           NOTES=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)
           jq -n \
