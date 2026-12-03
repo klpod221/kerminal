@@ -3743,6 +3743,7 @@ dependencies = [
  "async-channel 2.5.0",
  "chrono",
  "dashmap 5.5.3",
+ "embed-resource",
  "env_logger",
  "gpui",
  "kerminal-core",
