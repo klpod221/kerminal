@@ -31,27 +31,10 @@ echo "$SEPARATOR"
 echo ""
 
 VERSION="${TAG:1}"  # Remove the 'v' prefix
-echo "🔄 Updating version to $VERSION in relevant files..."
-# Update version in package.json
-sed -i.bak -E "s/\"version\": \"[0-9]+\.[0-9]+\.[0-9]+\"/\"version\": \"$VERSION\"/" package.json
+echo "🔄 Updating version to $VERSION in workspace Cargo.toml..."
+sed -i.bak -E "s/^version = \"[0-9]+\.[0-9]+\.[0-9]+\"/version = \"$VERSION\"/" Cargo.toml
+rm -f Cargo.toml.bak
 
-# Update version in src/core/Cargo.toml
-sed -i.bak -E "s/^version = \"[0-9]+\.[0-9]+\.[0-9]+\"/version = \"$VERSION\"/" src/core/Cargo.toml
-
-# Update version in src/tauri/Cargo.toml
-sed -i.bak -E "s/^version = \"[0-9]+\.[0-9]+\.[0-9]+\"/version = \"$VERSION\"/" src/tauri/Cargo.toml
-
-# Update version in src/native/Cargo.toml
-sed -i.bak -E "s/^version = \"[0-9]+\.[0-9]+\.[0-9]+\"/version = \"$VERSION\"/" src/native/Cargo.toml
-
-# update version in src/tauri/tauri.conf.json
-sed -i.bak -E "s/\"version\": \"[0-9]+\.[0-9]+\.[0-9]+\"/\"version\": \"$VERSION\"/" src/tauri/tauri.conf.json
-
-# Clean up backup files
-rm -f package.json.bak src/core/Cargo.toml.bak src/tauri/Cargo.toml.bak src/native/Cargo.toml.bak src/tauri/tauri.conf.json.bak
-
-# Update lock files
-npm install --package-lock-only
 cargo check --workspace
 
 echo "$SEPARATOR"

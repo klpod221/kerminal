@@ -1,0 +1,16 @@
+[package]
+name = "kerminal-term"
+version.workspace = true
+description = "GPUI terminal renderer, emulation, mouse, links and Sixel support for Kerminal"
+license.workspace = true
+authors.workspace = true
+edition.workspace = true
+
+[dependencies]
+kerminal-ui = { path = "../kerminal-ui" }
+gpui.workspace = true
+alacritty_terminal.workspace = true
+async-channel.workspace = true
+parking_lot.workspace = true
+regex.workspace = true
+log.workspace = true

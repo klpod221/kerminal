@@ -1,0 +1,31 @@
+[package]
+name = "kerminal-app"
+version.workspace = true
+description = "GPU-accelerated terminal emulator and SSH manager built with GPUI"
+license.workspace = true
+authors.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "kerminal"
+path = "src/main.rs"
+
+[dependencies]
+kerminal-core = { path = "../kerminal-core" }
+kerminal-ui = { path = "../kerminal-ui" }
+kerminal-term = { path = "../kerminal-term" }
+gpui.workspace = true
+alacritty_terminal.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
+async-channel.workspace = true
+parking_lot.workspace = true
+dashmap = "5.5"
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+open = "5"
+rfd = "0.15"
+rust-embed = "8"
+regex.workspace = true
+log.workspace = true
+env_logger = "0.11"

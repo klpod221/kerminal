@@ -25,7 +25,7 @@ Kerminal comes packed with features designed to enhance your terminal experience
 ### Sixel Graphics Protocol
 - Display inline images directly in the terminal
 - Supported by tools like `img2sixel`, `lsix`, `viu`, and more
-- Hardware-accelerated rendering via xterm-addon-image
+- GPU-accelerated Sixel decoding & inline rendering
 - Perfect for visualizing charts, diagrams, and image previews
 
 ## 📡 SSH Management & Tunneling
@@ -68,7 +68,7 @@ Kerminal comes packed with features designed to enhance your terminal experience
 - Auto-start forwarding on connection
 - Real-time status monitoring
 
-## 💾 Saved Commands & Session Recording
+## 💾 Saved Commands & SFTP
 
 ### Command Library
 - Save frequently used commands
@@ -76,12 +76,6 @@ Kerminal comes packed with features designed to enhance your terminal experience
 - Track usage statistics
 - Mark favorites for quick access
 - Variable substitution (e.g., `${username}`, `${hostname}`)
-
-### Session Recording
-- Record terminal sessions in asciicast v2 format
-- Playback with controls (play, pause, speed)
-- Export recordings for sharing
-- Compatible with asciinema.org
 
 ## 🔄 Multi-Device Sync & Security
 
@@ -140,8 +134,7 @@ Kerminal comes packed with features designed to enhance your terminal experience
 
 ### Status Indicators
 - Real-time connection status
-- Sync status
-- Recording indicator
+- Broadcast input indicator
 - Port forwarding status
 
 ### Keyboard Shortcuts

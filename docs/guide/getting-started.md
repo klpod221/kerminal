@@ -4,12 +4,12 @@ Welcome to **Kerminal** - a modern, high-performance terminal emulator that comb
 
 ## What is Kerminal?
 
-Kerminal is built with security-first architecture using **Tauri (Rust)** for native performance and **Vue 3** for a responsive UI. It offers everything from basic terminal operations to complex SSH workflows with:
+Kerminal is built in **Pure Rust** using **GPUI** for GPU-accelerated rendering and **`alacritty_terminal`** for terminal emulation. It offers everything from basic terminal operations to complex SSH workflows with:
 
 - 🔐 Encrypted profile management
 - 🚇 SSH tunneling
 - 🔄 Multi-device synchronization
-- 🎬 Session recording & playback
+- 📁 Dual-pane SFTP & built-in code editor
 
 ## Who is it for?
 

@@ -1,6 +1,6 @@
 <div align="center">
     <h1>Kerminal: Modern Terminal Emulator & SSH Manager</h1>
-    <p>A powerful, feature-rich terminal emulator with advanced SSH management, multi-device sync, and enterprise-grade encryption built with Tauri + Vue 3.</p>
+    <p>A powerful, GPU-accelerated terminal emulator with advanced SSH management, dual-pane SFTP browser, multi-device sync, and enterprise-grade encryption built in Pure Rust with GPUI.</p>
     <img src="https://img.shields.io/github/last-commit/klpod221/kerminal?style=for-the-badge&color=74c7ec&labelColor=111827" alt="Last Commit">
     <img src="https://img.shields.io/github/stars/klpod221/kerminal?style=for-the-badge&color=facc15&labelColor=111827" alt="GitHub Stars">
     <img src="https://img.shields.io/github/repo-size/klpod221/kerminal?style=for-the-badge&color=a78bfa&labelColor=111827" alt="Repo Size">
@@ -16,7 +16,7 @@
 
 ## 📝 Description
 
-**Kerminal** is a modern, high-performance terminal emulator that combines the power of a full-featured local terminal with advanced SSH connection management. Built with security-first architecture using Tauri (Rust) for native performance and Vue 3 for a responsive UI, Kerminal offers everything from basic terminal operations to complex SSH workflows with encrypted profile management, tunneling, and multi-device synchronization—all in a beautiful native desktop application.
+**Kerminal** is a modern, GPU-accelerated terminal emulator that combines the power of a full-featured local terminal with advanced SSH connection management. Built in **Pure Rust** using **GPUI** and **`alacritty_terminal`**, Kerminal offers everything from multi-pane local shells and selective-tab broadcast input to encrypted SSH profiles, port forwarding, dual-pane SFTP with a built-in code editor, and multi-device synchronization—all in a fast native desktop application.
 
 Perfect for developers, DevOps engineers, system administrators, and anyone who lives in the terminal and values security, organization, and productivity.
 
@@ -25,7 +25,6 @@ Perfect for developers, DevOps engineers, system administrators, and anyone who 
 - [📝 Description](#-description)
 - [🚀 Table Of Content](#-table-of-content)
 - [📸 Screenshots](#-screenshots)
-  - [Dashboard](#dashboard)
   - [Main Interface](#main-interface)
   - [Demo](#demo)
 - [✨ Features](#-features)
@@ -55,10 +54,6 @@ Perfect for developers, DevOps engineers, system administrators, and anyone who 
 
 ## 📸 Screenshots
 
-### Dashboard
-
-![Dashboard](docs/public/screenshots/Dashboard.png)
-
 ### Main Interface
 
 ![Kerminal Main Interface](docs/public/screenshots/MainInterface.png)
@@ -70,12 +65,12 @@ Perfect for developers, DevOps engineers, system administrators, and anyone who 
 ## ✨ Features
 
 ### 💻 Terminal Emulator
-- Multiple tabs and split panes
+- Multiple tabs and recursive split panes with drag & drop
 - Native shell integration (bash, zsh, fish, PowerShell, etc.)
-- Hardware-accelerated Canvas 2D rendering with Unicode 11 support
+- GPU-accelerated rendering via GPUI + `alacritty_terminal`
 - Sixel graphics protocol support for inline images
-- Search, clickable links, and clipboard integration
-- Built-in Command Palette
+- Selective-tab Broadcast Input & Dangerous Command Guard
+- Clickable URL links, mouse reporting (SGR/X10), history search, and Command Palette
 
 ### 📡 SSH Management & Tunneling
 - Profile organization with groups, colors, and descriptions
@@ -87,9 +82,9 @@ Perfect for developers, DevOps engineers, system administrators, and anyone who 
 - Automatic parsing of `~/.ssh/config`
 
 ### 💾 Session & File Management
-- Record and playback sessions in `asciicast` format
-- Saved commands library with groups and syntax highlighting
-- SFTP file transfer integration
+- Saved commands library with groups, secret masking, and syntax highlighting
+- Dual-pane SFTP file browser with drag & drop, search, sync compare, and transfer queue
+- Built-in Code Editor for editing remote and local files with revision conflict checks
 
 ### 🔄 Security & Synchronization
 - Multi-device sync via MySQL/PostgreSQL/MongoDB
@@ -98,9 +93,9 @@ Perfect for developers, DevOps engineers, system administrators, and anyone who 
 - Configurable session auto-lock
 
 ### 🎨 User Interface
-- Customizable terminal themes, color schemes, and fonts
-- Native dark theme and keyboard shortcuts
-- Dashboard interface and first-time user tour
+- 28 built-in terminal themes, custom fonts, and UI scaling
+- Native dark theme and customizable keyboard shortcuts
+- Unified Settings modal with integrated Sync, Backup & Restore, and Update checker
 
 ## 📦 Installation Guide
 
@@ -133,9 +128,8 @@ makepkg -si
 ## 🚀 Development
 
 ### Prerequisites
-- **Node.js** (v20 or higher)
-- **Rust** (latest stable)
-- **Tauri CLI**: `cargo install tauri-cli`
+- **Rust** (latest stable, with `cargo`)
+- **System libraries** (Linux): Wayland/X11, Vulkan/OpenGL, OpenSSL, SQLite, and fontconfig development headers
 
 ### Installation
 
@@ -145,48 +139,44 @@ git clone https://github.com/klpod221/kerminal.git
 cd kerminal
 ```
 
-2. Install dependencies
+2. Run in development mode
+
 ```bash
-npm install
+cargo run
 ```
 
-3. Run in development mode
+3. Run tests across the workspace
 
 ```bash
-# Option A: Tauri v2 + Vue 3 (Default)
-npm run tauri dev
-
-# Option B: Native Pure-Rust GUI (Iced)
-npm run gui:dev
+cargo test --workspace
 ```
 
 4. Build for production
 
 ```bash
-npm run tauri build
+cargo build --release
 ```
 
-The application will be available in `target/release/bundle/`.
+The compiled binary will be available at `target/release/kerminal`.
 
 ### Project Structure
 
-Kerminal is organized into a clean `src/` modular workspace:
+Kerminal is organized as a Pure Rust Cargo Workspace under `crates/`:
 
-- **`src/core`**: Core business domain (PTY, SSH/russh, SFTP, multi-engine Database, Encryption, Sync, History, Recording) without any framework dependencies.
-- **`src/tauri`**: Tauri v2 desktop & mobile adapter with direct binary streaming IPC and lifecycle management.
-- **`src/vue`**: Vue 3 frontend (Composition API, Pinia, TailwindCSS, xterm.js with Canvas 2D renderer).
+- **`crates/kerminal-core`**: Core business domain (PTY, SSH/`russh`, SFTP, multi-engine Database, Encryption, Sync, History, Saved Commands, Updater) without UI dependencies.
+- **`crates/kerminal-ui`**: Reusable GPUI UI kit and theme system (28 presets, `Modal`, `Drawer`, `Button`, `TextInput`, `Select`, `CodeEditor`, `ContextMenu`, `Toast`).
+- **`crates/kerminal-term`**: GPUI terminal renderer & emulation (`alacritty_terminal` session, `TerminalElement`, SGR/X10 mouse, URL links, Sixel decoder).
+- **`crates/kerminal-app`**: Main desktop binary (`kerminal`) composing `AppShell`, `TopBar`, split-pane workspace, SFTP browser, SSH/Tunnel/Sync/Settings modals.
 
 ### Key Technologies
 
 | Layer | Technology | Purpose |
 |-------|-----------|---------|
-| Frontend | Vue 3 + TypeScript | Reactive UI framework |
-| State | Pinia | Centralized state management |
-| Backend | Rust + Tauri v2 | Native performance and security |
-| SSH | russh | SSH protocol implementation |
-| Terminal | xterm.js | Terminal emulation |
-| Recording | asciinema-player | Session playback |
-| Database | SQLite, MySQL, PostgreSQL, MongoDB | Local and sync storage |
+| UI Framework | GPUI | GPU-accelerated native desktop UI |
+| Terminal | `alacritty_terminal` | Terminal emulation & grid state |
+| Core & Async | Rust + Tokio | Native performance and concurrency |
+| SSH & SFTP | `russh` + `russh-sftp` | SSH protocol, tunnels, and SFTP |
+| Database | SQLite, MySQL, PostgreSQL, MongoDB | Local and multi-device sync storage |
 | Encryption | AES-256-GCM + Argon2 | Data encryption and key derivation |
 
 ## 🔒 Security Considerations
@@ -228,10 +218,8 @@ This project is licensed under the [GPL-3.0 License](https://www.gnu.org/license
 
 ## 🙏 Acknowledgments
 
-- **Tauri** - For the amazing Rust-based desktop framework
-- **Vue 3** - For the reactive and performant frontend framework
-- **xterm.js** - For the excellent terminal emulator
-- **asciinema-player** - For the powerful terminal session player
+- **GPUI** - For the GPU-accelerated Rust UI framework
+- **Alacritty** - For `alacritty_terminal` emulation core
 - **russh** - For the robust SSH implementation in Rust
 - **Lucide** - For the beautiful icon set
 

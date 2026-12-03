@@ -110,8 +110,7 @@ If you prefer, you can build from source:
 ```bash
 git clone https://github.com/klpod221/kerminal.git
 cd kerminal
-npm install
-npm run tauri build
+cargo build --release
 ```
 
 ## Verifying Downloads

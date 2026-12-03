@@ -25,7 +25,7 @@ Kerminal được trang bị đầy đủ các tính năng được thiết kế
 ### Sixel Graphics Protocol
 - Hiển thị hình ảnh trực tiếp trong terminal
 - Hỗ trợ các công cụ như `img2sixel`, `lsix`, `viu`, v.v.
-- Render tăng tốc phần cứng qua xterm-addon-image
+- Giải mã và hiển thị Sixel tăng tốc GPU
 - Hoàn hảo để xem biểu đồ, sơ đồ và preview hình ảnh
 
 ## 📡 Quản lý SSH & Tunneling

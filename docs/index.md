@@ -6,7 +6,7 @@ titleTemplate: false
 hero:
   name: Kerminal
   text: Modern Terminal Emulator & SSH Manager
-  tagline: A powerful, feature-rich terminal emulator with advanced SSH management, session recording & playback, multi-device sync, and enterprise-grade encryption.
+  tagline: A powerful, GPU-accelerated terminal emulator with advanced SSH management, dual-pane SFTP, multi-device sync, and enterprise-grade encryption built in Pure Rust with GPUI.
   image:
     src: /logo.png
     alt: Kerminal
@@ -21,28 +21,25 @@ hero:
 features:
   - icon: 💻
     title: Terminal Emulator
-    details: Multiple tabs, Canvas 2D accelerated rendering, Sixel image support, clickable links, and built-in Command Palette.
+    details: Multiple tabs, split panes, GPUI + alacritty_terminal GPU rendering, selective-tab Broadcast Input, Sixel support, and Command Palette.
   - icon: 📡
     title: SSH Management
     details: Profile organization, SSH key manager, proxy support, Jump Host Chains, and port forwarding (Local/Remote/Dynamic).
   - icon: 💾
-    title: Session & File Management
-    details: Record sessions in asciicast format, saved commands with syntax highlighting, and SFTP file transfer.
+    title: Saved Commands & SFTP
+    details: Saved commands library with syntax highlighting, dual-pane SFTP browser, and built-in code editor.
   - icon: 🔄
     title: Multi-Device Sync
     details: Sync via MySQL/PostgreSQL/MongoDB with AES-256-GCM encryption. Conflict resolution and auto-sync.
   - icon: 🔒
     title: Security First
-    details: Master password protection, device-specific keys, OS keychain integration, and session auto-lock.
+    details: Master password protection, Dangerous Command Guard, OS keychain integration, and session auto-lock.
   - icon: 🎨
-    title: Modern UI
-    details: Customizable themes and fonts, native dark mode, keyboard shortcuts, and dashboard interface.
+    title: Modern Native UI
+    details: 28 built-in themes, custom fonts, keyboard shortcuts, and a unified Settings modal.
 ---
 
 ## 📸 Screenshots
-
-### Dashboard
-![Dashboard](/screenshots/Dashboard.png)
 
 ### Main Interface
 ![Main Interface](/screenshots/MainInterface.png)
@@ -92,6 +89,6 @@ yay -S kerminal
 
 ```bash
 git clone https://github.com/klpod221/kerminal.git
-cd kerminal && npm install
-npm run tauri build
+cd kerminal
+cargo build --release
 ```

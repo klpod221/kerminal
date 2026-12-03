@@ -6,7 +6,7 @@ titleTemplate: false
 hero:
   name: Kerminal
   text: Modern Terminal Emulator & SSH Manager
-  tagline: Terminal emulator mạnh mẽ với quản lý SSH nâng cao, ghi và phát lại session, đồng bộ đa thiết bị và mã hóa cấp doanh nghiệp.
+  tagline: Terminal emulator tăng tốc GPU thuần Rust (GPUI) với quản lý SSH nâng cao, SFTP 2 khung, đồng bộ đa thiết bị và mã hóa cấp doanh nghiệp.
   image:
     src: /logo.png
     alt: Kerminal
@@ -21,28 +21,25 @@ hero:
 features:
   - icon: 💻
     title: Terminal Emulator
-    details: Đa màn hình (tabs, split panes), render Canvas 2D mượt mà, hỗ trợ ảnh inline (Sixel), và Command Palette.
+    details: Đa tab, split panes, render GPU bằng GPUI + alacritty_terminal, Broadcast Input chọn theo tab, hỗ trợ ảnh Sixel và Command Palette.
   - icon: 📡
     title: Quản lý SSH & Tunneling
     details: Tổ chức profile, quản lý khóa SSH, hỗ trợ Proxy, Jump Host Chains, và Port forwarding.
   - icon: 💾
-    title: Session & Files
-    details: Ghi hình session định dạng asciicast, thư viện lưu lệnh, và chuyển file SFTP.
+    title: Lệnh đã lưu & SFTP
+    details: Thư viện lệnh đã lưu có syntax highlight, trình duyệt SFTP 2 khung và code editor tích hợp.
   - icon: 🔄
     title: Đồng bộ đa thiết bị
     details: Sync qua MySQL/PostgreSQL/MongoDB, mã hóa AES-256-GCM.
   - icon: 🔒
     title: Bảo mật tối đa
-    details: Bảo vệ bằng master password, khóa thiết bị, tích hợp OS keychain, và auto-lock.
+    details: Bảo vệ bằng master password, Dangerous Command Guard, OS keychain, và auto-lock.
   - icon: 🎨
-    title: Giao diện hiện đại
-    details: Tùy chỉnh theme, font chữ, Dark mode gốc, phím tắt linh hoạt, và Dashboard.
+    title: Giao diện Native hiện đại
+    details: 28 theme tích hợp, tùy chỉnh font chữ, phím tắt linh hoạt, và Settings tập trung.
 ---
 
 ## 📸 Ảnh màn hình
-
-### Dashboard
-![Dashboard](/screenshots/Dashboard.png)
 
 ### Giao diện chính
 ![Main Interface](/screenshots/MainInterface.png)
@@ -92,6 +89,6 @@ yay -S kerminal
 
 ```bash
 git clone https://github.com/klpod221/kerminal.git
-cd kerminal && npm install
-npm run tauri build
+cd kerminal
+cargo build --release
 ```

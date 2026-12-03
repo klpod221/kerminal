@@ -1,0 +1,14 @@
+[package]
+name = "kerminal-ui"
+version.workspace = true
+description = "Reusable GPUI UI kit and theme system for Kerminal"
+license.workspace = true
+authors.workspace = true
+edition.workspace = true
+
+[dependencies]
+gpui.workspace = true
+parking_lot.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true

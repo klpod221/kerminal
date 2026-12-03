@@ -110,8 +110,7 @@ Nếu bạn muốn, có thể build từ source:
 ```bash
 git clone https://github.com/klpod221/kerminal.git
 cd kerminal
-npm install
-npm run tauri build
+cargo build --release
 ```
 
 ## Xác minh tải xuống

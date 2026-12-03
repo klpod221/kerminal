@@ -48,8 +48,7 @@ export default defineConfig({
             {
               text: 'Productivity',
               items: [
-                { text: 'Saved Commands', link: '/guide/saved-commands' },
-                { text: 'Session Recording', link: '/guide/session-recording' }
+                { text: 'Saved Commands', link: '/guide/saved-commands' }
               ]
             },
             {
@@ -106,8 +105,7 @@ export default defineConfig({
             {
               text: 'Năng suất',
               items: [
-                { text: 'Lệnh đã lưu', link: '/vi/guide/saved-commands' },
-                { text: 'Ghi phiên', link: '/vi/guide/session-recording' }
+                { text: 'Lệnh đã lưu', link: '/vi/guide/saved-commands' }
               ]
             },
             {

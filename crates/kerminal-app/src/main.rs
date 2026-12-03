@@ -1,0 +1,111 @@
+// Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+mod assets;
+mod bridge;
+mod components;
+mod security;
+mod shortcuts;
+mod state;
+pub use kerminal_term as terminal;
+pub use kerminal_ui::{theme, ui};
+mod workspace;
+
+use crate::bridge::emitter::{NativeEventEmitter, UiEvent};
+use crate::bridge::runtime::TokioRuntime;
+use crate::components::shell::AppShell;
+use crate::state::{AppStore, AppStoreHandle};
+use crate::workspace::{workspace_store, WorkspaceStore, WorkspaceStoreHandle};
+use gpui::{px, size, App, AppContext, Application, Bounds, WindowBounds, WindowOptions};
+use kerminal_core::state::AppState;
+use std::sync::Arc;
+
+fn main() {
+    env_logger::init();
+
+    // WSLg Weston exposes xdg_wm_base v1 while gpui 0.2.2 Wayland requires v2..=5;
+    // transparently fall back to WSLg's XWayland DISPLAY so `cargo run` works out of the box.
+    if (std::env::var_os("WSL_DISTRO_NAME").is_some() || std::path::Path::new("/mnt/wslg").exists())
+        && std::env::var_os("WAYLAND_DISPLAY").is_some()
+    {
+        std::env::remove_var("WAYLAND_DISPLAY");
+        if std::env::var_os("DISPLAY").is_none() {
+            std::env::set_var("DISPLAY", ":0");
+        }
+    }
+
+    let tokio_rt = Arc::new(TokioRuntime::new().expect("Failed to initialize Tokio runtime"));
+    let app_state = Arc::new(
+        tokio_rt
+            .block_on(AppState::new())
+            .expect("Failed to initialize kerminal-core AppState"),
+    );
+
+    let (ui_tx, ui_rx) = async_channel::unbounded::<UiEvent>();
+    let emitter = NativeEventEmitter::new(ui_tx);
+    tokio_rt.block_on(app_state.start_background_services(emitter.clone()));
+
+    let rt_for_app = tokio_rt.clone();
+    let app_state_for_app = app_state.clone();
+    let emitter_for_app = emitter.clone();
+
+    Application::new()
+        .with_assets(assets::KerminalAssets)
+        .run(move |cx: &mut App| {
+            if let Err(err) = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(
+                assets::FIRA_CODE_NERD_FONT,
+            )]) {
+                log::warn!("Failed to register bundled FiraCode Nerd Font: {err}");
+            }
+
+            cx.on_window_closed(|cx| {
+                if cx.windows().is_empty() {
+                    let ws = workspace_store(cx);
+                    ws.update(cx, |w, cx| w.close_all_terminals(cx));
+                    cx.spawn(async move |cx| {
+                        let _ = cx.update(|cx| cx.quit());
+                    })
+                    .detach();
+                }
+            })
+            .detach();
+
+            let store = cx.new(|_| {
+                AppStore::new(
+                    app_state_for_app.clone(),
+                    rt_for_app.clone(),
+                    emitter_for_app.clone(),
+                )
+            });
+            store.update(cx, |s, cx| s.check_auth_status(cx));
+            cx.set_global(AppStoreHandle(store.clone()));
+
+            let ws = cx.new(|cx| WorkspaceStore::new(ui_rx.clone(), cx));
+            cx.set_global(WorkspaceStoreHandle(ws.clone()));
+
+            if store.read(cx).auth_gate == crate::state::AuthGateState::Unlocked {
+                ws.update(cx, |w, cx| w.ensure_initial_tab(cx));
+            }
+
+            let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
+            let window_options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some("Kerminal".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+
+            cx.open_window(window_options, move |window, cx| {
+                let shell = cx.new(AppShell::new);
+                if let Some(focus) = ws.read(cx).active_terminal_focus_handle(cx) {
+                    window.focus(&focus);
+                }
+                shell
+            })
+            .expect("Failed to open GPUI window");
+
+            cx.activate(true);
+        });
+}
