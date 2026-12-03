@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Kerminal
+GenericName=Terminal Emulator
+Comment=Modern terminal emulator and SSH manager with multi-device sync
+Exec=kerminal
+Icon=com.klpod221.Kerminal
+Terminal=false
+Categories=System;TerminalEmulator;Network;
+Keywords=terminal;ssh;sftp;shell;console;tunnel;
+StartupWMClass=com.klpod221.Kerminal
+StartupNotify=true

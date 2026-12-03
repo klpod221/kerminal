@@ -5,174 +5,158 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  build-tauri:
+  create-release:
+    name: Create Release
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    name: Build
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: "macos-latest" # for Arm-based Macs (M1 and above).
-            args: "--target aarch64-apple-darwin"
-            target: "aarch64-apple-darwin"
-          - platform: "macos-latest" # for Intel-based Macs.
-            args: "--target x86_64-apple-darwin"
-            target: "x86_64-apple-darwin"
-          - platform: "ubuntu-22.04"
-            args: ""
-            target: ""
-          - platform: "windows-latest"
-            args: ""
-            target: ""
-
-    runs-on: ${{ matrix.platform }}
-    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "24"
+      - name: Resolve and validate version
+        id: meta
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          CARGO_VERSION=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "(.*)"/\1/')
+          if [ "$VERSION" != "$CARGO_VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match workspace version $CARGO_VERSION (run scripts/create-version.sh)"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release (idempotent)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" \
+              --title "Kerminal $GITHUB_REF_NAME" \
+              --generate-notes
+          fi
+
+  build:
+    name: Build ${{ matrix.suffix }}
+    needs: create-release
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            platform: linux
+            target: x86_64-unknown-linux-gnu
+            suffix: linux-x86_64
+          - os: ubuntu-22.04-arm
+            platform: linux
+            target: aarch64-unknown-linux-gnu
+            suffix: linux-aarch64
+          - os: macos-latest
+            platform: macos
+            target: aarch64-apple-darwin
+            suffix: macos-aarch64
+          - os: macos-15-intel
+            platform: macos
+            target: x86_64-apple-darwin
+            suffix: macos-x86_64
+          - os: windows-latest
+            platform: windows
+            target: x86_64-pc-windows-msvc
+            suffix: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@6d9817901c499d6b02debbb57edb38d33daa680b
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          toolchain: stable
+          targets: ${{ matrix.target }}
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5
         with:
           workspaces: ". -> target"
-          shared-key: ${{ matrix.platform }}-${{ matrix.args }}
+          shared-key: release-${{ matrix.target }}
 
-      - name: Install dependencies (ubuntu only)
-        if: matrix.platform == 'ubuntu-22.04'
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf zsync
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang cmake pkg-config libssl-dev \
+            libfontconfig-dev libfreetype-dev \
+            libxcb1-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libvulkan-dev libasound2-dev
 
-      - name: Install dependencies (windows only)
-        if: matrix.platform == 'windows-latest'
-        run: cargo install --force trusted-signing-cli
+      - name: Build release binary
+        run: cargo build --release --locked -p kerminal-app --target ${{ matrix.target }}
 
-      - name: Install frontend dependencies
-        run: npm install --ignore-scripts
+      - name: Package
+        run: scripts/package-release.sh "${{ matrix.platform }}" "${{ matrix.target }}" "${{ matrix.suffix }}" "${{ needs.create-release.outputs.version }}"
 
-      - name: Build and release
-        uses: tauri-apps/tauri-action@51a9f1156b33df106d827c3a78f8f894946c5faa
-        id: tauri
+      - name: Upload artifact to GitHub Release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: v__VERSION__
-          releaseName: "Kerminal v__VERSION__"
-          releaseBody: "New release of Kerminal App"
-          releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/kerminal-*-${{ matrix.suffix }}.* --clobber
 
-      # Fix AppImage for Wayland compatibility by removing bundled EGL/OpenGL libraries
-      # that conflict with system libraries and cause EGL_BAD_PARAMETER errors
-      - name: Post-process AppImage for Wayland compatibility
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          # Install libfuse2 for AppImage support
-          sudo apt-get install -y libfuse2
-
-          # Find the built AppImage
-          APPIMAGE=$(find target/release/bundle/appimage -name "*.AppImage" -type f | head -1)
-          if [ -z "$APPIMAGE" ]; then
-            echo "No AppImage found, skipping post-processing"
-            exit 0
-          fi
-
-          echo "Processing: $APPIMAGE"
-
-          # Make it executable and extract
-          chmod +x "$APPIMAGE"
-          "$APPIMAGE" --appimage-extract
-
-          # Remove conflicting EGL/OpenGL libraries that cause issues on Wayland
-          echo "Removing conflicting EGL/OpenGL libraries..."
-          cd squashfs-root/usr/lib
-          rm -f libEGL.so* libEGL_mesa.so* 2>/dev/null || true
-          rm -f libGL.so* libGLX.so* libGLX_mesa.so* libGLdispatch.so* 2>/dev/null || true
-          rm -f libwayland-client.so* libwayland-egl.so* libwayland-cursor.so* 2>/dev/null || true
-          rm -f libdrm.so* libgbm.so* 2>/dev/null || true
-          cd -
-
-          # Ensure .DirIcon exists for AppImage standard compliance
-          echo "Ensuring .DirIcon exists..."
-          rm -f squashfs-root/.DirIcon
-          cp src/tauri/icons/icon.png squashfs-root/.DirIcon || true
-
-          chmod -R a+rx squashfs-root/
-          # Repack AppImage using appimagetool
-          wget -q "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage" -O appimagetool
-          chmod +x appimagetool
-
-          # Remove old AppImage and create new one
-          rm "$APPIMAGE"
-          ARCH=x86_64 ./appimagetool -u "gh-releases-zsync|klpod221|kerminal|latest|Kerminal*.AppImage.zsync" squashfs-root "$APPIMAGE"
-
-          # Clean up
-          rm -rf squashfs-root appimagetool
-
-          echo "AppImage post-processing complete: $APPIMAGE"
-
-      # Re-upload the fixed AppImage to GitHub Release
-      - name: Upload fixed AppImage
-        if: matrix.platform == 'ubuntu-22.04'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: |
-          # Find AppImage files
-          APPIMAGE=$(find target/release/bundle/appimage -name "*.AppImage" -type f | head -1)
-          APPIMAGE_SIG="${APPIMAGE}.sig"
-
-          if [ -n "$APPIMAGE" ] && [ -f "$APPIMAGE" ]; then
-            # Get the tag name
-            TAG_NAME="${GITHUB_REF#refs/tags/}"
-
-            # Delete the old AppImage from release (uploaded by tauri-action)
-            APPIMAGE_NAME=$(basename "$APPIMAGE")
-            gh release delete-asset "$TAG_NAME" "$APPIMAGE_NAME" --yes 2>/dev/null || true
-
-            # Upload the fixed AppImage
-            gh release upload "$TAG_NAME" "$APPIMAGE" --clobber
-
-            # Upload the zsync file if it exists
-            if [ -f "${APPIMAGE}.zsync" ]; then
-              gh release delete-asset "$TAG_NAME" "${APPIMAGE_NAME}.zsync" --yes 2>/dev/null || true
-              gh release upload "$TAG_NAME" "${APPIMAGE}.zsync" --clobber
-            fi
-
-            # Re-sign and upload signature if signing keys are available
-            if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-              echo "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" | npx @tauri-apps/cli signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" "$APPIMAGE" || true
-              if [ -f "$APPIMAGE_SIG" ]; then
-                gh release delete-asset "$TAG_NAME" "${APPIMAGE_NAME}.sig" --yes 2>/dev/null || true
-                gh release upload "$TAG_NAME" "$APPIMAGE_SIG" --clobber
-              fi
-            fi
-
-            echo "Fixed AppImage uploaded successfully"
-          fi
-
-  build-flatpak:
+  publish-metadata:
+    name: Publish latest.json & checksums
+    needs: [create-release, build]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    name: Build Flatpak
-    needs: build-tauri
-    runs-on: ubuntu-latest
+    steps:
+      - name: Generate latest.json and SHA256SUMS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.create-release.outputs.version }}
+        run: |
+          mkdir -p assets && cd assets
+          gh release download "$GITHUB_REF_NAME" -p "kerminal-*.tar.gz" -p "kerminal-*.zip" --clobber
+          sha256sum kerminal-*.tar.gz kerminal-*.zip > SHA256SUMS
+
+          NOTES=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)
+          jq -n \
+            --arg version "$VERSION" \
+            --arg notes "$NOTES" \
+            --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{version: $version, notes: $notes, pub_date: $pub_date}' > latest.json
+
+          gh release upload "$GITHUB_REF_NAME" latest.json SHA256SUMS --clobber
+
+  build-flatpak:
+    name: Build Flatpak (${{ matrix.arch }})
+    needs: [create-release, build]
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+            suffix: linux-x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+            suffix: linux-aarch64
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -183,35 +167,35 @@ jobs:
           sudo apt-get install -y flatpak flatpak-builder
           flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 
-      - name: Download Deb from Release
+      - name: Download Linux release tarball
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.create-release.outputs.version }}
         run: |
-          TAG_NAME="${{ github.ref_name }}"
-          # Download the .deb from the current release
-          gh release download "$TAG_NAME" -p "*.deb" --dir flatpak/
-          # Rename it to kerminal.deb for the manifest
-          mv flatpak/*.deb flatpak/kerminal.deb
+          gh release download "$GITHUB_REF_NAME" \
+            -p "kerminal-${VERSION}-${{ matrix.suffix }}.tar.gz" \
+            -O flatpak/kerminal-linux.tar.gz
 
-      - name: Build Flatpak
+      - name: Build Flatpak bundle
         run: |
           cd flatpak
-          flatpak-builder build-dir com.klpod221.Kerminal.yml --force-clean --install-deps-from=flathub --user --repo=repo
-          flatpak build-bundle repo kerminal.flatpak com.klpod221.Kerminal
+          flatpak-builder build-dir com.klpod221.Kerminal.yml \
+            --arch=${{ matrix.arch }} --force-clean --user \
+            --install-deps-from=flathub --repo=repo
+          flatpak build-bundle repo kerminal-${{ matrix.arch }}.flatpak com.klpod221.Kerminal \
+            --arch=${{ matrix.arch }}
 
       - name: Upload Flatpak
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG_NAME="${{ github.ref_name }}"
-          gh release upload "$TAG_NAME" flatpak/kerminal.flatpak --clobber
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" flatpak/kerminal-${{ matrix.arch }}.flatpak --clobber
 
   publish-aur:
+    name: Publish to AUR (${{ matrix.repo }})
+    needs: [create-release, build]
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-    name: Publish to AUR (${{ matrix.repo }})
-    needs: build-tauri
-    runs-on: ubuntu-latest
     container:
       image: archlinux:base-20251019.0.436919
     strategy:
@@ -219,9 +203,6 @@ jobs:
       matrix:
         repo: ["kerminal", "kerminal-bin"]
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Install Dependencies and Create User
         run: |
           # Initialize and update keyring first to avoid PGP signature trust errors
@@ -232,6 +213,9 @@ jobs:
           pacman -S --noconfirm git openssh base-devel pacman-contrib sudo
           useradd -m builder
           echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Setup SSH
         env:
@@ -250,23 +234,16 @@ jobs:
       - name: Clone AUR Repository
         run: git clone ssh://aur@aur.archlinux.org/${{ matrix.repo }}.git /tmp/aur-repo
 
-      - name: Change Repo Ownership
-        run: chown -R builder:builder /tmp/aur-repo
-
-      - name: Update PKGBUILD as non-root user
+      - name: Sync PKGBUILD from repository and bump version
+        env:
+          VERSION: ${{ needs.create-release.outputs.version }}
         run: |
-          sudo -u builder bash -c '
+          cp "$GITHUB_WORKSPACE/packaging/aur/${{ matrix.repo }}/PKGBUILD" /tmp/aur-repo/PKGBUILD
+          chown -R builder:builder /tmp/aur-repo
+          sudo -u builder env VERSION="$VERSION" bash -c '
             cd /tmp/aur-repo
-            VERSION=${{ github.ref_name }}
-            CLEAN_VERSION=${VERSION#v}
-            sed -i "s/^pkgver=.*/pkgver=$CLEAN_VERSION/" PKGBUILD
+            sed -i "s/^pkgver=.*/pkgver=$VERSION/; s/^pkgrel=.*/pkgrel=1/" PKGBUILD
             updpkgsums
-          '
-
-      - name: Update .SRCINFO as non-root user
-        run: |
-          sudo -u builder bash -c '
-            cd /tmp/aur-repo
             makepkg --printsrcinfo > .SRCINFO
           '
 
@@ -274,8 +251,8 @@ jobs:
         run: |
           cd /tmp/aur-repo
           git config --global --add safe.directory /tmp/aur-repo
-          if ! git diff-index --quiet HEAD; then
-            git add PKGBUILD .SRCINFO
+          git add PKGBUILD .SRCINFO
+          if ! git diff --cached --quiet; then
             git commit -m "Update to version ${{ github.ref_name }}"
             git push
           else

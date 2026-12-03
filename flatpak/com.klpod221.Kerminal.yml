@@ -1,37 +1,29 @@
 app-id: com.klpod221.Kerminal
-runtime: org.gnome.Platform
-runtime-version: '47'
-sdk: org.gnome.Sdk
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
 command: kerminal
 finish-args:
   - --share=ipc
-  - --socket=fallback-x11
-  - --socket=wayland
-  - --device=dri
   - --share=network
-  - --talk-name=org.freedesktop.Notifications
-  - --talk-name=org.kde.StatusNotifierWatcher
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=ssh-auth
+  - --device=dri
   - --filesystem=host
-  - --env=WEBKIT_DISABLE_DMABUF_RENDERER=1
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.freedesktop.portal.Fcitx
+  - --talk-name=org.freedesktop.portal.IBus
 modules:
   - name: kerminal
     buildsystem: simple
     build-commands:
-      # Extract the Debian package
-      - ar x kerminal.deb
-      - tar xf data.tar.*
-      # Install binary
-      - install -Dm755 usr/bin/Kerminal /app/bin/kerminal
-      # Copy icons and rename them to match app-id
-      - mkdir -p /app/share/icons
-      - cp -r usr/share/icons/hicolor /app/share/icons/
-      - find /app/share/icons/hicolor -name "*erminal.png" -execdir mv {} com.klpod221.Kerminal.png \;
-      - find /app/share/icons/hicolor -name "*erminal.svg" -execdir mv {} com.klpod221.Kerminal.svg \; || true
-      # Copy desktop file and rename/update to match app-id
-      - mkdir -p /app/share/applications
-      - cp usr/share/applications/*.desktop /app/share/applications/com.klpod221.Kerminal.desktop
-      - sed -i 's|^Exec=.*|Exec=kerminal|' /app/share/applications/com.klpod221.Kerminal.desktop
-      - sed -i 's|^Icon=.*|Icon=com.klpod221.Kerminal|' /app/share/applications/com.klpod221.Kerminal.desktop
+      # Prebuilt release tarball layout: ./kerminal + ./share/{applications,metainfo,icons}
+      - install -Dm755 kerminal /app/bin/kerminal
+      - cp -r share/. /app/share/
     sources:
-      - type: file
-        path: kerminal.deb
+      # CI downloads the matching release tarball for the build arch into this directory
+      - type: archive
+        path: kerminal-linux.tar.gz
+        strip-components: 0

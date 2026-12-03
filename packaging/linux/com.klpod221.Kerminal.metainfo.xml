@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.klpod221.Kerminal</id>
+  <name>Kerminal</name>
+  <summary>Modern terminal emulator and SSH manager with multi-device sync</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="com.klpod221">
+    <name>Bùi Thanh Xuân (klpod221)</name>
+  </developer>
+  <description>
+    <p>
+      Kerminal is a GPU-accelerated terminal emulator and SSH manager with
+      split panes, SFTP, tunnels, saved commands and encrypted multi-device sync.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.klpod221.Kerminal.desktop</launchable>
+  <url type="homepage">https://github.com/klpod221/kerminal</url>
+  <url type="bugtracker">https://github.com/klpod221/kerminal/issues</url>
+  <content_rating type="oars-1.1" />
+  <categories>
+    <category>System</category>
+    <category>TerminalEmulator</category>
+  </categories>
+  <provides>
+    <binary>kerminal</binary>
+  </provides>
+  <releases>
+    <release version="@VERSION@" date="@DATE@" />
+  </releases>
+</component>

@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+
 mod assets;
 mod bridge;
 mod components;
@@ -89,6 +91,7 @@ fn main() {
 
             let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
             let window_options = WindowOptions {
+                app_id: Some("com.klpod221.Kerminal".to_string()),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(gpui::TitlebarOptions {
                     title: Some("Kerminal".into()),
