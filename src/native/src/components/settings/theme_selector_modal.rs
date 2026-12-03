@@ -1,11 +1,11 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::state::{app_store, ActiveModal};
+use crate::state::{app_store, SettingsTab};
 use crate::theme::presets::BUILTIN_THEMES;
 use crate::theme::ui_tokens::*;
 use crate::theme::ThemePalette;
-use crate::ui::{icon, Button, Modal};
+use crate::ui::{icon, Button};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     div, px, rgb, rgba, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
@@ -123,8 +123,10 @@ impl Render for ThemeSelectorModal {
         }
 
         let store_fonts = store.clone();
-        let body = div()
-            .p_4()
+        div()
+            .flex_1()
+            .min_h_0()
+            .p_5()
             .flex()
             .flex_col()
             .gap_3()
@@ -144,7 +146,7 @@ impl Render for ThemeSelectorModal {
                             .active(true)
                             .on_click(move |_, cx| {
                                 store_fonts.update(cx, |s, cx| {
-                                    s.open_modal(ActiveModal::FontSettings, cx);
+                                    s.open_settings(SettingsTab::Fonts, cx);
                                 });
                             }),
                     ),
@@ -152,27 +154,13 @@ impl Render for ThemeSelectorModal {
             .child(
                 div()
                     .id("theme-grid-scroll")
-                    .max_h(px(430.0))
+                    .flex_1()
+                    .min_h_0()
                     .overflow_y_scroll()
                     .flex()
                     .flex_wrap()
                     .gap_2p5()
                     .children(cards),
-            );
-
-        let store_done = store.clone();
-        let footer = div()
-            .flex()
-            .justify_end()
-            .child(Button::new("themes-done", "Done").on_click(move |_, cx| {
-                store_done.update(cx, |s, cx| s.close_modal(cx));
-            }));
-
-        Modal::new("Terminal Themes", px(660.0), px(580.0), body)
-            .icon("palette")
-            .footer(footer)
-            .on_close(move |_, cx| {
-                store.update(cx, |s, cx| s.close_modal(cx));
-            })
+            )
     }
 }

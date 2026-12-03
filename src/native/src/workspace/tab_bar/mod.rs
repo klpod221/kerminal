@@ -3,10 +3,9 @@
 
 mod menus;
 
-use crate::state::app_store;
 use crate::theme::ui_tokens::*;
 use crate::ui::{icon, parse_hex_color, Button};
-use crate::workspace::layout::{Panel, SplitDirection, TabStatus};
+use crate::workspace::layout::{BroadcastScope, Panel, SplitDirection, TabStatus};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -14,7 +13,8 @@ use gpui::{
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
-use menus::{open_add_tab_menu, open_broadcast_scope_menu, open_tab_context_menu};
+use menus::{open_add_tab_menu, open_tab_context_menu};
+pub(crate) use menus::open_broadcast_scope_menu;
 
 #[derive(Clone)]
 pub struct DraggedTab {
@@ -105,9 +105,9 @@ pub fn render_tab_bar(
     let ws_read = ws.read(cx);
     let broadcast_enabled = ws_read.broadcast.is_enabled;
     let broadcast_scope = ws_read.broadcast.scope;
+    let selected_bc_ids = ws_read.broadcast.selected_tab_ids.clone();
     let profiles = ws_read.profiles.clone();
     let default_profile = ws_read.default_profile();
-    let guard_enabled = app_store(cx).read(cx).settings.security_protection_enabled;
 
     let panel_id = panel.id.clone();
     let active_tab_id = panel.active_tab_id.clone();
@@ -158,6 +158,12 @@ pub fn render_tab_bar(
                     let pid_ctx = panel_id.clone();
                     let tid_ctx = tab.id.clone();
                     let tab_count = panel.tabs.len();
+
+                    let show_bc_chip =
+                        broadcast_enabled && broadcast_scope == BroadcastScope::Selected;
+                    let is_tab_selected_bc = selected_bc_ids.contains(&tab.id);
+                    let tid_bc = tab.id.clone();
+                    let ws_bc_tab = ws.clone();
 
                     let pid_drop = panel_id.clone();
                     let ws_drop = ws.clone();
@@ -240,6 +246,36 @@ pub fn render_tab_bar(
                                 cx,
                             );
                             cx.stop_propagation();
+                        })
+                        .when(show_bc_chip, |el| {
+                            el.child(
+                                div()
+                                    .id(SharedString::from(format!("tab-bc-{}", tab.id)))
+                                    .p_0p5()
+                                    .rounded_sm()
+                                    .cursor_pointer()
+                                    .when(is_tab_selected_bc, |b| {
+                                        b.bg(rgba(AMBER_BG))
+                                            .border_1()
+                                            .border_color(rgba(AMBER_BORDER))
+                                    })
+                                    .hover(|s| s.bg(rgba(AMBER_BG_HOVER)))
+                                    .child(icon(
+                                        "radio",
+                                        11.0,
+                                        if is_tab_selected_bc {
+                                            rgb(AMBER_TEXT)
+                                        } else {
+                                            rgb(TEXT_DIM)
+                                        },
+                                    ))
+                                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                        ws_bc_tab.update(cx, |w, cx| {
+                                            w.toggle_tab_broadcast(&tid_bc, cx);
+                                        });
+                                        cx.stop_propagation();
+                                    }),
+                            )
                         })
                         .child(render_tab_status_icon(&tab.status, is_tab_active))
                         .when_some(custom_color, |el, col| {
@@ -343,66 +379,6 @@ pub fn render_tab_bar(
                         });
                     })
                 })
-                .child({
-                    let ws_bc = ws.clone();
-                    div()
-                        .id(SharedString::from(format!("broadcast-btn-{}", panel.id)))
-                        .p_1()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .when(broadcast_enabled, |el| {
-                            el.bg(rgba(AMBER_BG)).border_1().border_color(rgba(AMBER_BORDER))
-                        })
-                        .hover(|s| {
-                            s.bg(if broadcast_enabled {
-                                rgba(AMBER_BG_HOVER)
-                            } else {
-                                rgba(GHOST_HOVER)
-                            })
-                        })
-                        .child(icon(
-                            "radio",
-                            14.0,
-                            if broadcast_enabled {
-                                rgb(AMBER_TEXT)
-                            } else {
-                                rgb(TEXT_MUTED)
-                            },
-                        ))
-                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                            ws_bc.update(cx, |w, cx| w.toggle_broadcast(cx));
-                            cx.stop_propagation();
-                        })
-                        .on_mouse_down(MouseButton::Right, move |event, _, cx| {
-                            open_broadcast_scope_menu(event.position, broadcast_scope, cx);
-                            cx.stop_propagation();
-                        })
-                })
-                .child(
-                    div()
-                        .id(SharedString::from(format!("sec-btn-{}", panel.id)))
-                        .p_1()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .hover(|s| s.bg(rgba(GHOST_HOVER)))
-                        .child(icon(
-                            if guard_enabled {
-                                "shield-check"
-                            } else {
-                                "shield-alert"
-                            },
-                            14.0,
-                            if guard_enabled {
-                                rgb(SUCCESS_TEXT)
-                            } else {
-                                rgb(TEXT_DIM)
-                            },
-                        ))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                            app_store(cx).update(cx, |s, cx| s.toggle_security_protection(cx));
-                            cx.stop_propagation();
-                        }),
-                )
                 .when(panel_count > 1, |el| {
                     let ws_cp = ws.clone();
                     let pid = panel_id.clone();

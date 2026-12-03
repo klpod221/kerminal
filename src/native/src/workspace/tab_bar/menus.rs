@@ -17,9 +17,11 @@ pub(super) fn open_tab_context_menu(
     cx: &mut App,
 ) {
     let ws_dup = workspace_store(cx);
+    let ws_bc = ws_dup.clone();
     let ws_others = ws_dup.clone();
     let ws_right = ws_dup.clone();
     let ws_move = ws_dup.clone();
+    let in_broadcast = ws_dup.read(cx).broadcast.selected_tab_ids.contains(tab_id);
     let p1 = panel_id.to_string();
     let t1 = tab_id.to_string();
     let p2 = p1.clone();
@@ -28,11 +30,26 @@ pub(super) fn open_tab_context_menu(
     let t3 = t1.clone();
     let p4 = p1.clone();
     let t4 = t1.clone();
+    let t_bc = t1.clone();
 
-    let mut items = vec![ContextMenuItem::new("dup", "Duplicate Tab", move |_, cx| {
-        ws_dup.update(cx, |w, cx| w.duplicate_tab(&p1, &t1, cx));
-    })
-    .icon("copy-plus")];
+    let mut items = vec![
+        ContextMenuItem::new("dup", "Duplicate Tab", move |_, cx| {
+            ws_dup.update(cx, |w, cx| w.duplicate_tab(&p1, &t1, cx));
+        })
+        .icon("copy-plus"),
+        ContextMenuItem::new(
+            "toggle-bc",
+            if in_broadcast {
+                "Remove from Broadcast"
+            } else {
+                "Include in Broadcast"
+            },
+            move |_, cx| {
+                ws_bc.update(cx, |w, cx| w.toggle_tab_broadcast(&t_bc, cx));
+            },
+        )
+        .icon("radio"),
+    ];
 
     if tab_count > 1 {
         items.push(
@@ -111,14 +128,31 @@ pub(super) fn open_add_tab_menu(
     context_menu_store(cx).update(cx, |m, cx| m.show(position, items, cx));
 }
 
-pub(super) fn open_broadcast_scope_menu(
+pub(crate) fn open_broadcast_scope_menu(
     position: Point<Pixels>,
     broadcast_scope: BroadcastScope,
     cx: &mut App,
 ) {
-    let ws_w = workspace_store(cx);
-    let ws_p = ws_w.clone();
+    let ws_s = workspace_store(cx);
+    let ws_w = ws_s.clone();
+    let ws_p = ws_s.clone();
+    let ws_all = ws_s.clone();
+    let ws_clr = ws_s.clone();
     let items = vec![
+        ContextMenuItem::new(
+            "bc-sel",
+            if broadcast_scope == BroadcastScope::Selected {
+                "Scope: Selected Tabs (Active)"
+            } else {
+                "Scope: Selected Tabs"
+            },
+            move |_, cx| {
+                ws_s.update(cx, |w, cx| {
+                    w.set_broadcast_scope(BroadcastScope::Selected, cx)
+                });
+            },
+        )
+        .icon("radio"),
         ContextMenuItem::new(
             "bc-ws",
             if broadcast_scope == BroadcastScope::Workspace {
@@ -145,6 +179,15 @@ pub(super) fn open_broadcast_scope_menu(
             },
         )
         .icon("panel-right-open"),
+        ContextMenuItem::new("bc-all", "Select All Tabs", move |_, cx| {
+            ws_all.update(cx, |w, cx| w.select_all_tabs_for_broadcast(cx));
+        })
+        .icon("check-circle")
+        .divider_before(),
+        ContextMenuItem::new("bc-clear", "Clear Selection & Stop", move |_, cx| {
+            ws_clr.update(cx, |w, cx| w.clear_broadcast_selection(cx));
+        })
+        .icon("x"),
     ];
     context_menu_store(cx).update(cx, |m, cx| m.show(position, items, cx));
 }

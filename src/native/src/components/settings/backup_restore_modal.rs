@@ -3,11 +3,11 @@
 
 use crate::state::{app_store, ToastKind};
 use crate::theme::ui_tokens::*;
-use crate::ui::{Button, Modal, TextInput};
+use crate::ui::{Button, TextInput};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, AppContext, Context, Entity, FontWeight, IntoElement, ParentElement, Render,
-    Styled, Window,
+    div, rgb, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Render, StatefulInteractiveElement, Styled, Window,
 };
 use kerminal_core::services::backup::{export_backup, import_backup};
 
@@ -189,13 +189,16 @@ impl BackupRestoreModal {
 
 impl Render for BackupRestoreModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let store = app_store(cx);
         let needs_import_pw = self.pending_import_content.is_some();
         let this_export = cx.entity().clone();
         let this_import = cx.entity().clone();
 
-        let body = div()
-            .p_4()
+        div()
+            .id("backup-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p_5()
             .flex()
             .flex_col()
             .gap_4()
@@ -272,21 +275,6 @@ impl Render for BackupRestoreModal {
                             }),
                         ),
                     ),
-            );
-
-        let store_close = store.clone();
-        let footer = div()
-            .flex()
-            .justify_end()
-            .child(Button::new("backup-close", "Close").on_click(move |_, cx| {
-                store_close.update(cx, |s, cx| s.close_modal(cx));
-            }));
-
-        Modal::new("Backup & Restore", px(520.0), px(520.0), body)
-            .icon("archive")
-            .footer(footer)
-            .on_close(move |_, cx| {
-                store.update(cx, |s, cx| s.close_modal(cx));
-            })
+            )
     }
 }

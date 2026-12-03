@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::state::{app_store, ActiveModal, ToastKind};
+use crate::state::{app_store, SettingsTab, ToastKind};
 use crate::theme::ui_tokens::*;
 use crate::ui::{alert_box, AlertKind, Badge, Button, Modal};
 use gpui::{
@@ -65,7 +65,7 @@ impl ConflictResolutionModal {
                         app_store(cx).update(cx, |s, cx| {
                             s.resolving_conflict = None;
                             s.push_toast(ToastKind::Success, "Conflict resolved", cx);
-                            s.open_modal(ActiveModal::SyncManager, cx);
+                            s.open_settings(SettingsTab::Sync, cx);
                         });
                     }
                     Err(err) => {
@@ -81,7 +81,7 @@ impl ConflictResolutionModal {
     fn cancel(&mut self, cx: &mut Context<Self>) {
         app_store(cx).update(cx, |s, cx| {
             s.resolving_conflict = None;
-            s.open_modal(ActiveModal::SyncManager, cx);
+            s.open_settings(SettingsTab::Sync, cx);
         });
     }
 }

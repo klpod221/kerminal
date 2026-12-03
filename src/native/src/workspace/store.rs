@@ -220,6 +220,7 @@ impl WorkspaceStore {
     }
 
     pub fn close_tab(&mut self, panel_id: &str, tab_id: &str, cx: &mut Context<Self>) {
+        self.broadcast.selected_tab_ids.remove(tab_id);
         self.cleanup_tab_backend(tab_id, cx);
 
         let mut panel_empty = false;
@@ -566,17 +567,34 @@ impl WorkspaceStore {
 
     pub fn toggle_broadcast(&mut self, cx: &mut Context<Self>) {
         self.broadcast.is_enabled = !self.broadcast.is_enabled;
+        if self.broadcast.is_enabled
+            && self.broadcast.scope == BroadcastScope::Selected
+            && self.broadcast.selected_tab_ids.is_empty()
+        {
+            if let (Some(layout), Some(pid)) = (&self.layout, &self.active_panel_id) {
+                if let Some(panel) = layout.find_panel(pid) {
+                    if let Some(tid) = &panel.active_tab_id {
+                        self.broadcast.selected_tab_ids.insert(tid.clone());
+                    }
+                }
+            }
+        }
         let scope = self.broadcast.scope;
         let enabled = self.broadcast.is_enabled;
+        let selected_count = self.broadcast.selected_tab_ids.len();
         app_store(cx).update(cx, |s, cx| {
             if enabled {
                 let target_desc = match scope {
-                    BroadcastScope::Workspace => "ALL panels",
-                    BroadcastScope::Panel => "active panel tabs",
+                    BroadcastScope::Selected => format!(
+                        "Selected ({selected_count} tab{}) — click radio icon on tabs to include/exclude",
+                        if selected_count == 1 { "" } else { "s" }
+                    ),
+                    BroadcastScope::Workspace => "ALL panels (active tab)".to_string(),
+                    BroadcastScope::Panel => "active panel tabs".to_string(),
                 };
                 s.push_toast(
                     ToastKind::Warning,
-                    format!("Broadcast Input ON: sending keys to {target_desc}"),
+                    format!("Broadcast Input ON: {target_desc}"),
                     cx,
                 );
             } else {
@@ -589,11 +607,53 @@ impl WorkspaceStore {
     pub fn set_broadcast_scope(&mut self, scope: BroadcastScope, cx: &mut Context<Self>) {
         self.broadcast.scope = scope;
         let label = match scope {
+            BroadcastScope::Selected => "Selected Tabs",
             BroadcastScope::Workspace => "Workspace (active tab per panel)",
             BroadcastScope::Panel => "Panel (all tabs in active panel)",
         };
         app_store(cx).update(cx, |s, cx| {
             s.push_toast(ToastKind::Info, format!("Broadcast scope: {label}"), cx);
+        });
+        cx.notify();
+    }
+
+    pub fn toggle_tab_broadcast(&mut self, tab_id: &str, cx: &mut Context<Self>) {
+        self.broadcast.scope = BroadcastScope::Selected;
+        if !self.broadcast.selected_tab_ids.remove(tab_id) {
+            self.broadcast.selected_tab_ids.insert(tab_id.to_string());
+            if !self.broadcast.is_enabled {
+                self.broadcast.is_enabled = true;
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn select_all_tabs_for_broadcast(&mut self, cx: &mut Context<Self>) {
+        self.broadcast.scope = BroadcastScope::Selected;
+        self.broadcast.is_enabled = true;
+        if let Some(layout) = &self.layout {
+            for panel in layout.collect_all_panels() {
+                for tab in &panel.tabs {
+                    self.broadcast.selected_tab_ids.insert(tab.id.clone());
+                }
+            }
+        }
+        let count = self.broadcast.selected_tab_ids.len();
+        app_store(cx).update(cx, |s, cx| {
+            s.push_toast(
+                ToastKind::Info,
+                format!("Broadcast: selected all {count} tab(s)"),
+                cx,
+            );
+        });
+        cx.notify();
+    }
+
+    pub fn clear_broadcast_selection(&mut self, cx: &mut Context<Self>) {
+        self.broadcast.selected_tab_ids.clear();
+        self.broadcast.is_enabled = false;
+        app_store(cx).update(cx, |s, cx| {
+            s.push_toast(ToastKind::Info, "Broadcast selection cleared", cx);
         });
         cx.notify();
     }

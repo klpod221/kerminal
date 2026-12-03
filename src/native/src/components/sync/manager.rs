@@ -5,7 +5,7 @@ use crate::state::{app_store, ActiveModal, ToastKind};
 use crate::theme::ui_tokens::*;
 use crate::ui::{
     alert_box, checkbox, confirm_delete_button, empty_state, form_field, icon, select_field,
-    AlertKind, Badge, Button, Modal, SelectOption, TextInput,
+    AlertKind, Badge, Button, SelectOption, TextInput,
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -1135,7 +1135,7 @@ impl Render for SyncManagerModal {
             SyncTab::Logs => self.render_logs_tab(cx),
         };
 
-        let body = div()
+        div()
             .flex_1()
             .min_h_0()
             .flex()
@@ -1153,13 +1153,6 @@ impl Render for SyncManagerModal {
                     .min_h_0()
                     .overflow_y_scroll()
                     .child(tab_content),
-            );
-
-        Modal::new("Multi-Device Sync", px(840.0), px(580.0), body)
-            .icon("cloud")
-            .fixed_height()
-            .on_close(|_, cx| {
-                app_store(cx).update(cx, |s, cx| s.close_modal(cx));
-            })
+            )
     }
 }

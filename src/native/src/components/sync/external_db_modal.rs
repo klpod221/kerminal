@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::state::{app_store, ActiveModal, ToastKind};
+use crate::state::{app_store, SettingsTab, ToastKind};
 use crate::ui::{
     alert_box, checkbox, form_field, select_field, AlertKind, Button, Modal, SelectOption,
     TextInput,
@@ -315,7 +315,7 @@ impl ExternalDatabaseModal {
                         app_store(cx).update(cx, |s, cx| {
                             s.editing_external_db_id = None;
                             s.push_toast(ToastKind::Success, msg, cx);
-                            s.open_modal(ActiveModal::SyncManager, cx);
+                            s.open_settings(SettingsTab::Sync, cx);
                         });
                     }
                     Err(err) => {
@@ -331,7 +331,7 @@ impl ExternalDatabaseModal {
     fn cancel(&mut self, cx: &mut Context<Self>) {
         app_store(cx).update(cx, |s, cx| {
             s.editing_external_db_id = None;
-            s.open_modal(ActiveModal::SyncManager, cx);
+            s.open_settings(SettingsTab::Sync, cx);
         });
     }
 }

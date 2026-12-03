@@ -4,9 +4,13 @@
 use crate::state::{app_store, ActiveDrawer, ActiveModal, ActiveView};
 use crate::theme::ui_tokens::*;
 use crate::ui::{icon, Button};
+use crate::workspace::layout::BroadcastScope;
+use crate::workspace::tab_bar::open_broadcast_scope_menu;
+use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, img, px, rgb, App, InteractiveElement, IntoElement, MouseButton, ParentElement, Styled,
+    div, img, px, rgb, rgba, App, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Styled,
 };
 
 fn nav_icon_btn(
@@ -64,9 +68,22 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
     let active_drawer = store.active_drawer;
     let active_modal = store.active_modal;
     let has_update = store.latest_update.as_ref().is_some_and(|u| u.available);
+    let guard_enabled = store.settings.security_protection_enabled;
     let store_dash = store_entity.clone();
     let store_ssh = store_entity.clone();
     let store_tp = store_entity.clone();
+    let store_sec = store_entity.clone();
+
+    let ws_entity = workspace_store(cx);
+    let (broadcast_enabled, broadcast_scope, selected_bc_count) = {
+        let w = ws_entity.read(cx);
+        (
+            w.broadcast.is_enabled,
+            w.broadcast.scope,
+            w.broadcast.selected_tab_ids.len(),
+        )
+    };
+    let ws_bc = ws_entity.clone();
 
     div()
         .h(px(36.0))
@@ -172,56 +189,86 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                     ActiveModal::SshKeyManager,
                     cx,
                 ))
-                .child(modal_icon_btn(
-                    "top-sync",
-                    "cloud",
-                    active_modal == ActiveModal::SyncManager,
-                    ActiveModal::SyncManager,
-                    cx,
-                ))
-                .child(modal_icon_btn(
-                    "top-themes",
-                    "palette",
-                    active_modal == ActiveModal::ThemeSelector,
-                    ActiveModal::ThemeSelector,
-                    cx,
-                ))
-                .child(modal_icon_btn(
-                    "top-fonts",
-                    "type",
-                    active_modal == ActiveModal::FontSettings,
-                    ActiveModal::FontSettings,
-                    cx,
-                ))
-                .child(modal_icon_btn(
-                    "top-shortcuts",
-                    "keyboard",
-                    active_modal == ActiveModal::KeyboardShortcuts,
-                    ActiveModal::KeyboardShortcuts,
-                    cx,
-                ))
-                .child(modal_icon_btn(
-                    "top-backup",
-                    "archive",
-                    active_modal == ActiveModal::BackupRestore,
-                    ActiveModal::BackupRestore,
-                    cx,
-                ))
-                .child(modal_icon_btn(
-                    "top-auth",
-                    "shield",
-                    active_modal == ActiveModal::MasterPasswordSettings,
-                    ActiveModal::MasterPasswordSettings,
-                    cx,
-                ))
+                .child(div().mx_1().w(px(1.0)).h(px(18.0)).bg(rgb(BORDER_GRAY_700)))
+                .child(
+                    div()
+                        .id("top-broadcast")
+                        .p_1p5()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .when(broadcast_enabled, |el| {
+                            el.bg(rgba(AMBER_BG)).border_1().border_color(rgba(AMBER_BORDER))
+                        })
+                        .hover(|s| {
+                            s.bg(if broadcast_enabled {
+                                rgba(AMBER_BG_HOVER)
+                            } else {
+                                rgb(BORDER_GRAY_800)
+                            })
+                        })
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(icon(
+                            "radio",
+                            15.0,
+                            rgb(if broadcast_enabled {
+                                AMBER_TEXT
+                            } else {
+                                TEXT_MUTED
+                            }),
+                        ))
+                        .when(
+                            broadcast_enabled && broadcast_scope == BroadcastScope::Selected,
+                            |el| {
+                                el.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(AMBER_TEXT))
+                                        .child(format!("{selected_bc_count}")),
+                                )
+                            },
+                        )
+                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                            ws_bc.update(cx, |w, cx| w.toggle_broadcast(cx));
+                        })
+                        .on_mouse_down(MouseButton::Right, move |event, _, cx| {
+                            open_broadcast_scope_menu(event.position, broadcast_scope, cx);
+                            cx.stop_propagation();
+                        }),
+                )
+                .child(
+                    div()
+                        .id("top-security-guard")
+                        .p_1p5()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgb(BORDER_GRAY_800)))
+                        .child(icon(
+                            if guard_enabled {
+                                "shield-check"
+                            } else {
+                                "shield-alert"
+                            },
+                            15.0,
+                            rgb(if guard_enabled {
+                                SUCCESS_TEXT
+                            } else {
+                                TEXT_DIM
+                            }),
+                        ))
+                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                            store_sec.update(cx, |s, cx| s.toggle_security_protection(cx));
+                        }),
+                )
                 .child(
                     div()
                         .relative()
                         .child(modal_icon_btn(
-                            "top-updater",
-                            "download",
-                            active_modal == ActiveModal::Updater,
-                            ActiveModal::Updater,
+                            "top-settings",
+                            "settings",
+                            active_modal == ActiveModal::Settings,
+                            ActiveModal::Settings,
                             cx,
                         ))
                         .when(has_update, |el| {
@@ -236,13 +283,6 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                                     .bg(rgb(0x34d399)),
                             )
                         }),
-                )
-                .child(modal_icon_btn(
-                    "top-about",
-                    "info",
-                    active_modal == ActiveModal::About,
-                    ActiveModal::About,
-                    cx,
-                )),
+                ),
         )
 }

@@ -2,23 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::components::auth::{
-    MasterPasswordChangeModal, MasterPasswordGate, MasterPasswordSettingsModal, ResetConfirmModal,
+    MasterPasswordChangeModal, MasterPasswordGate, ResetConfirmModal,
 };
 use crate::components::saved_commands::{
     SavedCommandDrawer, SavedCommandGroupModal, SavedCommandModal,
 };
 use crate::components::security::DangerousCommandModal;
-use crate::components::settings::{
-    AboutModal, BackupRestoreModal, FontSettingsModal, KeyboardShortcutsModal, ThemeSelectorModal,
-    UpdaterModal,
-};
+use crate::components::settings::SettingsModal;
 use crate::components::sftp::SftpBrowserView;
 use crate::components::shell::{render_top_bar, CommandPaletteModal};
 use crate::components::ssh::{
     SshConfigPasswordModal, SshGroupModal, SshKeyManagerModal, SshKeyModal, SshProfileDrawer,
     SshProfileModal,
 };
-use crate::components::sync::{ConflictResolutionModal, ExternalDatabaseModal, SyncManagerModal};
+use crate::components::sync::{ConflictResolutionModal, ExternalDatabaseModal};
 use crate::components::terminal::{HistorySearchModal, SshHostKeyModal};
 use crate::components::terminal_profiles::{TerminalProfileDrawer, TerminalProfileModal};
 use crate::components::tunnels::{TunnelListModal, TunnelModal};
@@ -54,6 +51,8 @@ impl AppShell {
         cx.observe(&ctx_menu, |_, _, cx| cx.notify()).detach();
 
         let panel_manager = cx.new(PanelManagerView::new);
+        let ws = workspace_store(cx);
+        cx.observe(&ws, |_, _, cx| cx.notify()).detach();
         let store = app_store(cx);
         let initial_gate = store.read(cx).auth_gate;
         let auth_gate_view = if initial_gate != AuthGateState::Unlocked {
@@ -116,28 +115,10 @@ impl AppShell {
                         next_focus = Some(entity.read(cx).focus_handle(cx));
                         Some((desired_modal, AnyView::from(entity)))
                     }
-                    ActiveModal::ThemeSelector => Some((
-                        desired_modal,
-                        AnyView::from(cx.new(ThemeSelectorModal::new)),
-                    )),
-                    ActiveModal::FontSettings => {
-                        let entity = cx.new(FontSettingsModal::new);
+                    ActiveModal::Settings => {
+                        let entity = cx.new(SettingsModal::new);
                         next_focus = Some(entity.read(cx).focus_handle(cx));
                         Some((desired_modal, AnyView::from(entity)))
-                    }
-                    ActiveModal::KeyboardShortcuts => Some((
-                        desired_modal,
-                        AnyView::from(cx.new(KeyboardShortcutsModal::new)),
-                    )),
-                    ActiveModal::BackupRestore => Some((
-                        desired_modal,
-                        AnyView::from(cx.new(BackupRestoreModal::new)),
-                    )),
-                    ActiveModal::About => {
-                        Some((desired_modal, AnyView::from(cx.new(AboutModal::new))))
-                    }
-                    ActiveModal::Updater => {
-                        Some((desired_modal, AnyView::from(cx.new(UpdaterModal::new))))
                     }
                     ActiveModal::DangerousCommand => {
                         let entity = cx.new(DangerousCommandModal::new);
@@ -157,10 +138,6 @@ impl AppShell {
                         next_focus = Some(entity.read(cx).focus_handle(cx));
                         Some((desired_modal, AnyView::from(entity)))
                     }
-                    ActiveModal::MasterPasswordSettings => Some((
-                        desired_modal,
-                        AnyView::from(cx.new(MasterPasswordSettingsModal::new)),
-                    )),
                     ActiveModal::MasterPasswordChange => {
                         let entity = cx.new(MasterPasswordChangeModal::new);
                         next_focus = Some(entity.read(cx).focus_handle(cx));
@@ -214,10 +191,6 @@ impl AppShell {
                         next_focus = Some(entity.read(cx).focus_handle(cx));
                         Some((desired_modal, AnyView::from(entity)))
                     }
-                    ActiveModal::SyncManager => Some((
-                        desired_modal,
-                        AnyView::from(cx.new(SyncManagerModal::new)),
-                    )),
                     ActiveModal::ExternalDatabaseEditor => {
                         let entity = cx.new(ExternalDatabaseModal::new);
                         next_focus = Some(entity.read(cx).focus_handle(cx));

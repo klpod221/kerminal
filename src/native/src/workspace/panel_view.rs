@@ -209,6 +209,14 @@ impl PanelManagerView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let ws = workspace_store(cx);
+        let panel_is_broadcasting = {
+            let w = ws.read(cx);
+            panel.active_tab_id.as_deref().is_some_and(|tid| {
+                w.broadcast
+                    .is_tab_broadcasting(panel, w.active_panel_id.as_deref(), tid)
+            })
+        };
+        let _ = broadcast_enabled;
         let active_tab = panel
             .active_tab_id
             .as_ref()
@@ -249,7 +257,7 @@ impl PanelManagerView {
             .min_w_0()
             .min_h_0()
             .bg(rgb(BG_PRIMARY))
-            .when(broadcast_enabled, |el| {
+            .when(panel_is_broadcasting, |el| {
                 el.border_1().border_color(rgba(AMBER_BORDER_HOVER))
             })
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
@@ -280,7 +288,7 @@ impl PanelManagerView {
                             ))
                         },
                     )
-                    .when(broadcast_enabled, |el| {
+                    .when(panel_is_broadcasting, |el| {
                         el.child(
                             div()
                                 .absolute()

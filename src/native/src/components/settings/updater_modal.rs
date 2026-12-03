@@ -3,10 +3,10 @@
 
 use crate::state::app_store;
 use crate::theme::ui_tokens::*;
-use crate::ui::{alert_box, empty_state, AlertKind, Badge, Button, Modal};
+use crate::ui::{alert_box, empty_state, AlertKind, Badge, Button};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
+    div, rgb, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Window,
 };
 use kerminal_core::services::updater::{check_for_updates, UpdateInfo};
@@ -202,30 +202,35 @@ impl Render for UpdaterModal {
             .filter(|i| i.available)
             .map(|i| i.release_url.clone());
 
-        let footer = div()
+        div()
+            .flex_1()
+            .min_h_0()
             .flex()
-            .items_center()
-            .justify_between()
-            .w_full()
-            .child(
-                Button::new(
-                    "upd-check",
-                    if self.checking {
-                        "Checking..."
-                    } else {
-                        "Check Again"
-                    },
-                )
-                .icon("refresh-cw")
-                .on_click(move |_, cx| {
-                    ent_check.update(cx, |this, cx| this.run_check(cx));
-                }),
-            )
+            .flex_col()
+            .child(body)
             .child(
                 div()
+                    .px_5()
+                    .py_3()
+                    .border_t_1()
+                    .border_color(rgb(BORDER_GRAY_800))
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .justify_between()
+                    .child(
+                        Button::new(
+                            "upd-check",
+                            if self.checking {
+                                "Checking..."
+                            } else {
+                                "Check Again"
+                            },
+                        )
+                        .icon("refresh-cw")
+                        .on_click(move |_, cx| {
+                            ent_check.update(cx, |this, cx| this.run_check(cx));
+                        }),
+                    )
                     .when_some(release_url, |el, url| {
                         el.child(
                             Button::new("upd-download", "Download Release")
@@ -235,18 +240,7 @@ impl Render for UpdaterModal {
                                     let _ = open::that(&url);
                                 }),
                         )
-                    })
-                    .child(Button::new("upd-close", "Close").on_click(|_, cx| {
-                        app_store(cx).update(cx, |s, cx| s.close_modal(cx));
-                    })),
-            );
-
-        Modal::new("Software Update", px(500.0), px(420.0), body)
-            .icon("download")
-            .fixed_height()
-            .footer(footer)
-            .on_close(|_, cx| {
-                app_store(cx).update(cx, |s, cx| s.close_modal(cx));
-            })
+                    }),
+            )
     }
 }

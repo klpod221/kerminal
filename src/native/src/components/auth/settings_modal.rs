@@ -4,13 +4,12 @@
 use crate::state::{app_store, ActiveModal, ToastKind};
 use crate::theme::ui_tokens::*;
 use crate::ui::{
-    chip, form_field, icon, select_field, Badge, Button, Modal, SelectOption, TextInput,
-    TextInputAction,
+    chip, form_field, icon, select_field, Badge, Button, SelectOption, TextInput, TextInputAction,
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled,
-    Window,
+    div, rgb, rgba, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
+    Render, StatefulInteractiveElement, Styled, Window,
 };
 
 const TIMEOUT_OPTIONS: &[(Option<u32>, &str)] = &[
@@ -317,29 +316,36 @@ impl Render for MasterPasswordSettingsModal {
                     ),
             );
 
-        let footer = div()
+        div()
+            .flex_1()
+            .min_h_0()
             .flex()
-            .items_center()
-            .justify_end()
-            .gap_2()
-            .w_full()
-            .child(Button::new("mp-cancel", "Close").on_click(|_, cx| {
-                app_store(cx).update(cx, |s, cx| s.close_modal(cx));
-            }))
+            .flex_col()
             .child(
-                Button::new("mp-save", "Save Settings")
-                    .primary()
-                    .icon("save")
-                    .on_click(move |_, cx| {
-                        entity_save.update(cx, |this, cx| this.save(cx));
-                    }),
-            );
-
-        Modal::new("Master Password Settings", px(540.0), px(620.0), body)
-            .icon("shield")
-            .footer(footer)
-            .on_close(|_, cx| {
-                app_store(cx).update(cx, |s, cx| s.close_modal(cx));
-            })
+                div()
+                    .id("mp-settings-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(body),
+            )
+            .child(
+                div()
+                    .px_5()
+                    .py_3()
+                    .border_t_1()
+                    .border_color(rgb(BORDER_GRAY_800))
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .child(
+                        Button::new("mp-save", "Save Settings")
+                            .primary()
+                            .icon("save")
+                            .on_click(move |_, cx| {
+                                entity_save.update(cx, |this, cx| this.save(cx));
+                            }),
+                    ),
+            )
     }
 }

@@ -39,19 +39,26 @@ pub enum ActiveDrawer {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsTab {
+    Themes,
+    Fonts,
+    Shortcuts,
+    Security,
+    Sync,
+    Backup,
+    Updates,
+    About,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveModal {
     None,
     CommandPalette,
-    ThemeSelector,
-    FontSettings,
-    KeyboardShortcuts,
-    BackupRestore,
-    About,
+    Settings,
     DangerousCommand,
     HistorySearch,
     SshHostKey,
     TerminalProfileEditor,
-    MasterPasswordSettings,
     MasterPasswordChange,
     ResetMasterPassword,
     SshProfileEditor,
@@ -63,10 +70,8 @@ pub enum ActiveModal {
     TunnelEditor,
     SavedCommandEditor,
     SavedCommandGroupEditor,
-    SyncManager,
     ExternalDatabaseEditor,
     ConflictResolution,
-    Updater,
 }
 
 #[derive(Debug, Clone)]
@@ -220,6 +225,7 @@ pub struct AppStore {
     pub active_view: ActiveView,
     pub active_drawer: ActiveDrawer,
     pub active_modal: ActiveModal,
+    pub settings_tab: SettingsTab,
     pub editing_terminal_profile_id: Option<String>,
     pub editing_ssh_profile_id: Option<String>,
     pub editing_ssh_group_id: Option<String>,
@@ -257,6 +263,7 @@ impl AppStore {
             active_view: ActiveView::Workspace,
             active_drawer: ActiveDrawer::None,
             active_modal: ActiveModal::None,
+            settings_tab: SettingsTab::Themes,
             editing_terminal_profile_id: None,
             editing_ssh_profile_id: None,
             editing_ssh_group_id: None,
@@ -373,6 +380,12 @@ impl AppStore {
         } else {
             self.active_modal = modal;
         }
+        cx.notify();
+    }
+
+    pub fn open_settings(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
+        self.settings_tab = tab;
+        self.active_modal = ActiveModal::Settings;
         cx.notify();
     }
 

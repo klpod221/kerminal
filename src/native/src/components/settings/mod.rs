@@ -5,6 +5,7 @@ pub mod about_modal;
 pub mod backup_restore_modal;
 pub mod font_settings_modal;
 pub mod keyboard_shortcuts_modal;
+pub mod settings_modal;
 pub mod theme_selector_modal;
 pub mod updater_modal;
 
@@ -12,5 +13,6 @@ pub use about_modal::AboutModal;
 pub use backup_restore_modal::BackupRestoreModal;
 pub use font_settings_modal::FontSettingsModal;
 pub use keyboard_shortcuts_modal::KeyboardShortcutsModal;
+pub use settings_modal::SettingsModal;
 pub use theme_selector_modal::ThemeSelectorModal;
 pub use updater_modal::UpdaterModal;

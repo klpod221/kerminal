@@ -3,7 +3,7 @@
 
 use crate::state::app_store;
 use crate::theme::ui_tokens::*;
-use crate::ui::{icon, Badge, Button, Modal, TextInput, TextInputAction};
+use crate::ui::{icon, Badge, Button, TextInput, TextInputAction};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     div, px, rgb, rgba, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
@@ -234,27 +234,28 @@ impl Render for FontSettingsModal {
             );
 
         let store_reset = store.clone();
-        let store_done = store.clone();
-        let footer = div()
+        div()
+            .flex_1()
+            .min_h_0()
             .flex()
-            .items_center()
-            .justify_between()
+            .flex_col()
+            .child(body.flex_1().min_h_0().p_5())
             .child(
-                Button::new("fonts-reset", "Reset to Defaults")
-                    .danger()
-                    .on_click(move |_, cx| {
-                        store_reset.update(cx, |s, cx| s.reset_display_defaults(cx));
-                    }),
+                div()
+                    .px_5()
+                    .py_3()
+                    .border_t_1()
+                    .border_color(rgb(BORDER_GRAY_800))
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .child(
+                        Button::new("fonts-reset", "Reset to Defaults")
+                            .danger()
+                            .on_click(move |_, cx| {
+                                store_reset.update(cx, |s, cx| s.reset_display_defaults(cx));
+                            }),
+                    ),
             )
-            .child(Button::new("fonts-done", "Done").on_click(move |_, cx| {
-                store_done.update(cx, |s, cx| s.close_modal(cx));
-            }));
-
-        Modal::new("Display & Font Settings", px(620.0), px(620.0), body)
-            .icon("type")
-            .footer(footer)
-            .on_close(move |_, cx| {
-                store.update(cx, |s, cx| s.close_modal(cx));
-            })
     }
 }

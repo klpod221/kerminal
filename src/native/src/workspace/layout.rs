@@ -360,6 +360,7 @@ fn normalize_sizes(sizes: &mut [f32]) {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BroadcastScope {
+    Selected,
     Workspace,
     Panel,
 }
@@ -368,18 +369,36 @@ pub enum BroadcastScope {
 pub struct BroadcastState {
     pub is_enabled: bool,
     pub scope: BroadcastScope,
+    pub selected_tab_ids: HashSet<String>,
 }
 
 impl Default for BroadcastState {
     fn default() -> Self {
         Self {
             is_enabled: false,
-            scope: BroadcastScope::Workspace,
+            scope: BroadcastScope::Selected,
+            selected_tab_ids: HashSet::new(),
         }
     }
 }
 
 impl BroadcastState {
+    pub fn is_tab_broadcasting(
+        &self,
+        panel: &Panel,
+        active_panel_id: Option<&str>,
+        tab_id: &str,
+    ) -> bool {
+        if !self.is_enabled {
+            return false;
+        }
+        match self.scope {
+            BroadcastScope::Selected => self.selected_tab_ids.contains(tab_id),
+            BroadcastScope::Workspace => panel.active_tab_id.as_deref() == Some(tab_id),
+            BroadcastScope::Panel => active_panel_id == Some(panel.id.as_str()),
+        }
+    }
+
     pub fn resolve_target_terminal_ids(
         &self,
         layout: &PanelLayout,
@@ -394,6 +413,35 @@ impl BroadcastState {
         let mut out = Vec::new();
 
         match self.scope {
+            BroadcastScope::Selected => {
+                let mut active_tab_id = None;
+                for panel in layout.collect_all_panels() {
+                    if let Some(tab) = panel
+                        .tabs
+                        .iter()
+                        .find(|t| t.backend_terminal_id.as_deref() == Some(active_terminal_id))
+                    {
+                        active_tab_id = Some(tab.id.as_str());
+                        break;
+                    }
+                }
+                let in_selection = active_tab_id
+                    .is_some_and(|tid| self.selected_tab_ids.contains(tid));
+                if !in_selection {
+                    return vec![active_terminal_id.to_string()];
+                }
+                for panel in layout.collect_all_panels() {
+                    for tab in &panel.tabs {
+                        if self.selected_tab_ids.contains(&tab.id) {
+                            if let Some(tid) = &tab.backend_terminal_id {
+                                if seen.insert(tid.clone()) {
+                                    out.push(tid.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             BroadcastScope::Panel => {
                 if let Some(panel) = layout.find_panel(active_panel_id) {
                     for tab in &panel.tabs {
@@ -548,6 +596,19 @@ mod tests {
         assert_eq!(
             broadcast.resolve_target_terminal_ids(&layout, "p1", "b1"),
             vec!["b1", "b2"]
+        );
+
+        broadcast.scope = BroadcastScope::Selected;
+        broadcast.selected_tab_ids.insert("t1".to_string());
+        broadcast.selected_tab_ids.insert("t3".to_string());
+        assert_eq!(
+            broadcast.resolve_target_terminal_ids(&layout, "p1", "b1"),
+            vec!["b1", "b3"]
+        );
+        // Typing from a tab outside selected_tab_ids only sends to itself
+        assert_eq!(
+            broadcast.resolve_target_terminal_ids(&layout, "p1", "b2"),
+            vec!["b2"]
         );
     }
 

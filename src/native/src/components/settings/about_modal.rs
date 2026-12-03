@@ -1,12 +1,12 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::state::app_store;
 use crate::theme::ui_tokens::*;
-use crate::ui::{icon, Badge, Modal};
+use crate::ui::{icon, Badge};
 use gpui::{
     div, img, linear_color_stop, linear_gradient, px, rgb, rgba, Context, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Window,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
+    StatefulInteractiveElement, Styled, Window,
 };
 
 pub struct AboutModal;
@@ -55,11 +55,13 @@ fn info_link_row(
 }
 
 impl Render for AboutModal {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let store = app_store(cx);
-
-        let body = div()
-            .p_4()
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("about-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p_5()
             .flex()
             .flex_col()
             .gap_4()
@@ -234,12 +236,6 @@ impl Render for AboutModal {
                                     .child(icon("external-link", 12.0, rgb(AMBER_TEXT))),
                             ),
                     ),
-            );
-
-        Modal::new("About Kerminal", px(480.0), px(600.0), body)
-            .icon("info")
-            .on_close(move |_, cx| {
-                store.update(cx, |s, cx| s.close_modal(cx));
-            })
+            )
     }
 }

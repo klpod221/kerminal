@@ -4,10 +4,10 @@
 use crate::shortcuts::ShortcutCategory;
 use crate::state::app_store;
 use crate::theme::ui_tokens::*;
-use crate::ui::{Badge, Button, Modal};
+use crate::ui::{Badge, Button};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
+    div, rgb, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Window,
 };
 
@@ -102,7 +102,8 @@ impl Render for KeyboardShortcutsModal {
             .child(
                 div()
                     .id("shortcuts-scroll")
-                    .max_h(px(430.0))
+                    .flex_1()
+                    .min_h_0()
                     .overflow_y_scroll()
                     .flex()
                     .flex_col()
@@ -110,30 +111,29 @@ impl Render for KeyboardShortcutsModal {
                     .children(sections),
             );
 
-        let store_reset = store.clone();
-        let store_close = store.clone();
-        let footer = div()
+        let store_reset = store;
+        div()
+            .flex_1()
+            .min_h_0()
             .flex()
-            .items_center()
-            .justify_between()
+            .flex_col()
+            .child(body.flex_1().min_h_0().p_5())
             .child(
-                Button::new("shortcuts-reset", "Reset All")
-                    .danger()
-                    .on_click(move |_, cx| {
-                        store_reset.update(cx, |s, cx| s.reset_shortcuts(cx));
-                    }),
+                div()
+                    .px_5()
+                    .py_3()
+                    .border_t_1()
+                    .border_color(rgb(BORDER_GRAY_800))
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .child(
+                        Button::new("shortcuts-reset", "Reset All")
+                            .danger()
+                            .on_click(move |_, cx| {
+                                store_reset.update(cx, |s, cx| s.reset_shortcuts(cx));
+                            }),
+                    ),
             )
-            .child(
-                Button::new("shortcuts-close", "Close").on_click(move |_, cx| {
-                    store_close.update(cx, |s, cx| s.close_modal(cx));
-                }),
-            );
-
-        Modal::new("Keyboard Shortcuts (27)", px(560.0), px(580.0), body)
-            .icon("keyboard")
-            .footer(footer)
-            .on_close(move |_, cx| {
-                store.update(cx, |s, cx| s.close_modal(cx));
-            })
     }
 }
