@@ -4,6 +4,9 @@
 use crate::components::auth::{
     MasterPasswordChangeModal, MasterPasswordGate, MasterPasswordSettingsModal, ResetConfirmModal,
 };
+use crate::components::saved_commands::{
+    SavedCommandDrawer, SavedCommandGroupModal, SavedCommandModal,
+};
 use crate::components::security::DangerousCommandModal;
 use crate::components::settings::{
     AboutModal, BackupRestoreModal, FontSettingsModal, KeyboardShortcutsModal, ThemeSelectorModal,
@@ -14,6 +17,7 @@ use crate::components::ssh::{
     SshConfigPasswordModal, SshGroupModal, SshKeyManagerModal, SshKeyModal, SshProfileDrawer,
     SshProfileModal,
 };
+use crate::components::sync::{ConflictResolutionModal, ExternalDatabaseModal, SyncManagerModal};
 use crate::components::terminal::{HistorySearchModal, SshHostKeyModal};
 use crate::components::terminal_profiles::{TerminalProfileDrawer, TerminalProfileModal};
 use crate::components::tunnels::{TunnelListModal, TunnelModal};
@@ -30,7 +34,7 @@ use gpui::{
     IntoElement, KeyDownEvent, ParentElement, Render, Styled, Window,
 };
 
-/// Root shell composing `TopBar`, active view (`PanelManagerView` / `Dashboard` / `SFTP`),
+/// Root shell composing `TopBar`, active view (`PanelManagerView` / `SFTP`),
 /// `MasterPasswordGate`, lazy `ActiveDrawer`, lazy `ActiveModal`, `ContextMenu`, and toast stack.
 pub struct AppShell {
     focus_handle: FocusHandle,
@@ -88,6 +92,11 @@ impl AppShell {
                     }
                     ActiveDrawer::SshProfiles => {
                         let entity = cx.new(SshProfileDrawer::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_drawer, AnyView::from(entity)))
+                    }
+                    ActiveDrawer::SavedCommands => {
+                        let entity = cx.new(SavedCommandDrawer::new);
                         next_focus = Some(entity.read(cx).focus_handle(cx));
                         Some((desired_drawer, AnyView::from(entity)))
                     }
@@ -189,6 +198,29 @@ impl AppShell {
                         next_focus = Some(entity.read(cx).focus_handle(cx));
                         Some((desired_modal, AnyView::from(entity)))
                     }
+                    ActiveModal::SavedCommandEditor => {
+                        let entity = cx.new(SavedCommandModal::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_modal, AnyView::from(entity)))
+                    }
+                    ActiveModal::SavedCommandGroupEditor => {
+                        let entity = cx.new(SavedCommandGroupModal::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_modal, AnyView::from(entity)))
+                    }
+                    ActiveModal::SyncManager => Some((
+                        desired_modal,
+                        AnyView::from(cx.new(SyncManagerModal::new)),
+                    )),
+                    ActiveModal::ExternalDatabaseEditor => {
+                        let entity = cx.new(ExternalDatabaseModal::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_modal, AnyView::from(entity)))
+                    }
+                    ActiveModal::ConflictResolution => Some((
+                        desired_modal,
+                        AnyView::from(cx.new(ConflictResolutionModal::new)),
+                    )),
                 };
             }
 
@@ -297,18 +329,6 @@ impl Render for AppShell {
                 .min_h_0()
                 .size_full()
                 .child(self.panel_manager.clone()),
-            ActiveView::Dashboard => div()
-                .flex_1()
-                .size_full()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .items_center()
-                .justify_center()
-                .bg(rgb(BG_PRIMARY))
-                .text_sm()
-                .text_color(rgb(TEXT_MUTED))
-                .child("Dashboard — scheduled in Phase 7 (press Ctrl+T or click Workspace to open a terminal)"),
             ActiveView::Sftp => {
                 if let Some(sftp) = &self.sftp_view {
                     div()

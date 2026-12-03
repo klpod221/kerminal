@@ -9,6 +9,7 @@ use crate::theme::{CustomTheme, ThemePalette};
 use gpui::{App, Context, Entity, Global};
 use kerminal_core::core::ssh_host_key::SshHostKeyInspection;
 use kerminal_core::models::ssh::{SSHConfigHost, SSHProfile};
+use kerminal_core::models::sync::conflict::ConflictResolution;
 use kerminal_core::models::terminal::WriteTerminalRequest;
 use kerminal_core::services::settings::SettingsStore;
 use kerminal_core::state::AppState;
@@ -17,7 +18,6 @@ use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveView {
-    Dashboard,
     Workspace,
     Sftp,
 }
@@ -34,6 +34,7 @@ pub enum ActiveDrawer {
     None,
     TerminalProfiles,
     SshProfiles,
+    SavedCommands,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +60,11 @@ pub enum ActiveModal {
     SshKeyEditor,
     TunnelList,
     TunnelEditor,
+    SavedCommandEditor,
+    SavedCommandGroupEditor,
+    SyncManager,
+    ExternalDatabaseEditor,
+    ConflictResolution,
 }
 
 #[derive(Debug, Clone)]
@@ -217,6 +223,10 @@ pub struct AppStore {
     pub editing_ssh_group_id: Option<String>,
     pub editing_ssh_key_id: Option<String>,
     pub editing_tunnel_id: Option<String>,
+    pub editing_saved_command_id: Option<String>,
+    pub editing_saved_command_group_id: Option<String>,
+    pub editing_external_db_id: Option<String>,
+    pub resolving_conflict: Option<ConflictResolution>,
     pub pending_ssh_config_host: Option<SSHConfigHost>,
     pub pending_sftp_profile_id: Option<String>,
     pub active_terminal_id: Option<String>,
@@ -249,6 +259,10 @@ impl AppStore {
             editing_ssh_group_id: None,
             editing_ssh_key_id: None,
             editing_tunnel_id: None,
+            editing_saved_command_id: None,
+            editing_saved_command_group_id: None,
+            editing_external_db_id: None,
+            resolving_conflict: None,
             pending_ssh_config_host: None,
             pending_sftp_profile_id: None,
             active_terminal_id: None,
@@ -372,6 +386,22 @@ impl AppStore {
     pub fn open_tunnel_editor(&mut self, tunnel_id: Option<String>, cx: &mut Context<Self>) {
         self.editing_tunnel_id = tunnel_id;
         self.active_modal = ActiveModal::TunnelEditor;
+        cx.notify();
+    }
+
+    pub fn open_saved_command_editor(&mut self, cmd_id: Option<String>, cx: &mut Context<Self>) {
+        self.editing_saved_command_id = cmd_id;
+        self.active_modal = ActiveModal::SavedCommandEditor;
+        cx.notify();
+    }
+
+    pub fn open_saved_command_group_editor(
+        &mut self,
+        group_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.editing_saved_command_group_id = group_id;
+        self.active_modal = ActiveModal::SavedCommandGroupEditor;
         cx.notify();
     }
 

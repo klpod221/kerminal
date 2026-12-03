@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::state::{app_store, ActiveDrawer, ActiveModal, ActiveView, ToastKind};
+use crate::state::{app_store, ActiveDrawer, ActiveModal, ActiveView};
 use crate::theme::ui_tokens::*;
 use crate::ui::{icon, Button};
 use gpui::{
@@ -41,15 +41,6 @@ fn nav_icon_btn(
         })
 }
 
-fn upcoming_icon_btn(id: &'static str, icon_name: &'static str, label: &'static str, cx: &App) -> impl IntoElement {
-    let store = app_store(cx);
-    Button::icon_only(id, icon_name).on_click(move |_, cx| {
-        store.update(cx, |s, cx| {
-            s.push_toast(ToastKind::Info, format!("{label} — coming in upcoming phases"), cx);
-        });
-    })
-}
-
 fn modal_icon_btn(
     id: &'static str,
     icon_name: &'static str,
@@ -84,29 +75,25 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
         .bg(rgb(BG_PRIMARY))
         .border_b_1()
         .border_color(rgb(BORDER_GRAY_800))
-        // Left: Dashboard (logo), Workspace, SFTP | SSH Profiles, Terminal Profiles
+        // Left: Home (logo), Workspace, SFTP | SSH Profiles, Terminal Profiles
         .child(
             div()
                 .flex()
                 .items_center()
                 .child(
                     div()
-                        .id("nav-dashboard")
+                        .id("nav-home")
                         .h(px(36.0))
                         .px_3()
                         .flex()
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .bg(if active_view == ActiveView::Dashboard {
-                            rgb(BORDER_GRAY_800)
-                        } else {
-                            rgb(BG_PRIMARY)
-                        })
+                        .bg(rgb(BG_PRIMARY))
                         .hover(|s| s.bg(rgb(BORDER_GRAY_800)))
                         .child(img("images/logo_250.png").size(px(16.0)))
                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                            store_dash.update(cx, |s, cx| s.set_active_view(ActiveView::Dashboard, cx));
+                            store_dash.update(cx, |s, cx| s.set_active_view(ActiveView::Workspace, cx));
                         }),
                 )
                 .child(nav_icon_btn(
@@ -159,8 +146,16 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                     ActiveModal::CommandPalette,
                     cx,
                 ))
-                .child(upcoming_icon_btn("top-saved-cmds", "file-code", "Saved Commands", cx))
-                .child(upcoming_icon_btn("top-recordings", "video", "Session Recordings", cx))
+                .child({
+                    let store_sc = store_entity.clone();
+                    Button::icon_only("top-saved-cmds", "file-code")
+                        .active(active_drawer == ActiveDrawer::SavedCommands)
+                        .on_click(move |_, cx| {
+                            store_sc.update(cx, |s, cx| {
+                                s.open_drawer(ActiveDrawer::SavedCommands, cx);
+                            });
+                        })
+                })
                 .child(modal_icon_btn(
                     "top-tunnels",
                     "route",
@@ -175,7 +170,13 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                     ActiveModal::SshKeyManager,
                     cx,
                 ))
-                .child(upcoming_icon_btn("top-sync", "cloud", "Sync Manager", cx))
+                .child(modal_icon_btn(
+                    "top-sync",
+                    "cloud",
+                    active_modal == ActiveModal::SyncManager,
+                    ActiveModal::SyncManager,
+                    cx,
+                ))
                 .child(modal_icon_btn(
                     "top-themes",
                     "palette",

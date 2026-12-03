@@ -45,6 +45,11 @@ impl TerminalRegistry {
         Some(removed)
     }
 
+    #[allow(dead_code)]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
     pub fn drain_all(&mut self) -> Vec<RegisteredTerminal> {
         self.by_backend_id.clear();
         self.entries.drain().map(|(_, v)| v).collect()

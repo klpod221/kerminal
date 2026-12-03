@@ -48,7 +48,6 @@
       @move-tab="moveTab"
       @duplicate-tab="duplicateTab"
       @move-tab-to-new-panel="moveTabToNewPanel"
-      @toggle-server-tools="toggleServerTools"
       @add-tab-with-profile="addTabWithProfile"
     />
 
@@ -62,30 +61,6 @@
         :focused-terminal-id="focusedTerminalId"
         @terminal-ready="onTerminalReady"
       />
-      
-      <!-- Server Tools Drawer -->
-      <div 
-        class="absolute top-0 right-0 h-full w-[400px] bg-bg-secondary border-l border-gray-800 shadow-2xl transition-transform duration-300 ease-in-out z-20 flex flex-col will-change-transform transform-gpu"
-        :class="isServerToolsOpen ? 'translate-x-0' : 'translate-x-full'"
-      >
-        <div class="flex items-center justify-between p-3 border-b border-gray-800 bg-bg-primary">
-          <h3 class="font-semibold text-gray-200">Server Tools</h3>
-          <button @click="isServerToolsOpen = false" class="text-gray-400 hover:text-white">
-            <X class="w-4 h-4" />
-          </button>
-        </div>
-        <div class="flex-1 overflow-y-auto p-2 space-y-4" v-if="activeProfileId">
-          <ServerMonitor :profile-id="activeProfileId" :is-active="isServerToolsOpen" />
-          <DockerManager :profile-id="activeProfileId" :is-active="isServerToolsOpen" />
-        </div>
-        <div class="flex-1 overflow-y-auto p-2 space-y-4" v-else-if="isServerToolsOpen">
-          <div class="text-[11px] text-gray-400 px-1 py-0.5 font-medium flex items-center justify-between">
-            <span>Local Machine</span>
-            <span class="text-[10px] text-gray-500">Connect to SSH for remote tools</span>
-          </div>
-          <DockerManager profile-id="local" :is-active="isServerToolsOpen" />
-        </div>
-      </div>
     </div>
   </div>
 </template>
@@ -102,9 +77,7 @@ import {
 import TabBar from "./TabBar.vue";
 import TerminalManager from "./TerminalManager.vue";
 import DropZones from "./DropZones.vue";
-import ServerMonitor from "../monitor/ServerMonitor.vue";
-import DockerManager from "../docker/DockerManager.vue";
-import { X, Radio } from "lucide-vue-next";
+import { Radio } from "lucide-vue-next";
 import { useBroadcastStore } from "../../stores/broadcast";
 import type { Panel, TerminalInstance, Tab } from "../../types/panel";
 import type { ComponentPublicInstance } from "vue";
@@ -160,23 +133,9 @@ const showDropZones = ref(false);
 const dragEnterCounter = ref(0);
 let hideDropZonesTimeout: ReturnType<typeof setTimeout> | null = null;
 
-const isServerToolsOpen = ref(false);
-
 const activeTerminals = computed(() => {
   const tabIds = new Set(props.panel.tabs.map((tab) => tab.id));
   return props.terminals.filter((terminal) => tabIds.has(terminal.id));
-});
-
-const activeProfileId = computed(() => {
-  const activeTerminal = activeTerminals.value.find(t => t.id === props.panel.activeTabId);
-  const activeTab = props.panel.tabs.find(t => t.id === props.panel.activeTabId);
-  return (
-    activeTerminal?.sshProfileId ||
-    activeTerminal?.sshConfigHost ||
-    activeTab?.profileId ||
-    (activeTab as any)?.sshConfigHost ||
-    null
-  );
 });
 
 watch(
@@ -246,10 +205,6 @@ const onTerminalReady = (terminalId: string): void => {
 
 const handlePanelClick = (): void => {
   emit("setActivePanel", props.panel.id);
-};
-
-const toggleServerTools = (): void => {
-  isServerToolsOpen.value = !isServerToolsOpen.value;
 };
 
 /**

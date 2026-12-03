@@ -28,10 +28,6 @@ pub fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
-            commands::dashboard::get_system_info,
-            commands::dashboard::verify_system_integrity,
-            commands::dashboard::execute_remote_docker_command,
-            commands::dashboard::get_remote_server_metrics,
             commands::terminal::create_terminal,
             commands::terminal::create_ssh_terminal,
             commands::terminal::create_ssh_config_terminal,
@@ -124,12 +120,6 @@ pub fn main() {
             commands::database::sync::get_current_device,
             commands::database::sync::get_all_devices,
             commands::database::sync::register_device,
-            commands::recording::start_recording,
-            commands::recording::stop_recording,
-            commands::recording::list_recordings,
-            commands::recording::delete_recording,
-            commands::recording::export_recording,
-            commands::recording::read_cast_file,
             commands::sftp::sftp_connect,
             commands::sftp::sftp_disconnect,
             commands::sftp::sftp_list_directory,
@@ -180,10 +170,6 @@ pub fn main() {
             commands::local_fs::local_fs_remove,
             commands::local_fs::local_fs_rename,
             commands::local_fs::local_fs_mkdir,
-            commands::docker::get_container_list,
-            commands::docker::execute_container_action,
-            commands::docker::get_container_logs,
-            commands::docker::get_container_stats,
         ])
         .setup(setup::init)
         .run(tauri::generate_context!())

@@ -7,7 +7,6 @@ import { getAvailableThemes } from "../utils/terminalTheme";
 import { Store } from "@tauri-apps/plugin-store";
 import { api } from "../services/api";
 import * as settingsService from "../services/settings";
-import { getSystemInfo as getSystemInfoService } from "../services/dashboard";
 import type { TerminalTheme } from "../utils/terminalTheme";
 import { handleError, type ErrorContext } from "../utils/errorHandler";
 import { message } from "../utils/message";
@@ -359,7 +358,6 @@ export const useSettingsStore = defineStore("settings", () => {
     getCustomTheme,
     isCustomTheme,
     getSystemFonts,
-    getSystemInfo: getSystemInfoService,
 
     startRealtime,
     stopRealtime,

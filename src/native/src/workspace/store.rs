@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::bridge::emitter::UiEvent;
-use crate::state::{app_store, ActiveView, ToastKind};
+use crate::state::{app_store, ToastKind};
 use crate::workspace::layout::{
     BroadcastScope, BroadcastState, DropEdge, Panel, PanelLayout, SplitDirection, Tab, TabStatus,
 };
@@ -499,9 +499,8 @@ impl WorkspaceStore {
             self.sync_active_terminal_to_app_store(cx);
         } else {
             self.active_panel_id = None;
-            app_store(cx).update(cx, |s, cx| {
+            app_store(cx).update(cx, |s, _cx| {
                 s.active_terminal_id = None;
-                s.set_active_view(ActiveView::Dashboard, cx);
             });
         }
     }

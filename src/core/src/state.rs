@@ -6,10 +6,8 @@ use crate::database::{DatabaseService, DatabaseServiceConfig};
 use crate::events::CoreEventEmitter;
 use crate::services::{
     auth::AuthService,
-    docker::DockerService,
     external_db::ExternalDbService,
     history::HistoryManager,
-    recording::RecordingService,
     saved_command::SavedCommandService,
     settings::SettingsStore,
     sftp::{sync::SyncService as SFTPSyncService, transfer::TransferManager, SFTPService},
@@ -18,8 +16,6 @@ use crate::services::{
     terminal::TerminalManager,
     tunnel::TunnelService,
 };
-use crate::utils::system::get_app_data_dir;
-
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -38,8 +34,6 @@ pub struct AppState {
     pub sftp_transfer_manager: Arc<TransferManager>,
     pub sftp_sync_service: Arc<SFTPSyncService>,
     pub history_manager: HistoryManager,
-    pub recording_service: Arc<RecordingService>,
-    pub docker_service: Arc<DockerService>,
     pub external_db_service: Arc<ExternalDbService>,
     pub settings_store: Arc<SettingsStore>,
 }
@@ -91,12 +85,6 @@ impl AppState {
         let terminal_manager_arc = Arc::new(terminal_manager);
         let history_manager =
             HistoryManager::new(terminal_manager_arc.clone(), ssh_service_arc.clone());
-        let recording_service = Arc::new(RecordingService::new(
-            database_service_arc.clone(),
-            terminal_manager_arc.clone(),
-            get_app_data_dir().join("recordings"),
-        ));
-        let docker_service = Arc::new(DockerService::new(sftp_service.clone()));
         let external_db_service = Arc::new(ExternalDbService::new(database_service_arc.clone()));
         let settings_store = Arc::new(SettingsStore::default_settings());
 
@@ -115,8 +103,6 @@ impl AppState {
             sftp_transfer_manager,
             sftp_sync_service,
             history_manager,
-            recording_service,
-            docker_service,
             external_db_service,
             settings_store,
         })

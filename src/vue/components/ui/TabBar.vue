@@ -111,14 +111,6 @@
         </div>
       </div>
 
-      <!-- Recording Controls -->
-      <div
-        v-if="activeBackendTerminalId"
-        class="shrink-0 flex items-center px-1"
-      >
-        <RecordingControls :terminal-id="activeBackendTerminalId" />
-      </div>
-
       <!-- Right scroll button -->
       <Button
         v-show="showScrollButtons && canScrollRight && !isMobile"
@@ -169,18 +161,6 @@
         :icon="SplitSquareVertical"
         data-tour="split-vertical-btn"
         @click="splitVertical"
-      />
-
-      <!-- Server Tools Button -->
-      <Button
-        v-if="!isMobile"
-        :title="isSSH ? 'Server Tools (Monitor & Docker)' : 'Local Machine Tools (Docker)'"
-        variant="ghost"
-        size="sm"
-        :icon="Activity"
-        :class="isSSH ? 'hover:text-green-400' : 'hover:text-blue-400'"
-        data-tour="server-tools-btn"
-        @click="toggleServerTools"
       />
 
       <!-- Broadcast Input Button -->
@@ -258,14 +238,12 @@ import {
   ChevronRight,
   Terminal,
   Settings,
-  Activity,
   Radio,
   ShieldCheck,
   ShieldAlert,
 } from "lucide-vue-next";
 import Tab from "./Tab.vue";
 import Button from "./Button.vue";
-import RecordingControls from "../recording/RecordingControls.vue";
 import { useWindowSize } from "../../composables/useWindowSize";
 import { safeJsonParse } from "../../utils/helpers";
 import type {
@@ -300,7 +278,6 @@ interface TabBarEmits {
   duplicateTab: [panelId: string, tabId: string];
   moveTabToNewPanel: [panelId: string, tabId: string];
   addTabWithProfile: [panelId: string, profile: any];
-  toggleServerTools: [panelId: string];
 }
 
 const props = withDefaults(defineProps<TabBarProps>(), {
@@ -630,10 +607,6 @@ const handleCloseToRight = (tab: TabType): void => {
  */
 const handleMoveToNewPanel = (tab: TabType): void => {
   emit("moveTabToNewPanel", props.panel.id, tab.id);
-};
-
-const toggleServerTools = (): void => {
-  emit("toggleServerTools", props.panel.id);
 };
 
 const onTabDragStart = (_tab: TabType): void => {

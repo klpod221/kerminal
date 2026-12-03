@@ -3,7 +3,7 @@
 
 mod menus;
 
-use crate::state::{app_store, ToastKind};
+use crate::state::app_store;
 use crate::theme::ui_tokens::*;
 use crate::ui::{icon, parse_hex_color, Button};
 use crate::workspace::layout::{Panel, SplitDirection, TabStatus};
@@ -343,21 +343,6 @@ pub fn render_tab_bar(
                         });
                     })
                 })
-                .child(
-                    Button::icon_only(
-                        SharedString::from(format!("srv-tools-{}", panel.id)),
-                        "activity",
-                    )
-                    .on_click(|_, cx| {
-                        app_store(cx).update(cx, |s, cx| {
-                            s.push_toast(
-                                ToastKind::Info,
-                                "Server Tools (Monitor & Docker) — scheduled in Phase 7",
-                                cx,
-                            );
-                        });
-                    }),
-                )
                 .child({
                     let ws_bc = ws.clone();
                     div()

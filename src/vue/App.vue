@@ -21,11 +21,6 @@
       <MasterPasswordManager />
 
       <template v-if="authStore.isAuthenticated">
-        <Dashboard
-          v-if="visitedViews.dashboard"
-          v-show="viewState.activeView === 'dashboard'"
-        />
-
         <Workspace
           v-if="visitedViews.workspace"
           v-show="viewState.activeView === 'workspace'"
@@ -39,8 +34,6 @@
         <SSHProfileManager />
 
         <SavedCommandManager />
-
-        <RecordingsManager />
 
         <TunnelManager />
 
@@ -76,9 +69,6 @@ import TopBar from "./components/TopBar.vue";
 import TerminalHost from "./components/ui/TerminalHost.vue";
 import DangerousCommandModal from "./components/security/DangerousCommandModal.vue";
 
-const Dashboard = defineAsyncComponent(
-  () => import("./components/Dashboard.vue"),
-);
 const Workspace = defineAsyncComponent(
   () => import("./components/Workspace.vue"),
 );
@@ -90,9 +80,6 @@ const SSHProfileManager = defineAsyncComponent(
 );
 const SavedCommandManager = defineAsyncComponent(
   () => import("./components/saved-commands/SavedCommandManager.vue"),
-);
-const RecordingsManager = defineAsyncComponent(
-  () => import("./components/recording/RecordingsManager.vue"),
 );
 const TunnelManager = defineAsyncComponent(
   () => import("./components/tunnels/TunnelManager.vue"),
@@ -133,8 +120,7 @@ const authStore = useAuthStore();
 const updaterStore = useUpdaterStore();
 const tourStore = useTourStore();
 
-const visitedViews = ref<Record<"dashboard" | "workspace" | "sftp", boolean>>({
-  dashboard: viewState.activeView === "dashboard",
+const visitedViews = ref<Record<"workspace" | "sftp", boolean>>({
   workspace: viewState.activeView === "workspace",
   sftp: viewState.activeView === "sftp",
 });

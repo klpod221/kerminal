@@ -13,26 +13,12 @@ const waitFrame = () => new Promise((resolve) => setTimeout(resolve, 80));
 export const TOUR_STEPS: TourStep[] = [
   {
     id: "welcome",
-    target: ".dashboard-container",
+    target: '[data-tour="workspace-btn"]',
     title: "Welcome to Kerminal! 🎉",
     description:
       "Kerminal is a modern terminal emulator, SSH manager, and DevOps workspace. Let's take a comprehensive tour of everything it can do!",
     position: "center",
     highlight: false,
-  },
-  {
-    id: "dashboard",
-    target: '[data-tour="dashboard-btn"]',
-    title: "System Dashboard 📊",
-    description:
-      "Real-time hardware monitoring: CPU, Memory, Disk, and Network traffic at a glance.",
-    position: "bottom",
-    highlight: true,
-    spotlightPadding: 4,
-    beforeShow: async () => {
-      useViewStateStore().setActiveView("dashboard");
-      await waitFrame();
-    },
   },
   {
     id: "workspace",
@@ -114,7 +100,7 @@ export const TOUR_STEPS: TourStep[] = [
     highlight: true,
     spotlightPadding: 4,
     beforeShow: async () => {
-      useViewStateStore().setActiveView("dashboard");
+      useViewStateStore().setActiveView("workspace");
       await waitFrame();
     },
   },
@@ -134,16 +120,6 @@ export const TOUR_STEPS: TourStep[] = [
     title: "Saved Commands",
     description:
       "Save frequently used commands for quick access. Organize them into folders and execute with a single click.",
-    position: "bottom",
-    highlight: true,
-    spotlightPadding: 4,
-  },
-  {
-    id: "recordings",
-    target: '[data-tour="recordings-btn"]',
-    title: "Session Recordings",
-    description:
-      "Record your terminal sessions for review or sharing. Supports Asciinema format for playback and export.",
     position: "bottom",
     highlight: true,
     spotlightPadding: 4,
@@ -220,7 +196,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: "complete",
-    target: ".dashboard-container",
+    target: '[data-tour="workspace-btn"]',
     title: "You're All Set! 🚀",
     description:
       "Thank you for choosing Kerminal! We hope it empowers your workflow and makes your development journey smoother. Happy coding, and may your connections always be stable! 💻✨",

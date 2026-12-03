@@ -16,26 +16,17 @@
 
     <!-- Left side buttons -->
     <div class="flex items-center justify-start">
-      <!-- Dashboard button -->
+      <!-- Logo / Home button -->
       <div
-        data-tour="dashboard-btn"
         class="flex items-center h-[30px] sm:h-9 transition-colors duration-200 shrink-0 cursor-pointer touch-manipulation"
-        :class="[
-          viewState.activeView === 'dashboard' ? 'bg-gray-800' : '',
-          isMobile ? 'px-2' : 'px-3',
-        ]"
-        @click="setActiveView('dashboard')"
+        :class="isMobile ? 'px-2' : 'px-3'"
+        @click="setActiveView('workspace')"
       >
         <img
           src="../assets/images/logo_500.png"
-          alt="Dashboard"
-          class="transition-opacity duration-200"
-          :class="[
-            viewState.activeView === 'dashboard'
-              ? 'opacity-100'
-              : 'opacity-60 hover:opacity-100',
-            isMobile ? 'w-5 h-5' : 'w-4 h-4',
-          ]"
+          alt="Kerminal"
+          class="transition-opacity duration-200 opacity-80 hover:opacity-100"
+          :class="isMobile ? 'w-5 h-5' : 'w-4 h-4'"
         />
       </div>
 
@@ -159,21 +150,6 @@
               : ''
           "
           @click="toggleOverlay('saved-command-drawer')"
-        />
-
-        <!-- Recordings -->
-        <Button
-          data-tour="recordings-btn"
-          title="Session Recordings"
-          variant="ghost"
-          size="sm"
-          :icon="Video"
-          :class="
-            isOverlayVisible('recordings-modal')
-              ? 'bg-gray-800 text-gray-400 hover:text-white'
-              : ''
-          "
-          @click="toggleOverlay('recordings-modal')"
         />
 
         <!-- Tunnel Manager -->
@@ -352,17 +328,6 @@
               <button
                 class="w-full flex items-center gap-3 px-3 py-3 text-left text-white hover:bg-gray-800 rounded transition-colors touch-manipulation"
                 :class="
-                  isOverlayVisible('recordings-modal') ? 'bg-gray-800' : ''
-                "
-                @click="handleMobileMenuClick('recordings-modal')"
-              >
-                <Video :size="18" />
-                <span>Session Recordings</span>
-              </button>
-
-              <button
-                class="w-full flex items-center gap-3 px-3 py-3 text-left text-white hover:bg-gray-800 rounded transition-colors touch-manipulation"
-                :class="
                   isOverlayVisible('tunnel-manager-modal') ? 'bg-gray-800' : ''
                 "
                 @click="handleMobileMenuClick('tunnel-manager-modal')"
@@ -450,7 +415,6 @@ import {
   Cloud,
   Menu,
   Palette,
-  Video,
   FolderOpen,
   FileCode,
   Archive,
@@ -473,7 +437,7 @@ const { isMobile } = useWindowSize();
 
 const showMobileMenu = ref(false);
 
-const setActiveView = (view: "dashboard" | "workspace" | "sftp") => {
+const setActiveView = (view: "workspace" | "sftp") => {
   if (!viewState.isTopBarActive || viewState.activeView === view) return;
 
   closeAllOverlays();

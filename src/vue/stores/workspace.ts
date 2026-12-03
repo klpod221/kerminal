@@ -200,12 +200,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
         const firstPanel = findFirstPanel(panelLayout.value);
         if (firstPanel) {
           activePanelId.value = firstPanel.id;
-        } else {
-          viewState.setActiveView("dashboard");
         }
       }
-    } else {
-      viewState.setActiveView("dashboard");
     }
   };
 
@@ -841,12 +837,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
         const firstPanel = findFirstPanel(panelLayout.value);
         if (firstPanel) {
           activePanelId.value = firstPanel.id;
-        } else {
-          viewState.setActiveView("dashboard");
         }
       }
-    } else {
-      viewState.setActiveView("dashboard");
     }
   };
 

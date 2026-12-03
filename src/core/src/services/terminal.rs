@@ -10,7 +10,6 @@ use crate::models::terminal::{
     TerminalExited, TerminalInfo, TerminalLatency, TerminalTitleChanged, TerminalType,
     WriteTerminalRequest,
 };
-use crate::services::recording::SessionRecorder;
 use crate::services::ssh::{SSHKeyService, SSHService};
 use crate::services::ssh_config_parser::parse_ssh_config;
 use std::collections::HashMap;
@@ -22,7 +21,6 @@ pub struct TerminalManager {
     terminals: Arc<RwLock<HashMap<String, Arc<Mutex<TerminalWrapper>>>>>,
     database_service: Arc<Mutex<DatabaseService>>,
     ssh_key_service: Option<Arc<Mutex<SSHKeyService>>>,
-    pub recorders: Arc<RwLock<HashMap<String, Arc<SessionRecorder>>>>,
     titles: Arc<RwLock<HashMap<String, String>>>,
     output_buffers: Arc<RwLock<HashMap<String, Arc<crate::utils::output_buffer::TerminalOutputBuffer>>>>,
 }
@@ -36,7 +34,6 @@ impl TerminalManager {
             terminals: Arc::new(RwLock::new(HashMap::new())),
             database_service,
             ssh_key_service: Some(ssh_key_service),
-            recorders: Arc::new(RwLock::new(HashMap::new())),
             titles: Arc::new(RwLock::new(HashMap::new())),
             output_buffers: Arc::new(RwLock::new(HashMap::new())),
         }
@@ -187,18 +184,12 @@ impl TerminalManager {
 
         let terminal_id_clone = terminal_id.clone();
         let emitter_clone = emitter.clone();
-        let recorders_clone = self.recorders.clone();
 
         crate::utils::spawn(async move {
             loop {
                 let (data, dropped_count) = buffer.pop_all().await;
                 if data.is_empty() {
                     break; // EOF
-                }
-
-                // Record output if recording is active (always record raw output)
-                if let Some(recorder) = recorders_clone.read().await.get(&terminal_id_clone) {
-                    let _ = recorder.record_output(&data).await;
                 }
 
                 if let Some(emitter) = &emitter_clone {
