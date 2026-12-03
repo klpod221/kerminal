@@ -4,6 +4,7 @@
 pub mod auth;
 pub mod backup;
 pub mod external_db;
+pub mod fs;
 pub mod history;
 pub mod local_fs;
 pub mod saved_command;

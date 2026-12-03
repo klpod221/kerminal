@@ -54,16 +54,11 @@ pbkdf2 = "0.12"
 hmac = "0.12"
 sha2 = "0.10"
 
-# Graphics protocol support
-image = "0.25"
-
 # Keychain integration
 keyring = "2.3"
 
 # Additional utilities
 futures = "0.3"
-dashmap = "5.5"
-walkdir = "2.5.0"
 reqwest = { version = "0.12.25", features = ["json", "rustls-tls"] }
 semver = "1.0"
 log = "0.4.29"

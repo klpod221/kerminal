@@ -3770,12 +3770,10 @@ dependencies = [
  "base64 0.22.1",
  "bson",
  "chrono",
- "dashmap 5.5.3",
  "dirs 5.0.1",
  "futures",
  "gethostname 0.4.3",
  "hmac",
- "image",
  "keyring",
  "log",
  "mongodb",
@@ -3797,7 +3795,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "uuid",
- "walkdir",
  "winreg 0.52.0",
 ]
 

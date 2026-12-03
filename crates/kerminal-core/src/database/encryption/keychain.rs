@@ -4,8 +4,102 @@
 use crate::database::error::{EncryptionError, EncryptionResult};
 use keyring::{Entry, Error as KeyringError};
 use log::warn;
+use std::collections::HashMap;
+use std::sync::Mutex;
 
 use base64::{engine::general_purpose, Engine as _};
+
+/// Abstraction over secret storage (OS keychain vs in-memory store for tests/CI).
+pub trait SecretStore: Send + Sync {
+    fn store_secret(&self, key: &str, value: &str) -> Result<(), String>;
+    fn get_secret(&self, key: &str) -> Result<Option<String>, String>;
+    fn delete_secret(&self, key: &str) -> Result<(), String>;
+    fn is_available(&self) -> bool;
+}
+
+/// OS keychain-backed `SecretStore` using `keyring`.
+pub struct OsKeychainStore {
+    app_name: String,
+}
+
+impl OsKeychainStore {
+    pub fn new(app_name: impl Into<String>) -> Self {
+        Self {
+            app_name: app_name.into(),
+        }
+    }
+}
+
+impl SecretStore for OsKeychainStore {
+    fn store_secret(&self, key: &str, value: &str) -> Result<(), String> {
+        let entry = Entry::new(&self.app_name, key).map_err(|e| e.to_string())?;
+        entry.set_password(value).map_err(|e| e.to_string())
+    }
+
+    fn get_secret(&self, key: &str) -> Result<Option<String>, String> {
+        let entry = Entry::new(&self.app_name, key).map_err(|e| e.to_string())?;
+        match entry.get_password() {
+            Ok(val) => Ok(Some(val)),
+            Err(KeyringError::NoEntry) => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn delete_secret(&self, key: &str) -> Result<(), String> {
+        let entry = Entry::new(&self.app_name, key).map_err(|e| e.to_string())?;
+        match entry.delete_password() {
+            Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn is_available(&self) -> bool {
+        Entry::new(&format!("{}_test", self.app_name), "test").is_ok()
+    }
+}
+
+/// In-memory `SecretStore` for unit tests and headless CI environments.
+#[derive(Default)]
+pub struct InMemorySecretStore {
+    secrets: Mutex<HashMap<String, String>>,
+}
+
+impl InMemorySecretStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl SecretStore for InMemorySecretStore {
+    fn store_secret(&self, key: &str, value: &str) -> Result<(), String> {
+        self.secrets
+            .lock()
+            .map_err(|e| e.to_string())?
+            .insert(key.to_string(), value.to_string());
+        Ok(())
+    }
+
+    fn get_secret(&self, key: &str) -> Result<Option<String>, String> {
+        Ok(self
+            .secrets
+            .lock()
+            .map_err(|e| e.to_string())?
+            .get(key)
+            .cloned())
+    }
+
+    fn delete_secret(&self, key: &str) -> Result<(), String> {
+        self.secrets
+            .lock()
+            .map_err(|e| e.to_string())?
+            .remove(key);
+        Ok(())
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
 /// System keychain integration cho auto-unlock
 pub struct KeychainManager {
     app_name: String,
@@ -133,5 +227,26 @@ impl KeychainManager {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{InMemorySecretStore, SecretStore};
+
+    #[test]
+    fn test_in_memory_secret_store_lifecycle() {
+        let store = InMemorySecretStore::new();
+        assert!(store.is_available());
+        assert_eq!(store.get_secret("master_key").unwrap(), None);
+
+        store.store_secret("master_key", "s3cr3t").unwrap();
+        assert_eq!(
+            store.get_secret("master_key").unwrap().as_deref(),
+            Some("s3cr3t")
+        );
+
+        store.delete_secret("master_key").unwrap();
+        assert_eq!(store.get_secret("master_key").unwrap(), None);
     }
 }
