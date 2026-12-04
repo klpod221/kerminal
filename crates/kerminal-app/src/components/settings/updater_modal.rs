@@ -3,15 +3,16 @@
 
 use crate::state::app_store;
 use crate::theme::ui_tokens::*;
-use crate::ui::{alert_box, empty_state, AlertKind, Badge, Button};
+use crate::ui::{alert_box, empty_state, icon, render_markdown, AlertKind, Badge, Button};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, relative, rgb, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Render, StatefulInteractiveElement, Styled, Window,
+    div, px, relative, rgb, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Render, StatefulInteractiveElement, Styled, Window,
 };
 use kerminal_core::services::updater::{
     check_for_updates, download_and_install_update, UpdateAsset, UpdateInfo, UpdateProgress,
 };
+use std::sync::Arc;
 
 enum UpdateEvent {
     Progress(UpdateProgress),
@@ -207,15 +208,21 @@ impl Render for UpdaterModal {
                                     Badge::new(format!("v{}", info.current_version)).accent()
                                 }),
                         )
-                        .child(
+                        .child({
+                            let date_suffix = info
+                                .pub_date
+                                .as_deref()
+                                .and_then(|d| d.get(..10))
+                                .map(|d| format!("  •  {d}"))
+                                .unwrap_or_default();
                             div()
                                 .text_xs()
                                 .text_color(rgb(TEXT_DIM))
                                 .child(format!(
-                                    "Current: v{}  •  Latest: v{}",
-                                    info.current_version, info.latest_version
-                                )),
-                        ),
+                                    "Current: v{}  •  Latest: v{}{}",
+                                    info.current_version, info.latest_version, date_suffix
+                                ))
+                        }),
                 );
 
             let notes_text = info
@@ -225,6 +232,7 @@ impl Render for UpdaterModal {
                 .filter(|s| !s.is_empty())
                 .unwrap_or("No release notes provided.")
                 .to_string();
+            let release_url_header = info.release_url.clone();
 
             let progress_card = self.progress.as_ref().filter(|_| self.updating).map(|p| {
                 let (label, pct) = match p {
@@ -279,25 +287,54 @@ impl Render for UpdaterModal {
                 .when_some(progress_card, |el, card| el.child(card))
                 .child(
                     div()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(TEXT_SECONDARY))
-                        .child("Release Notes"),
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(TEXT_SECONDARY))
+                                .child("Release Notes"),
+                        )
+                        .child(
+                            div()
+                                .id("upd-view-github")
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .cursor_pointer()
+                                .text_xs()
+                                .text_color(rgb(TEXT_DIM))
+                                .hover(|s| s.text_color(rgb(ACCENT_BLUE)))
+                                .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                                    let _ = open::that(&release_url_header);
+                                })
+                                .child("View on GitHub")
+                                .child(icon("external-link", 11.0, rgb(TEXT_DIM))),
+                        ),
                 )
                 .child(
                     div()
                         .id("updater-notes-scroll")
                         .flex_1()
-                        .min_h_0()
-                        .p_3()
+                        .min_h(px(140.0))
+                        .p_3p5()
                         .rounded_lg()
                         .bg(rgb(BG_PRIMARY))
                         .border_1()
                         .border_color(rgb(BORDER_GRAY_800))
                         .overflow_y_scroll()
-                        .text_xs()
-                        .text_color(rgb(TEXT_SECONDARY))
-                        .child(notes_text),
+                        .flex()
+                        .flex_col()
+                        .gap_1p5()
+                        .children(render_markdown(
+                            &notes_text,
+                            "upd-note-link",
+                            Arc::new(|url| {
+                                let _ = open::that(url);
+                            }),
+                        )),
                 )
                 .into_any_element()
         } else {

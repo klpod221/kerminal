@@ -12,7 +12,9 @@ use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{viewport_to_point, Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::Processor;
+use gpui::{Pixels, SharedString, ShapedLine, TextRun, Window};
 use parking_lot::Mutex;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::Arc;
 
@@ -60,6 +62,21 @@ impl EventListener for EventProxy {
     }
 }
 
+#[derive(Hash, PartialEq, Eq)]
+struct ShapedRunKey {
+    text: String,
+    fg_bits: [u32; 4],
+    flags: u8,
+    force_width_bits: u32,
+}
+
+#[derive(Default)]
+struct ShapedRunCache {
+    font_family: SharedString,
+    font_size_bits: u32,
+    entries: HashMap<ShapedRunKey, Arc<ShapedLine>>,
+}
+
 /// Owns the `alacritty_terminal::Term` state machine and `vte::ansi::Processor` for one terminal session.
 pub struct TerminalSession {
     term: Arc<FairMutex<Term<EventProxy>>>,
@@ -69,6 +86,7 @@ pub struct TerminalSession {
     images: Mutex<InlineImageStore>,
     pty_write_cb: PtyWriteCallback,
     cell_size: Mutex<(f32, f32)>,
+    shaped_cache: Mutex<ShapedRunCache>,
     wakeup_tx: async_channel::Sender<()>,
     cols: AtomicU16,
     rows: AtomicU16,
@@ -104,6 +122,7 @@ impl TerminalSession {
             images: Mutex::new(InlineImageStore::default()),
             pty_write_cb,
             cell_size: Mutex::new((8.0, 16.0)),
+            shaped_cache: Mutex::new(ShapedRunCache::default()),
             wakeup_tx,
             cols: AtomicU16::new(cols.max(2)),
             rows: AtomicU16::new(rows.max(1)),
@@ -113,6 +132,64 @@ impl TerminalSession {
     /// Updates the cell dimensions (in pixels) used to convert inline image heights into terminal rows.
     pub fn set_cell_size(&self, cell_width: f32, line_height: f32) {
         *self.cell_size.lock() = (cell_width.max(1.0), line_height.max(1.0));
+    }
+
+    /// Returns a cached `ShapedLine` for the given terminal run, avoiding redundant
+    /// DirectWrite/FreeType shaping calls on unchanged terminal lines.
+    pub fn get_or_shape_run(
+        &self,
+        font_family: &SharedString,
+        font_size: Pixels,
+        force_width: Option<Pixels>,
+        text: &str,
+        run: &TextRun,
+        window: &Window,
+    ) -> Arc<ShapedLine> {
+        let font_size_bits = f32::from(font_size).to_bits();
+        let force_width_bits = force_width.map(|w| f32::from(w).to_bits()).unwrap_or(u32::MAX);
+        let flags = ((run.font.weight.0 > 500.0) as u8)
+            | (((run.font.style == gpui::FontStyle::Italic) as u8) << 1)
+            | ((run.underline.is_some() as u8) << 2)
+            | ((run.strikethrough.is_some() as u8) << 3);
+        let fg_bits = [
+            run.color.h.to_bits(),
+            run.color.s.to_bits(),
+            run.color.l.to_bits(),
+            run.color.a.to_bits(),
+        ];
+        let key = ShapedRunKey {
+            text: text.to_string(),
+            fg_bits,
+            flags,
+            force_width_bits,
+        };
+
+        {
+            let mut cache = self.shaped_cache.lock();
+            if cache.font_family != *font_family || cache.font_size_bits != font_size_bits {
+                cache.font_family = font_family.clone();
+                cache.font_size_bits = font_size_bits;
+                cache.entries.clear();
+            } else if let Some(hit) = cache.entries.get(&key) {
+                return hit.clone();
+            }
+        }
+
+        let shaped = Arc::new(window.text_system().shape_line(
+            SharedString::from(text.to_string()),
+            font_size,
+            std::slice::from_ref(run),
+            force_width,
+        ));
+
+        let mut cache = self.shaped_cache.lock();
+        if cache.font_family == *font_family && cache.font_size_bits == font_size_bits {
+            if cache.entries.len() >= 4096 {
+                cache.entries.clear();
+            }
+            cache.entries.insert(key, shaped.clone());
+        }
+        shaped
     }
 
     /// Returns a snapshot of placed inline images for rendering.

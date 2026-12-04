@@ -501,11 +501,13 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
 
             for pr in &row.runs {
                 let x = bounds.origin.x + cell_width * (pr.start_col as f32);
-                let shaped = window.text_system().shape_line(
-                    SharedString::from(pr.text.clone()),
+                let shaped = self.session.get_or_shape_run(
+                    &font_family,
                     font_size,
-                    std::slice::from_ref(&pr.run),
                     pr.force_width,
+                    &pr.text,
+                    &pr.run,
+                    window,
                 );
                 let _ = shaped.paint(point(x, y), line_height, window, cx);
             }

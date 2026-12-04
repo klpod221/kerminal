@@ -7,8 +7,9 @@ use crate::models::terminal::{LocalConfig, TerminalConfig, TerminalExited, Termi
 use log::{error, warn};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
+use std::sync::mpsc as std_mpsc;
 use std::sync::Arc;
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::mpsc;
 
 /// Local terminal implementation using portable-pty
 pub struct LocalTerminal {
@@ -17,7 +18,7 @@ pub struct LocalTerminal {
     local_config: LocalConfig,
     state: TerminalState,
     pty_pair: Option<(Box<dyn MasterPty + Send>, Box<dyn Child + Send + Sync>)>,
-    writer: Option<Arc<Mutex<Box<dyn Write + Send>>>>,
+    writer_tx: Option<std_mpsc::Sender<Vec<u8>>>,
     title_detector: TitleDetector,
 }
 
@@ -34,7 +35,7 @@ impl LocalTerminal {
             local_config,
             state: TerminalState::Disconnected,
             pty_pair: None,
-            writer: None,
+            writer_tx: None,
             title_detector: TitleDetector::new(),
         })
     }
@@ -115,12 +116,31 @@ impl LocalTerminal {
             .slave
             .spawn_command(cmd)
             .map_err(|e| AppError::pty_error(e.to_string()))?;
-        let writer = pty_pair
+        let mut writer = pty_pair
             .master
             .take_writer()
             .map_err(|e| AppError::pty_error(e.to_string()))?;
 
-        self.writer = Some(Arc::new(Mutex::new(writer)));
+        // Dedicated OS writer thread keeps blocking ConPTY/PTY WriteFile calls off Tokio workers
+        // and preserves strict FIFO keystroke ordering with burst coalescing.
+        let (writer_tx, writer_rx) = std_mpsc::channel::<Vec<u8>>();
+        let writer_tid = self.id.clone();
+        std::thread::Builder::new()
+            .name(format!("pty-writer-{writer_tid}"))
+            .spawn(move || {
+                while let Ok(mut buf) = writer_rx.recv() {
+                    while let Ok(more) = writer_rx.try_recv() {
+                        buf.extend_from_slice(&more);
+                    }
+                    if let Err(e) = writer.write_all(&buf).and_then(|_| writer.flush()) {
+                        warn!("PTY writer thread for {} stopped: {}", writer_tid, e);
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| AppError::pty_error(format!("Failed to spawn PTY writer thread: {e}")))?;
+
+        self.writer_tx = Some(writer_tx);
         self.pty_pair = Some((pty_pair.master, child));
         self.state = TerminalState::Connected;
 
@@ -142,17 +162,16 @@ impl LocalTerminal {
             }
         }
 
-        self.writer = None;
+        self.writer_tx = None;
         self.state = TerminalState::Disconnected;
         Ok(())
     }
 
-    /// Write data to the terminal
+    /// Write data to the terminal (non-blocking enqueue to dedicated FIFO writer thread)
     pub async fn write(&mut self, data: &[u8]) -> Result<(), AppError> {
-        if let Some(writer) = &self.writer {
-            let mut writer_guard = writer.lock().await;
-            writer_guard.write_all(data)?;
-            writer_guard.flush()?;
+        if let Some(tx) = &self.writer_tx {
+            tx.send(data.to_vec())
+                .map_err(|_| AppError::terminal_error("Terminal writer closed".to_string()))?;
             Ok(())
         } else {
             Err(AppError::terminal_error(

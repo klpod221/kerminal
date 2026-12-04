@@ -10,6 +10,7 @@ pub mod drawer;
 pub mod env_var_editor;
 pub mod form;
 pub mod icon;
+pub mod markdown;
 pub mod modal;
 pub mod select;
 pub mod text_input;
@@ -30,6 +31,7 @@ pub use form::{
     AlertKind,
 };
 pub use icon::icon;
+pub use markdown::{parse_inline_markdown, render_markdown, InlineSpan};
 pub use modal::Modal;
 pub use select::{select_field, SelectOption};
 pub use text_input::{TextInput, TextInputAction};

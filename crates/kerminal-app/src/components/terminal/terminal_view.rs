@@ -42,6 +42,7 @@ pub struct TerminalView {
     is_selecting: bool,
     hovered_link: Option<(usize, usize, usize, String)>,
     line_buffer: CommandLineBuffer,
+    write_tx: async_channel::Sender<(Vec<String>, String)>,
 }
 
 impl TerminalView {
@@ -60,19 +61,45 @@ impl TerminalView {
         let store = app_store(cx);
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
 
-        // Coalesced terminal redraw loop (immediate first frame, ~120fps cap under heavy bursts)
+        // Coalesced terminal redraw loop: render immediately on wakeup, pace bursts at ~120fps,
+        // and always render any trailing wakeup that arrived during the pacing interval
+        // (prevents dropped/delayed tail frames on Windows where timer resolution is ~15.6ms).
         cx.spawn(async move |this, cx| {
             while wakeup_rx.recv().await.is_ok() {
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
+                loop {
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        return;
+                    }
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(8))
+                        .await;
+                    let mut had_pending = false;
+                    while wakeup_rx.try_recv().is_ok() {
+                        had_pending = true;
+                    }
+                    if !had_pending {
+                        break;
+                    }
                 }
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(8))
-                    .await;
-                while wakeup_rx.try_recv().is_ok() {}
             }
         })
         .detach();
+
+        // Single FIFO input writer task so rapid keystrokes never race or reorder across spawns
+        let (write_tx, write_rx) = async_channel::unbounded::<(Vec<String>, String)>();
+        let writer_manager = terminal_manager.clone();
+        tokio_rt.spawn(async move {
+            while let Ok((targets, data)) = write_rx.recv().await {
+                for terminal_id in targets {
+                    let _ = writer_manager
+                        .write_to_terminal(WriteTerminalRequest {
+                            terminal_id,
+                            data: data.clone(),
+                        })
+                        .await;
+                }
+            }
+        });
 
         Self {
             focus_handle,
@@ -89,6 +116,7 @@ impl TerminalView {
             is_selecting: false,
             hovered_link: None,
             line_buffer: CommandLineBuffer::new(),
+            write_tx,
         }
     }
 
@@ -106,30 +134,14 @@ impl TerminalView {
         if data.is_empty() {
             return;
         }
-        let manager = self.terminal_manager.clone();
-        let terminal_id = self.terminal_id.clone();
-        self.tokio_rt.spawn(async move {
-            let _ = manager
-                .write_to_terminal(WriteTerminalRequest { terminal_id, data })
-                .await;
-        });
+        let _ = self.write_tx.try_send((vec![self.terminal_id.clone()], data));
     }
 
     fn write_to_targets(&self, targets: Vec<String>, data: String) {
         if data.is_empty() || targets.is_empty() {
             return;
         }
-        let manager = self.terminal_manager.clone();
-        self.tokio_rt.spawn(async move {
-            for terminal_id in targets {
-                let _ = manager
-                    .write_to_terminal(WriteTerminalRequest {
-                        terminal_id,
-                        data: data.clone(),
-                    })
-                    .await;
-            }
-        });
+        let _ = self.write_tx.try_send((targets, data));
     }
 
     fn send_user_input(&mut self, data: String, cx: &mut Context<Self>) {
