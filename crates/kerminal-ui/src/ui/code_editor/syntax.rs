@@ -310,8 +310,8 @@ pub fn tokenize_line(line: &str, lang: Language) -> Vec<Token> {
     if line.is_empty() {
         return Vec::new();
     }
-    let chars: Vec<char> = line.chars().collect();
-    let len = chars.len();
+    let bytes = line.as_bytes();
+    let len = bytes.len();
     let mut i = 0usize;
     let mut tokens = Vec::new();
     let comment_prefix = line_comment_prefix(lang);
@@ -319,41 +319,43 @@ pub fn tokenize_line(line: &str, lang: Language) -> Vec<Token> {
     while i < len {
         // Line comments
         if let Some(prefix) = comment_prefix {
-            let p_chars: Vec<char> = prefix.chars().collect();
-            if i + p_chars.len() <= len && chars[i..(i + p_chars.len())] == p_chars[..] {
-                let rest: String = chars[i..].iter().collect();
+            if line[i..].starts_with(prefix) {
                 tokens.push(Token {
-                    text: rest,
+                    text: line[i..].to_string(),
                     kind: TokenKind::Comment,
                 });
                 break;
             }
         }
 
+        let ch = match line[i..].chars().next() {
+            Some(c) => c,
+            None => break,
+        };
+
         // Quoted strings
-        let ch = chars[i];
         if ch == '"' || ch == '\'' || ch == '`' {
-            let quote = ch;
+            let quote = ch as u8;
             let start = i;
             i += 1;
             while i < len {
-                if chars[i] == '\\' && i + 1 < len {
-                    i += 2;
+                if bytes[i] == b'\\' && i + 1 < len {
+                    i += 1 + line[i + 1..].chars().next().map_or(1, char::len_utf8);
                     continue;
                 }
-                if chars[i] == quote {
+                if bytes[i] == quote {
                     i += 1;
                     break;
                 }
-                i += 1;
+                i += line[i..].chars().next().map_or(1, char::len_utf8);
             }
-            let text: String = chars[start..i].iter().collect();
+            let text = line[start..i].to_string();
             // In JSON, `"key":` is a Key
             let mut look = i;
-            while look < len && chars[look] == ' ' {
+            while look < len && bytes[look] == b' ' {
                 look += 1;
             }
-            let kind = if lang == Language::Json && look < len && chars[look] == ':' {
+            let kind = if lang == Language::Json && look < len && bytes[look] == b':' {
                 TokenKind::Key
             } else {
                 TokenKind::String
@@ -366,12 +368,12 @@ pub fn tokenize_line(line: &str, lang: Language) -> Vec<Token> {
         if ch.is_ascii_digit() {
             let start = i;
             while i < len
-                && (chars[i].is_ascii_alphanumeric() || chars[i] == '.' || chars[i] == '_')
+                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'.' || bytes[i] == b'_')
             {
                 i += 1;
             }
             tokens.push(Token {
-                text: chars[start..i].iter().collect(),
+                text: line[start..i].to_string(),
                 kind: TokenKind::Number,
             });
             continue;
@@ -381,24 +383,24 @@ pub fn tokenize_line(line: &str, lang: Language) -> Vec<Token> {
         if ch.is_ascii_alphabetic() || ch == '_' {
             let start = i;
             while i < len
-                && (chars[i].is_ascii_alphanumeric() || chars[i] == '_' || chars[i] == '-')
+                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'-')
             {
                 i += 1;
             }
-            let word: String = chars[start..i].iter().collect();
+            let word = &line[start..i];
             let mut look = i;
-            while look < len && chars[look] == ' ' {
+            while look < len && bytes[look] == b' ' {
                 look += 1;
             }
             let is_kv_key = matches!(lang, Language::Yaml | Language::Toml | Language::Css)
                 && look < len
-                && (chars[look] == ':' || chars[look] == '=');
+                && (bytes[look] == b':' || bytes[look] == b'=');
 
             let kind = if is_kv_key {
                 TokenKind::Key
-            } else if is_keyword(&word, lang) {
+            } else if is_keyword(word, lang) {
                 TokenKind::Keyword
-            } else if word.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+            } else if word.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
                 && matches!(
                     lang,
                     Language::Rust | Language::TypeScript | Language::Go | Language::CStyle
@@ -408,14 +410,17 @@ pub fn tokenize_line(line: &str, lang: Language) -> Vec<Token> {
             } else {
                 TokenKind::Plain
             };
-            tokens.push(Token { text: word, kind });
+            tokens.push(Token {
+                text: word.to_string(),
+                kind,
+            });
             continue;
         }
 
         // Punctuation
         if ch.is_ascii_punctuation() {
             tokens.push(Token {
-                text: ch.to_string(),
+                text: line[i..i + 1].to_string(),
                 kind: TokenKind::Punctuation,
             });
             i += 1;
@@ -424,15 +429,19 @@ pub fn tokenize_line(line: &str, lang: Language) -> Vec<Token> {
 
         // Whitespace / Unicode text run
         let start = i;
-        while i < len
-            && !chars[i].is_ascii_alphanumeric()
-            && !chars[i].is_ascii_punctuation()
-            && chars[i] != '_'
-        {
-            i += 1;
+        while i < len {
+            let next_ch = match line[i..].chars().next() {
+                Some(c) => c,
+                None => break,
+            };
+            if next_ch.is_ascii_alphanumeric() || next_ch.is_ascii_punctuation() || next_ch == '_'
+            {
+                break;
+            }
+            i += next_ch.len_utf8();
         }
         tokens.push(Token {
-            text: chars[start..i].iter().collect(),
+            text: line[start..i].to_string(),
             kind: TokenKind::Plain,
         });
     }

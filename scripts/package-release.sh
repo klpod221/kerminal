@@ -25,6 +25,7 @@ RELEASE_DATE="$(date -u +%Y-%m-%d)"
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE" "$DIST"
+trap 'rm -rf "$STAGE"' EXIT
 
 package_linux() {
     local deb_arch rpm_arch

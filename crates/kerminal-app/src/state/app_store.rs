@@ -229,6 +229,9 @@ pub struct AppStore {
     pub latest_update: Option<UpdateInfo>,
     pub toasts: Vec<ToastMessage>,
     next_toast_id: u64,
+    pub ssh_rev: u64,
+    pub settings_rev: u64,
+    pub sftp_rev: u64,
 }
 
 impl AppStore {
@@ -267,7 +270,25 @@ impl AppStore {
             latest_update: None,
             toasts: Vec::new(),
             next_toast_id: 1,
+            ssh_rev: 0,
+            settings_rev: 0,
+            sftp_rev: 0,
         }
+    }
+
+    pub fn bump_ssh_rev(&mut self, cx: &mut Context<Self>) {
+        self.ssh_rev = self.ssh_rev.wrapping_add(1);
+        cx.notify();
+    }
+
+    pub fn bump_settings_rev(&mut self, cx: &mut Context<Self>) {
+        self.settings_rev = self.settings_rev.wrapping_add(1);
+        cx.notify();
+    }
+
+    pub fn bump_sftp_rev(&mut self, cx: &mut Context<Self>) {
+        self.sftp_rev = self.sftp_rev.wrapping_add(1);
+        cx.notify();
     }
 
     pub fn check_updates_background(&self, cx: &mut Context<Self>) {
@@ -328,8 +349,10 @@ impl AppStore {
     }
 
     pub fn lock_session(&mut self, cx: &mut Context<Self>) {
-        self.tokio_rt
-            .block_on(self.app_state.auth_service.lock_session());
+        let app_state = self.app_state.clone();
+        self.tokio_rt.spawn(async move {
+            app_state.auth_service.lock_session().await;
+        });
         self.auth_gate = AuthGateState::Locked;
         self.active_modal = ActiveModal::None;
         self.active_drawer = ActiveDrawer::None;
@@ -450,6 +473,10 @@ impl AppStore {
             self.editing_ssh_group_id = None;
             self.editing_ssh_key_id = None;
             self.editing_tunnel_id = None;
+            self.editing_saved_command_id = None;
+            self.editing_saved_command_group_id = None;
+            self.editing_external_db_id = None;
+            self.resolving_conflict = None;
             self.pending_ssh_config_host = None;
             self.pending_dangerous_command = None;
             self.pending_ssh_host_key = None;
@@ -653,6 +680,10 @@ impl AppStore {
             }
             ShortcutAction::OpenSSHProfiles => {
                 self.open_drawer(ActiveDrawer::SshProfiles, cx);
+                return;
+            }
+            ShortcutAction::OpenSavedCommands => {
+                self.open_drawer(ActiveDrawer::SavedCommands, cx);
                 return;
             }
             ShortcutAction::SplitVertical

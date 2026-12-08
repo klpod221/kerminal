@@ -182,24 +182,8 @@ where
     }
 
     // Atomic rename partial -> target
-    // Check if target exists to do safe replace
-    let target_exists = raw.stat(&options.remote_path).await.is_ok();
-    if target_exists {
-        let bak_path = format!("{}.kerminal-bak-{}", options.remote_path, Uuid::new_v4());
-        raw.rename(&options.remote_path, &bak_path)
-            .await
-            .map_err(|e| SftpError::from_russh_sftp(e, Some(&options.remote_path)))?;
-
-        if let Err(e) = raw.rename(&partial_path, &options.remote_path).await {
-            let _ = raw.rename(&bak_path, &options.remote_path).await;
-            return Err(SftpError::from_russh_sftp(e, Some(&options.remote_path)));
-        }
-        let _ = raw.remove(&bak_path).await;
-    } else {
-        raw.rename(&partial_path, &options.remote_path)
-            .await
-            .map_err(|e| SftpError::from_russh_sftp(e, Some(&options.remote_path)))?;
-    }
+    crate::services::sftp::edit::safe_replace_remote_file(raw, &partial_path, &options.remote_path)
+        .await?;
 
     Ok(UploadResult {
         final_path: options.remote_path,

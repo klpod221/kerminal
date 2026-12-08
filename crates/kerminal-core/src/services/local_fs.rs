@@ -51,11 +51,29 @@ pub fn read_dir(path: &str) -> Result<Vec<LocalFileEntry>, String> {
     Ok(entries)
 }
 
+const MAX_LOCAL_READ_BYTES: u64 = 16 * 1024 * 1024;
+
 pub fn read_file(path: &str) -> Result<Vec<u8>, String> {
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    if meta.len() > MAX_LOCAL_READ_BYTES {
+        return Err(format!(
+            "File too large ({} bytes, max {} bytes)",
+            meta.len(),
+            MAX_LOCAL_READ_BYTES
+        ));
+    }
     fs::read(path).map_err(|e| e.to_string())
 }
 
 pub fn read_text_file(path: &str) -> Result<String, String> {
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    if meta.len() > MAX_LOCAL_READ_BYTES {
+        return Err(format!(
+            "File too large ({} bytes, max {} bytes)",
+            meta.len(),
+            MAX_LOCAL_READ_BYTES
+        ));
+    }
     fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
@@ -92,8 +110,8 @@ pub fn mkdir(path: &str) -> Result<(), String> {
 }
 
 pub fn remove(path: &str) -> Result<(), String> {
-    let metadata = fs::metadata(path).map_err(|e| e.to_string())?;
-    if metadata.is_dir() {
+    let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if !metadata.file_type().is_symlink() && metadata.is_dir() {
         fs::remove_dir_all(path).map_err(|e| e.to_string())
     } else {
         fs::remove_file(path).map_err(|e| e.to_string())

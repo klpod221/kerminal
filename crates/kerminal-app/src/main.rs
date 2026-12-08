@@ -23,8 +23,6 @@ use kerminal_core::state::AppState;
 use std::sync::Arc;
 
 fn main() {
-    env_logger::init();
-
     // WSLg Weston exposes xdg_wm_base v1 while gpui 0.2.2 Wayland requires v2..=5;
     // transparently fall back to WSLg's XWayland DISPLAY so `cargo run` works out of the box.
     if (std::env::var_os("WSL_DISTRO_NAME").is_some() || std::path::Path::new("/mnt/wslg").exists())
@@ -36,7 +34,10 @@ fn main() {
         }
     }
 
+    env_logger::init();
+
     let tokio_rt = Arc::new(TokioRuntime::new().expect("Failed to initialize Tokio runtime"));
+    kerminal_core::utils::set_runtime_handle(tokio_rt.handle());
     let app_state = Arc::new(
         tokio_rt
             .block_on(AppState::new())
@@ -60,10 +61,19 @@ fn main() {
                 log::warn!("Failed to register bundled FiraCode Nerd Font: {err}");
             }
 
-            cx.on_window_closed(|cx| {
+            let shutdown_state = app_state_for_app.clone();
+            let shutdown_rt = rt_for_app.clone();
+            cx.on_window_closed(move |cx| {
                 if cx.windows().is_empty() {
                     let ws = workspace_store(cx);
                     ws.update(cx, |w, cx| w.close_all_terminals(cx));
+                    let st = shutdown_state.clone();
+                    let rt = shutdown_rt.clone();
+                    rt.block_on(async move {
+                        st.tunnel_service.shutdown_all().await;
+                        st.sftp_transfer_manager.shutdown();
+                        let _ = st.sync_service.shutdown().await;
+                    });
                     cx.spawn(async move |cx| {
                         let _ = cx.update(|cx| cx.quit());
                     })

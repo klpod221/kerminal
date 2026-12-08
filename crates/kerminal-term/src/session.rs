@@ -62,6 +62,24 @@ impl EventListener for EventProxy {
     }
 }
 
+trait ShapedRunLookup {
+    fn key_ref(&self) -> (&str, [u32; 4], u8, u32);
+}
+
+impl PartialEq for dyn ShapedRunLookup + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.key_ref() == other.key_ref()
+    }
+}
+
+impl Eq for dyn ShapedRunLookup + '_ {}
+
+impl std::hash::Hash for dyn ShapedRunLookup + '_ {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.key_ref().hash(state);
+    }
+}
+
 #[derive(Hash, PartialEq, Eq)]
 struct ShapedRunKey {
     text: String,
@@ -70,11 +88,37 @@ struct ShapedRunKey {
     force_width_bits: u32,
 }
 
+impl ShapedRunLookup for ShapedRunKey {
+    fn key_ref(&self) -> (&str, [u32; 4], u8, u32) {
+        (&self.text, self.fg_bits, self.flags, self.force_width_bits)
+    }
+}
+
+impl<'a> std::borrow::Borrow<dyn ShapedRunLookup + 'a> for ShapedRunKey {
+    fn borrow(&self) -> &(dyn ShapedRunLookup + 'a) {
+        self
+    }
+}
+
+struct BorrowedShapedRunKey<'a> {
+    text: &'a str,
+    fg_bits: [u32; 4],
+    flags: u8,
+    force_width_bits: u32,
+}
+
+impl ShapedRunLookup for BorrowedShapedRunKey<'_> {
+    fn key_ref(&self) -> (&str, [u32; 4], u8, u32) {
+        (self.text, self.fg_bits, self.flags, self.force_width_bits)
+    }
+}
+
 #[derive(Default)]
 struct ShapedRunCache {
     font_family: SharedString,
     font_size_bits: u32,
-    entries: HashMap<ShapedRunKey, Arc<ShapedLine>>,
+    stamp: u64,
+    entries: HashMap<ShapedRunKey, (Arc<ShapedLine>, u64)>,
 }
 
 /// Owns the `alacritty_terminal::Term` state machine and `vte::ansi::Processor` for one terminal session.
@@ -157,8 +201,8 @@ impl TerminalSession {
             run.color.l.to_bits(),
             run.color.a.to_bits(),
         ];
-        let key = ShapedRunKey {
-            text: text.to_string(),
+        let borrowed_key = BorrowedShapedRunKey {
+            text,
             fg_bits,
             flags,
             force_width_bits,
@@ -169,9 +213,17 @@ impl TerminalSession {
             if cache.font_family != *font_family || cache.font_size_bits != font_size_bits {
                 cache.font_family = font_family.clone();
                 cache.font_size_bits = font_size_bits;
+                cache.stamp = 0;
                 cache.entries.clear();
-            } else if let Some(hit) = cache.entries.get(&key) {
-                return hit.clone();
+            } else {
+                cache.stamp = cache.stamp.wrapping_add(1);
+                let now_stamp = cache.stamp;
+                if let Some((hit, last_used)) =
+                    cache.entries.get_mut(&borrowed_key as &dyn ShapedRunLookup)
+                {
+                    *last_used = now_stamp;
+                    return hit.clone();
+                }
             }
         }
 
@@ -185,16 +237,60 @@ impl TerminalSession {
         let mut cache = self.shaped_cache.lock();
         if cache.font_family == *font_family && cache.font_size_bits == font_size_bits {
             if cache.entries.len() >= 4096 {
-                cache.entries.clear();
+                let cutoff = cache.stamp.saturating_sub(2048);
+                cache.entries.retain(|_, (_, s)| *s > cutoff);
+                if cache.entries.len() >= 4096 {
+                    cache.entries.clear();
+                }
             }
-            cache.entries.insert(key, shaped.clone());
+            let now_stamp = cache.stamp;
+            let key = ShapedRunKey {
+                text: text.to_string(),
+                fg_bits,
+                flags,
+                force_width_bits,
+            };
+            cache.entries.insert(key, (shaped.clone(), now_stamp));
         }
         shaped
     }
 
-    /// Returns a snapshot of placed inline images for rendering.
+    /// Returns a snapshot of placed inline images for rendering (hidden on alternate screen).
     pub fn image_placements(&self) -> Vec<PlacedImage> {
+        if self.term.lock().mode().contains(TermMode::ALT_SCREEN) {
+            return Vec::new();
+        }
         self.images.lock().placements().to_vec()
+    }
+
+    fn advance_and_track_scroll(
+        &self,
+        term: &mut Term<EventProxy>,
+        processor: &mut Processor,
+        bytes: &[u8],
+    ) {
+        let alt_screen = term.mode().contains(TermMode::ALT_SCREEN);
+        let old_history = term.grid().history_size();
+        let old_cursor_line = term.grid().cursor.point.line.0.max(0) as usize;
+        let screen_lines = term.screen_lines();
+
+        processor.advance(term, bytes);
+
+        if alt_screen {
+            return;
+        }
+        let new_history = term.grid().history_size();
+        let scrolled = if new_history > old_history {
+            new_history - old_history
+        } else if old_history >= 10_000 {
+            let lf = bytes.iter().filter(|&&b| b == b'\n').count();
+            (old_cursor_line.saturating_add(lf)).saturating_sub(screen_lines.saturating_sub(1))
+        } else {
+            0
+        };
+        if scrolled > 0 {
+            self.images.lock().scroll_up(scrolled);
+        }
     }
 
     fn place_and_advance(
@@ -230,99 +326,126 @@ impl TerminalSession {
             images.place(image, col, line_index, kitty_id);
         }
 
-        let old_history = term.grid().history_size();
-        for _ in 0..rows_needed {
-            processor.advance(term, b"\r\n");
-        }
-        let scrolled = term.grid().history_size().saturating_sub(old_history);
-        if scrolled > 0 {
-            self.images.lock().scroll_up(scrolled);
+        let newlines = vec![b"\r\n"; rows_needed];
+        for line in newlines {
+            self.advance_and_track_scroll(term, processor, line);
         }
     }
 
     /// Parses incoming PTY/SSH bytes on the caller thread and triggers a coalesced UI wakeup.
+    /// Image decoding and PTY responses are performed outside the `Term` lock.
     pub fn advance_bytes(&self, data: &[u8]) {
         if data.is_empty() {
             return;
         }
-        let mut scanner = self.image_scanner.lock();
-        let mut processor = self.processor.lock();
-        let mut term = self.term.lock();
 
-        scanner.scan(data, |chunk| match chunk {
-            StreamChunk::Text(bytes) => {
-                let old_history = term.grid().history_size();
-                processor.advance(&mut *term, bytes);
-                let scrolled = term.grid().history_size().saturating_sub(old_history);
-                if scrolled > 0 {
-                    self.images.lock().scroll_up(scrolled);
-                }
-            }
-            StreamChunk::Sixel(payload) => {
-                if let Some(img) = decode_sixel_inline(&payload) {
-                    self.place_and_advance(&mut *term, &mut processor, img, None);
-                }
-            }
-            StreamChunk::ITerm2(payload) => {
-                if let Some(img) = decode_iterm2_inline(&payload) {
-                    self.place_and_advance(&mut *term, &mut processor, img, None);
-                }
-            }
-            StreamChunk::Kitty(payload) => {
-                let (outcome, response) = self.kitty_decoder.lock().process(&payload);
-                if let Some(resp) = response {
-                    (self.pty_write_cb)(resp);
-                }
-                match outcome {
-                    InlineImageOutcome::Place { image, kitty_id } => {
-                        self.place_and_advance(&mut *term, &mut processor, image, kitty_id);
+        enum ScannedChunk {
+            Text(Vec<u8>),
+            Sixel(Vec<u8>),
+            ITerm2(Vec<u8>),
+            Kitty(Vec<u8>),
+        }
+
+        enum DecodedAction {
+            Text(Vec<u8>),
+            Inline(DecodedInlineImage, Option<u32>),
+            KittyOutcome(InlineImageOutcome),
+        }
+
+        let mut chunks: Vec<ScannedChunk> = Vec::new();
+        {
+            let mut scanner = self.image_scanner.lock();
+            scanner.scan(data, |chunk| match chunk {
+                StreamChunk::Text(b) => chunks.push(ScannedChunk::Text(b.to_vec())),
+                StreamChunk::Sixel(p) => chunks.push(ScannedChunk::Sixel(p)),
+                StreamChunk::ITerm2(p) => chunks.push(ScannedChunk::ITerm2(p)),
+                StreamChunk::Kitty(p) => chunks.push(ScannedChunk::Kitty(p)),
+            });
+        }
+
+        let mut actions: Vec<DecodedAction> = Vec::with_capacity(chunks.len());
+        let mut pty_responses: Vec<String> = Vec::new();
+
+        for chunk in chunks {
+            match chunk {
+                ScannedChunk::Text(b) => actions.push(DecodedAction::Text(b)),
+                ScannedChunk::Sixel(payload) => {
+                    if let Some(img) = decode_sixel_inline(&payload) {
+                        actions.push(DecodedAction::Inline(img, None));
                     }
-                    InlineImageOutcome::CacheOnly { kitty_id, image } => {
-                        self.images.lock().cache_kitty(kitty_id, &image);
+                }
+                ScannedChunk::ITerm2(payload) => {
+                    if let Some(img) = decode_iterm2_inline(&payload) {
+                        actions.push(DecodedAction::Inline(img, None));
                     }
-                    InlineImageOutcome::PlaceCached {
-                        kitty_id,
-                        cols,
-                        rows,
-                    } => {
-                        let (col, line_index) = {
-                            let pt = term.grid().cursor.point;
-                            (pt.column.0, pt.line.0 as i64)
-                        };
-                        let placed = self
-                            .images
-                            .lock()
-                            .place_cached_kitty(kitty_id, col, line_index, cols, rows);
-                        if let Some((_w, h)) = placed {
-                            let (_, cell_h) = *self.cell_size.lock();
-                            let rows_needed = rows
-                                .map(|r| r as usize)
-                                .unwrap_or_else(|| (h as f32 / cell_h).ceil().max(1.0) as usize)
-                                .min(self.rows.load(Ordering::Relaxed).max(1) as usize);
-                            let old_history = term.grid().history_size();
-                            for _ in 0..rows_needed {
-                                processor.advance(&mut *term, b"\r\n");
-                            }
-                            let scrolled = term.grid().history_size().saturating_sub(old_history);
-                            if scrolled > 0 {
-                                self.images.lock().scroll_up(scrolled);
+                }
+                ScannedChunk::Kitty(payload) => {
+                    let (outcome, response) = self.kitty_decoder.lock().process(&payload);
+                    if let Some(resp) = response {
+                        pty_responses.push(resp);
+                    }
+                    actions.push(DecodedAction::KittyOutcome(outcome));
+                }
+            }
+        }
+
+        {
+            let mut processor = self.processor.lock();
+            let mut term = self.term.lock();
+            for action in actions {
+                match action {
+                    DecodedAction::Text(bytes) => {
+                        self.advance_and_track_scroll(&mut term, &mut processor, &bytes);
+                    }
+                    DecodedAction::Inline(img, kitty_id) => {
+                        self.place_and_advance(&mut term, &mut processor, img, kitty_id);
+                    }
+                    DecodedAction::KittyOutcome(outcome) => match outcome {
+                        InlineImageOutcome::Place { image, kitty_id } => {
+                            self.place_and_advance(&mut term, &mut processor, image, kitty_id);
+                        }
+                        InlineImageOutcome::CacheOnly { kitty_id, image } => {
+                            self.images.lock().cache_kitty(kitty_id, &image);
+                        }
+                        InlineImageOutcome::PlaceCached {
+                            kitty_id,
+                            cols,
+                            rows,
+                        } => {
+                            let (col, line_index) = {
+                                let pt = term.grid().cursor.point;
+                                (pt.column.0, pt.line.0 as i64)
+                            };
+                            let placed = self
+                                .images
+                                .lock()
+                                .place_cached_kitty(kitty_id, col, line_index, cols, rows);
+                            if let Some((_w, h)) = placed {
+                                let (_, cell_h) = *self.cell_size.lock();
+                                let rows_needed = rows
+                                    .map(|r| r as usize)
+                                    .unwrap_or_else(|| (h as f32 / cell_h).ceil().max(1.0) as usize)
+                                    .min(self.rows.load(Ordering::Relaxed).max(1) as usize);
+                                for _ in 0..rows_needed {
+                                    self.advance_and_track_scroll(&mut term, &mut processor, b"\r\n");
+                                }
                             }
                         }
-                    }
-                    InlineImageOutcome::DeleteAll => {
-                        self.images.lock().delete_all();
-                    }
-                    InlineImageOutcome::DeleteById(id) => {
-                        self.images.lock().delete_by_id(id);
-                    }
-                    InlineImageOutcome::None => {}
+                        InlineImageOutcome::DeleteAll => {
+                            self.images.lock().delete_all();
+                        }
+                        InlineImageOutcome::DeleteById(id) => {
+                            self.images.lock().delete_by_id(id);
+                        }
+                        InlineImageOutcome::None => {}
+                    },
                 }
             }
-        });
+        }
 
-        drop(term);
-        drop(processor);
-        drop(scanner);
+        for resp in pty_responses {
+            (self.pty_write_cb)(resp);
+        }
         let _ = self.wakeup_tx.try_send(());
     }
 
@@ -423,6 +546,9 @@ impl TerminalSession {
     /// Extracts the plain text of a single viewport row for URL detection.
     pub fn line_text_at(&self, viewport_row: usize) -> String {
         let term = self.term.lock();
+        if viewport_row >= term.screen_lines() {
+            return String::new();
+        }
         let cols = term.columns();
         let point = viewport_to_point(term.grid().display_offset(), Point::new(viewport_row, Column(0)));
         let grid_row = &term.grid()[point.line];
@@ -432,5 +558,18 @@ impl TerminalSession {
             out.push(if c == '\0' { ' ' } else { c });
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_text_at_out_of_bounds_returns_empty() {
+        let (tx, _rx) = async_channel::unbounded();
+        let session = TerminalSession::new(80, 24, tx, Arc::new(|_| {}));
+        assert_eq!(session.line_text_at(24), "");
+        assert_eq!(session.line_text_at(999), "");
     }
 }

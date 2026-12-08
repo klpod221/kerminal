@@ -33,6 +33,8 @@ pub struct TransferManager {
     sftp_service: std::sync::Weak<SFTPService>,
     max_concurrent: usize,
     emitter: Arc<RwLock<Option<Arc<dyn CoreEventEmitter>>>>,
+    queue_notify: Arc<tokio::sync::Notify>,
+    shutdown: CancellationToken,
 }
 
 impl TransferManager {
@@ -46,6 +48,8 @@ impl TransferManager {
             sftp_service: Arc::downgrade(&sftp_service),
             max_concurrent: DEFAULT_MAX_CONCURRENT,
             emitter: Arc::new(RwLock::new(None)),
+            queue_notify: Arc::new(tokio::sync::Notify::new()),
+            shutdown: CancellationToken::new(),
         }
     }
 
@@ -58,7 +62,7 @@ impl TransferManager {
         self.emitter.read().await.clone()
     }
 
-    /// Start processing the transfer queue in a background loop
+    /// Start processing the transfer queue (event-driven via `Notify` + `CancellationToken`).
     pub fn start_queue_processor(&self, emitter: Option<Arc<dyn CoreEventEmitter>>) {
         let manager = self.clone();
         crate::utils::spawn(async move {
@@ -67,9 +71,16 @@ impl TransferManager {
             }
             loop {
                 manager.process_queue().await;
-                tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+                tokio::select! {
+                    _ = manager.shutdown.cancelled() => break,
+                    _ = manager.queue_notify.notified() => {}
+                }
             }
         });
+    }
+
+    pub fn shutdown(&self) {
+        self.shutdown.cancel();
     }
 
     /// Upload file to remote server (queues transfer)
@@ -130,6 +141,7 @@ impl TransferManager {
                 status: "queued".to_string(),
             });
         }
+        self.queue_notify.notify_one();
 
         Ok(transfer_id)
     }
@@ -197,45 +209,45 @@ impl TransferManager {
                 status: "queued".to_string(),
             });
         }
+        self.queue_notify.notify_one();
 
         Ok(transfer_id)
     }
 
-    /// Process queued transfers respecting max concurrency and priority
+    /// Process queued transfers atomically under write lock to prevent duplicate starts or slot overflow.
     pub async fn process_queue(&self) {
-        let active_count = {
-            let transfers = self.active_transfers.read().await;
-            transfers
+        let queued_ids = {
+            let mut transfers = self.active_transfers.write().await;
+            let active_count = transfers
                 .values()
                 .filter(|t| t.status == TransferStatus::InProgress)
-                .count()
-        };
-
-        if active_count >= self.max_concurrent {
-            return;
-        }
-
-        let slots = self.max_concurrent - active_count;
-        let mut queued_ids = {
-            let transfers = self.active_transfers.read().await;
-            let mut list: Vec<_> = transfers
+                .count();
+            if active_count >= self.max_concurrent {
+                return;
+            }
+            let slots = self.max_concurrent - active_count;
+            let mut list: Vec<(String, u8)> = transfers
                 .values()
                 .filter(|t| t.status == TransferStatus::Queued)
+                .map(|t| (t.transfer_id.clone(), t.priority))
                 .collect();
-            list.sort_by_key(|a| std::cmp::Reverse(a.priority));
-            list.into_iter().take(slots).map(|t| t.transfer_id.clone()).collect::<Vec<_>>()
-        };
+            list.sort_by_key(|(_, prio)| std::cmp::Reverse(*prio));
 
-        for transfer_id in queued_ids.drain(..) {
-            let token = CancellationToken::new();
-            self.cancellation_tokens.write().await.insert(transfer_id.clone(), token.clone());
-
-            {
-                let mut transfers = self.active_transfers.write().await;
-                if let Some(t) = transfers.get_mut(&transfer_id) {
+            let chosen: Vec<String> = list.into_iter().take(slots).map(|(id, _)| id).collect();
+            for id in &chosen {
+                if let Some(t) = transfers.get_mut(id) {
                     t.status = TransferStatus::InProgress;
                 }
             }
+            chosen
+        };
+
+        for transfer_id in queued_ids {
+            let token = CancellationToken::new();
+            self.cancellation_tokens
+                .write()
+                .await
+                .insert(transfer_id.clone(), token.clone());
 
             let manager = self.clone();
             crate::utils::spawn(async move {
@@ -362,8 +374,15 @@ impl TransferManager {
                             }
                         }
                     } else {
-                        // Clean up partial file on cancel if local
-                        let _ = tokio::fs::remove_file(&partial_path).await;
+                        // Clean up partial file on cancel (remote for upload, local for download)
+                        match meta.direction {
+                            TransferDirection::Upload => {
+                                let _ = conn.sftp.remove(&partial_path).await;
+                            }
+                            TransferDirection::Download => {
+                                let _ = tokio::fs::remove_file(&partial_path).await;
+                            }
+                        }
                     }
                 }
             }
@@ -372,7 +391,16 @@ impl TransferManager {
             }
         }
 
-        self.cancellation_tokens.write().await.remove(&transfer_id);
+        {
+            let mut tokens = self.cancellation_tokens.write().await;
+            if tokens
+                .get(&transfer_id)
+                .is_some_and(|existing| existing.is_cancelled() == token.is_cancelled())
+            {
+                tokens.remove(&transfer_id);
+            }
+        }
+        self.queue_notify.notify_one();
     }
 
     async fn fail_transfer(&self, transfer_id: &str, error: &str) {
@@ -399,8 +427,11 @@ impl TransferManager {
             if t.status == TransferStatus::InProgress || t.status == TransferStatus::Queued {
                 t.status = TransferStatus::Paused;
                 if let Some(em) = self.get_emitter().await {
-                    em.emit_event(crate::events::CoreEvent::SftpTransferComplete {
+                    em.emit_event(crate::events::CoreEvent::SftpTransferProgress {
                         transfer_id: transfer_id.clone(),
+                        transferred: t.transferred_bytes,
+                        total: t.total_bytes,
+                        status: "paused".to_string(),
                     });
                 }
                 return Ok(());
@@ -425,6 +456,7 @@ impl TransferManager {
                         status: "queued".to_string(),
                     });
                 }
+                self.queue_notify.notify_one();
                 return Ok(());
             }
             return Err(SFTPError::TransferNotResumable { transfer_id });
@@ -442,8 +474,11 @@ impl TransferManager {
         if let Some(t) = transfers.get_mut(&transfer_id) {
             t.status = TransferStatus::Cancelled;
             if let Some(em) = self.get_emitter().await {
-                em.emit_event(crate::events::CoreEvent::SftpTransferComplete {
+                em.emit_event(crate::events::CoreEvent::SftpTransferProgress {
                     transfer_id: transfer_id.clone(),
+                    transferred: t.transferred_bytes,
+                    total: t.total_bytes,
+                    status: "cancelled".to_string(),
                 });
             }
             return Ok(());
@@ -467,6 +502,7 @@ impl TransferManager {
                         status: "queued".to_string(),
                     });
                 }
+                self.queue_notify.notify_one();
                 return Ok(());
             }
             return Err(SFTPError::TransferNotResumable { transfer_id });

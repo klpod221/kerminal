@@ -1,68 +1,85 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-/// Incremental UTF-8 decoder that buffers incomplete characters
+/// Incremental UTF-8 decoder that buffers incomplete characters across chunk boundaries.
+#[derive(Default)]
 pub struct IncrementalUtf8Decoder {
     buffer: Vec<u8>,
 }
 
 impl IncrementalUtf8Decoder {
     pub fn new() -> Self {
-        Self { buffer: Vec::new() }
+        Self::default()
     }
 
-    /// Decode the input bytes, returning a valid UTF-8 string and buffering any incomplete sequence.
+    /// Decode the input bytes, returning a valid UTF-8 string and buffering any trailing incomplete sequence.
     pub fn decode(&mut self, data: &[u8]) -> String {
         if self.buffer.is_empty() {
             match std::str::from_utf8(data) {
                 Ok(s) => return s.to_string(),
+                Err(e) if e.error_len().is_none() => {
+                    let valid_len = e.valid_up_to();
+                    let result =
+                        unsafe { std::str::from_utf8_unchecked(&data[..valid_len]) }.to_string();
+                    self.buffer.extend_from_slice(&data[valid_len..]);
+                    return result;
+                }
+                Err(_) => {}
+            }
+        }
+
+        self.buffer.extend_from_slice(data);
+        let mut out = String::new();
+        let mut pos = 0;
+
+        while pos < self.buffer.len() {
+            match std::str::from_utf8(&self.buffer[pos..]) {
+                Ok(valid) => {
+                    out.push_str(valid);
+                    pos = self.buffer.len();
+                    break;
+                }
                 Err(e) => {
                     let valid_len = e.valid_up_to();
-                    if let Some(_error_len) = e.error_len() {
-                        // Error inside the string, not at the end. We'll just use lossy conversion
-                        // for the whole thing rather than dealing with complex inner errors,
-                        // but actually we should just try String::from_utf8_lossy and buffer the end.
-                        // For simplicity, let's just append to buffer and process.
+                    if valid_len > 0 {
+                        let valid = unsafe {
+                            std::str::from_utf8_unchecked(&self.buffer[pos..pos + valid_len])
+                        };
+                        out.push_str(valid);
+                        pos += valid_len;
+                    }
+                    if let Some(err_len) = e.error_len() {
+                        // Replace only the invalid bytes and continue scanning so any valid
+                        // incomplete multi-byte sequence at the tail is preserved.
+                        out.push('\u{FFFD}');
+                        pos += err_len;
                     } else {
-                        // Incomplete char at the end
-                        let valid = unsafe { std::str::from_utf8_unchecked(&data[..valid_len]) };
-                        let result = valid.to_string();
-                        self.buffer.extend_from_slice(&data[valid_len..]);
-                        return result;
+                        break;
                     }
                 }
             }
         }
 
-        self.buffer.extend_from_slice(data);
-        
-        let (valid_len, to_keep) = match std::str::from_utf8(&self.buffer) {
-            Ok(_) => (self.buffer.len(), 0),
-            Err(e) => {
-                let valid_up_to = e.valid_up_to();
-                if e.error_len().is_none() {
-                    // Incomplete sequence at the end
-                    (valid_up_to, self.buffer.len() - valid_up_to)
-                } else {
-                    // Invalid sequence somewhere. Let's just use lossy and clear buffer
-                    let lossy = String::from_utf8_lossy(&self.buffer).into_owned();
-                    self.buffer.clear();
-                    return lossy;
-                }
-            }
-        };
-
-        if valid_len > 0 {
-            let valid = unsafe { std::str::from_utf8_unchecked(&self.buffer[..valid_len]) }.to_string();
-            if to_keep > 0 {
-                let tail = self.buffer[valid_len..].to_vec();
-                self.buffer = tail;
-            } else {
-                self.buffer.clear();
-            }
-            valid
-        } else {
-            String::new()
+        if pos >= self.buffer.len() {
+            self.buffer.clear();
+        } else if pos > 0 {
+            self.buffer.drain(..pos);
         }
+
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::IncrementalUtf8Decoder;
+
+    #[test]
+    fn preserves_trailing_incomplete_multibyte_after_invalid_byte() {
+        let mut dec = IncrementalUtf8Decoder::new();
+        // Invalid 0xFF followed by first 2 bytes of '€' (E2 82 AC)
+        let first = [0xFFu8, 0xE2, 0x82];
+        assert_eq!(dec.decode(&first), "\u{FFFD}");
+        assert_eq!(dec.decode(&[0xAC]), "€");
     }
 }

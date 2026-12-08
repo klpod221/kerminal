@@ -108,6 +108,16 @@ where
     let mut inflight = FuturesUnordered::new();
     let mut cancelled = false;
 
+    async fn read_sftp_chunk(
+        raw: Arc<RawSftpSession>,
+        handle: String,
+        offset: u64,
+        len: u32,
+    ) -> (Result<russh_sftp::protocol::Data, russh_sftp::client::error::Error>, u64, u32) {
+        let res = raw.read(&handle, offset, len).await;
+        (res, offset, len)
+    }
+
     // Buffer read and in-flight pipeline loop
     while request_offset < total_bytes || !inflight.is_empty() {
         if cancellation_token.is_cancelled() {
@@ -123,24 +133,34 @@ where
             }
 
             let to_read = ((total_bytes - request_offset) as usize).min(DOWNLOAD_CHUNK_SIZE) as u32;
-            let raw_clone = raw.clone();
-            let handle_clone = remote_handle.clone();
             let offset = request_offset;
 
-            inflight.push(async move {
-                let res = raw_clone.read(&handle_clone, offset, to_read).await;
-                (res, offset)
-            });
+            inflight.push(read_sftp_chunk(
+                raw.clone(),
+                remote_handle.clone(),
+                offset,
+                to_read,
+            ));
 
             request_offset += to_read as u64;
         }
 
         // Await next read response from pipeline
-        if let Some((read_res, offset)) = inflight.next().await {
+        if let Some((read_res, offset, requested_len)) = inflight.next().await {
             match read_res {
                 Ok(data_packet) => {
                     let bytes = data_packet.data;
                     let chunk_len = bytes.len() as u64;
+
+                    if chunk_len == 0 {
+                        let _ = raw.close(&remote_handle).await;
+                        return Err(SftpError::IoError {
+                            message: format!(
+                                "Unexpected EOF while reading {} at offset {}",
+                                options.remote_path, offset
+                            ),
+                        });
+                    }
 
                     // Write to local file at exact offset
                     local_file
@@ -156,6 +176,20 @@ where
                         .map_err(|e| SftpError::IoError {
                             message: format!("Failed to write to local file: {}", e),
                         })?;
+
+                    // SFTP servers (e.g. OpenSSH 32KB read cap) may return fewer bytes than
+                    // requested. Queue the remaining tail of this window immediately so no holes
+                    // are left in the file.
+                    if chunk_len < requested_len as u64 && !cancellation_token.is_cancelled() {
+                        let remaining = requested_len - chunk_len as u32;
+                        let next_offset = offset + chunk_len;
+                        inflight.push(read_sftp_chunk(
+                            raw.clone(),
+                            remote_handle.clone(),
+                            next_offset,
+                            remaining,
+                        ));
+                    }
 
                     completed_chunks.insert(offset, chunk_len);
                     while let Some(&len) = completed_chunks.get(&contiguous_offset) {
@@ -193,6 +227,12 @@ where
     // Final progress emit
     if let Some(snap) = tracker.check_emit(true) {
         on_progress(snap);
+    }
+
+    // On Windows, tokio::fs::rename fails if the destination file already exists.
+    #[cfg(windows)]
+    if tokio::fs::try_exists(&options.local_path).await.unwrap_or(false) {
+        let _ = tokio::fs::remove_file(&options.local_path).await;
     }
 
     // Atomic rename local partial -> destination

@@ -7,24 +7,9 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 use crate::database::error::{DatabaseError, DatabaseResult};
+use crate::database::providers::sql_sync_common::to_snake_case;
 
 use super::MongoDBProvider;
-
-/// Convert camelCase to snake_case for MongoDB field names
-fn to_snake_case(s: &str) -> String {
-    let mut result = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if ch.is_uppercase() {
-            if i > 0 {
-                result.push('_');
-            }
-            result.push(ch.to_lowercase().next().unwrap());
-        } else {
-            result.push(ch);
-        }
-    }
-    result
-}
 
 /// Push records to MongoDB database using upsert (replaceOne with upsert=true)
 pub async fn push_records(

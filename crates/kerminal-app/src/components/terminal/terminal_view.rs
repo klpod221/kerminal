@@ -9,14 +9,12 @@ use crate::terminal::input::keystroke_to_escape;
 use crate::terminal::links::find_url_at_col;
 use crate::terminal::mouse::{encode_mouse_event, MouseButtonKind, MouseEventKind};
 use crate::terminal::session::TerminalSession;
-use crate::ui::{icon, Button};
 use crate::workspace::workspace_store;
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::TermMode;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, Bounds, ClipboardItem, Context, CursorStyle, EntityInputHandler,
-    FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
+    div, px, rgb, Bounds, ClipboardItem, Context, CursorStyle, EntityInputHandler, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Render, ScrollDelta,
     ScrollWheelEvent, SharedString, Styled, UTF16Selection, Window,
 };
@@ -34,8 +32,6 @@ pub struct TerminalView {
     session: Arc<TerminalSession>,
     terminal_manager: Arc<TerminalManager>,
     tokio_rt: Arc<TokioRuntime>,
-    is_disconnected: bool,
-    disconnect_reason: Option<String>,
     marked_text: Option<String>,
     cursor_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
     grid_metrics: Arc<Mutex<GridMetrics>>,
@@ -108,8 +104,6 @@ impl TerminalView {
             session,
             terminal_manager,
             tokio_rt,
-            is_disconnected: false,
-            disconnect_reason: None,
             marked_text: None,
             cursor_bounds: Arc::new(Mutex::new(None)),
             grid_metrics: Arc::new(Mutex::new(GridMetrics::default())),
@@ -122,12 +116,6 @@ impl TerminalView {
 
     pub fn set_panel_id(&mut self, panel_id: String) {
         self.panel_id = panel_id;
-    }
-
-    pub fn mark_disconnected(&mut self, reason: String, cx: &mut Context<Self>) {
-        self.is_disconnected = true;
-        self.disconnect_reason = Some(reason);
-        cx.notify();
     }
 
     fn write_to_pty(&self, data: String) {
@@ -157,29 +145,37 @@ impl TerminalView {
             .resolve_broadcast_targets(&self.terminal_id);
 
         if guard_enabled {
-            if let Some(cmd) = self.line_buffer.push_input(&data) {
-                if let Some(pattern) = detect_dangerous_command(&cmd) {
-                    let prefix = data.trim_end_matches(['\r', '\n']);
-                    if !prefix.is_empty() {
-                        self.write_to_targets(targets.clone(), prefix.to_string());
+            // Inspect multi-line input line by line so a benign first line cannot hide a
+            // dangerous later one. Nothing containing a newline is flushed before confirmation.
+            let mut safe_out = String::new();
+            for seg in crate::security::dangerous_commands::split_lines_inclusive(&data) {
+                if let Some(cmd) = self.line_buffer.push_input(seg) {
+                    if let Some(pattern) = detect_dangerous_command(&cmd) {
+                        safe_out.push_str(seg.trim_end_matches(['\r', '\n']));
+                        if !safe_out.is_empty() {
+                            self.write_to_targets(targets.clone(), safe_out);
+                        }
+                        self.line_buffer.clear();
+                        let tid = self.terminal_id.clone();
+                        app_store(cx).update(cx, |s, cx| {
+                            s.trigger_dangerous_command(
+                                PendingDangerousCommand {
+                                    terminal_id: tid,
+                                    command: cmd,
+                                    pattern,
+                                    affected_terminals: targets,
+                                },
+                                cx,
+                            );
+                        });
+                        return;
                     }
                     self.line_buffer.clear();
-                    let tid = self.terminal_id.clone();
-                    app_store(cx).update(cx, |s, cx| {
-                        s.trigger_dangerous_command(
-                            PendingDangerousCommand {
-                                terminal_id: tid,
-                                command: cmd,
-                                pattern,
-                                affected_terminals: targets,
-                            },
-                            cx,
-                        );
-                    });
-                    return;
                 }
-                self.line_buffer.clear();
+                safe_out.push_str(seg);
             }
+            self.write_to_targets(targets, safe_out);
+            return;
         } else {
             self.line_buffer.clear();
         }
@@ -607,44 +603,6 @@ impl Render for TerminalView {
             .flex_col()
             .size_full()
             .bg(palette.background)
-            .when(self.is_disconnected, |el| {
-                let reason = self
-                    .disconnect_reason
-                    .clone()
-                    .unwrap_or_else(|| "Session disconnected".to_string());
-                el.child(
-                    div()
-                        .px_3()
-                        .py_1p5()
-                        .bg(rgba(0xef444422))
-                        .border_b_1()
-                        .border_color(rgba(0xef444444))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .text_xs()
-                                .text_color(rgb(0xfca5a5))
-                                .child(icon("triangle-alert", 14.0, rgb(0xf87171)))
-                                .child(reason),
-                        )
-                        .child({
-                            let entity = cx.entity().clone();
-                            Button::new("term-banner-dismiss", "Dismiss")
-                                .ghost()
-                                .on_click(move |_, cx| {
-                                    entity.update(cx, |this, cx| {
-                                        this.is_disconnected = false;
-                                        cx.notify();
-                                    });
-                                })
-                        }),
-                )
-            })
             .when(!preedit_badge.is_empty(), |el| {
                 el.child(
                     div()

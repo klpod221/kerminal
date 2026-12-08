@@ -149,28 +149,40 @@ impl HistorySearchModal {
         };
 
         if let Some(tid) = terminal_id {
+            let guard_enabled = store.read(cx).settings.security_protection_enabled;
+            let dangerous = guard_enabled
+                && crate::security::split_lines_inclusive(&command)
+                    .any(|l| crate::security::detect_dangerous_command(l).is_some());
+            // Dangerous commands are only inserted at the prompt (never auto-executed).
+            let payload = if dangerous {
+                command.trim_end_matches(['\r', '\n']).replace(['\r', '\n'], " ")
+            } else {
+                format!("{command}\n")
+            };
             tokio_rt.spawn(async move {
                 let _ = manager
                     .write_to_terminal(WriteTerminalRequest {
                         terminal_id: tid,
-                        data: format!("{command}\n"),
+                        data: payload,
                     })
                     .await;
             });
+            if dangerous {
+                store.update(cx, |s, cx| {
+                    s.push_toast(
+                        ToastKind::Warning,
+                        "Dangerous command inserted but not executed. Review and press Enter.",
+                        cx,
+                    );
+                });
+            }
             store.update(cx, |s, cx| s.close_modal(cx));
         }
     }
 
     fn export_history(&self, as_json: bool, cx: &mut Context<Self>) {
         let ext = if as_json { "json" } else { "txt" };
-        let Some(path) = rfd::FileDialog::new()
-            .set_file_name(format!("kerminal-history.{ext}"))
-            .add_filter(ext.to_uppercase(), &[ext])
-            .save_file()
-        else {
-            return;
-        };
-
+        let count = self.results.len();
         let content = if as_json {
             serde_json::to_string_pretty(&self.results).unwrap_or_else(|_| "[]".to_string())
         } else {
@@ -181,19 +193,45 @@ impl HistorySearchModal {
                 .join("\n")
         };
 
-        let store = app_store(cx);
-        match std::fs::write(&path, content) {
-            Ok(_) => store.update(cx, |s, cx| {
-                s.push_toast(
-                    ToastKind::Success,
-                    format!("Exported {} commands", self.results.len()),
-                    cx,
-                );
-            }),
-            Err(e) => store.update(cx, |s, cx| {
-                s.push_toast(ToastKind::Error, format!("Export failed: {e}"), cx);
-            }),
-        }
+        let (store, tokio_rt) = {
+            let s = app_store(cx).read(cx);
+            (app_store(cx), s.tokio_rt.clone())
+        };
+        tokio_rt.spawn_to_gpui(
+            cx,
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let path = rfd::FileDialog::new()
+                        .set_file_name(format!("kerminal-history.{ext}"))
+                        .add_filter(ext.to_uppercase(), &[ext])
+                        .save_file()?;
+                    Some((
+                        path.clone(),
+                        std::fs::write(&path, content).map_err(|e| e.to_string()),
+                    ))
+                })
+                .await
+                .ok()
+                .flatten()
+            },
+            move |_this, maybe, cx| {
+                let Some((path, res)) = maybe else {
+                    return;
+                };
+                match res {
+                    Ok(_) => store.update(cx, |s, cx| {
+                        s.push_toast(
+                            ToastKind::Success,
+                            format!("Exported {count} commands to {}", path.display()),
+                            cx,
+                        );
+                    }),
+                    Err(err) => store.update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Error, format!("Export failed: {err}"), cx);
+                    }),
+                }
+            },
+        );
     }
 }
 

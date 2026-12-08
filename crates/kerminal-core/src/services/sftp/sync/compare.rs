@@ -13,6 +13,35 @@ use crate::models::sftp::{
 };
 use crate::services::sftp::service::SFTPService;
 
+/// Safely joins a relative path onto `base`, rejecting absolute paths, drive prefixes,
+/// NUL bytes, and `..` traversal components.
+pub fn safe_join_relative(base: &Path, rel: &str) -> Result<std::path::PathBuf, String> {
+    use std::path::Component;
+
+    if rel.is_empty() || rel.contains('\0') {
+        return Err(format!("Invalid relative path: {rel:?}"));
+    }
+    let rel_path = Path::new(rel);
+    let mut out = base.to_path_buf();
+    let mut pushed = false;
+    for comp in rel_path.components() {
+        match comp {
+            Component::Normal(part) => {
+                out.push(part);
+                pushed = true;
+            }
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(format!("Path traversal rejected: {rel}"));
+            }
+        }
+    }
+    if !pushed {
+        return Err(format!("Empty relative path: {rel:?}"));
+    }
+    Ok(out)
+}
+
 /// Helper to get relative path from base
 pub fn relative_path(base: &str, full: &str) -> String {
     if let Ok(rel) = Path::new(full).strip_prefix(base) {
@@ -76,7 +105,8 @@ pub async fn build_local_tree(base_path: &str) -> Result<HashMap<String, FileEnt
             };
 
             let symlink_target = if is_symlink {
-                std::fs::read_link(&path)
+                fs::read_link(&path)
+                    .await
                     .ok()
                     .and_then(|p| p.to_str().map(|s| s.to_string()))
             } else {
@@ -229,4 +259,19 @@ pub fn compare_trees(
     }
 
     diffs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_join_relative;
+    use std::path::Path;
+
+    #[test]
+    fn safe_join_relative_blocks_traversal_and_absolute_paths() {
+        let base = Path::new("/tmp/sync-root");
+        assert!(safe_join_relative(base, "sub/file.txt").is_ok());
+        for bad in ["", "../escape", "sub/../../escape", "/etc/passwd", "a\0b", "."] {
+            assert!(safe_join_relative(base, bad).is_err(), "should reject: {bad}");
+        }
+    }
 }

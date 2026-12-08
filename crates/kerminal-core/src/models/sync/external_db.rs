@@ -41,7 +41,7 @@ impl std::str::FromStr for DatabaseType {
 
 /// Connection details for external database
 /// Note: Password should be encrypted before storage
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionDetails {
     pub host: String,
@@ -57,6 +57,27 @@ pub struct ConnectionDetails {
     pub protocol: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<String>,
+}
+
+impl std::fmt::Debug for ConnectionDetails {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectionDetails")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("username", &self.username)
+            .field("password", &"***REDACTED***")
+            .field("database_name", &self.database_name)
+            .field("ssl_enabled", &self.ssl_enabled)
+            .field("ssl_cert", &self.ssl_cert.as_ref().map(|_| "<set>"))
+            .field("protocol", &self.protocol)
+            .field("options", &self.options)
+            .finish()
+    }
+}
+
+fn encode_userinfo(s: &str) -> String {
+    use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
+    utf8_percent_encode(s, NON_ALPHANUMERIC).to_string()
 }
 
 impl ConnectionDetails {
@@ -75,29 +96,47 @@ impl ConnectionDetails {
 
         let host = self.host.trim();
         let database_name = self.database_name.trim();
+        let user = encode_userinfo(&self.username);
+        let pass = encode_userinfo(&self.password);
 
         // Build base URL with or without port
         let base_url = if self.port == 0 || protocol.contains("+srv") {
-            format!(
-                "{}://{}:{}@{}/{}",
-                protocol, self.username, self.password, host, database_name
-            )
+            format!("{}://{}:{}@{}/{}", protocol, user, pass, host, database_name)
         } else {
             format!(
                 "{}://{}:{}@{}:{}/{}",
-                protocol, self.username, self.password, host, self.port, database_name
+                protocol, user, pass, host, self.port, database_name
             )
         };
 
-        // Add options if provided
+        let mut params: Vec<String> = Vec::new();
+        if self.ssl_enabled {
+            match db_type {
+                DatabaseType::MySQL => params.push("ssl-mode=required".to_string()),
+                DatabaseType::PostgreSQL => params.push("sslmode=require".to_string()),
+                DatabaseType::MongoDB => params.push("tls=true".to_string()),
+            }
+            if let Some(cert) = self.ssl_cert.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                let encoded = encode_userinfo(cert);
+                match db_type {
+                    DatabaseType::MySQL => params.push(format!("ssl-ca={encoded}")),
+                    DatabaseType::PostgreSQL => params.push(format!("sslrootcert={encoded}")),
+                    DatabaseType::MongoDB => params.push(format!("tlsCAFile={encoded}")),
+                }
+            }
+        }
         if let Some(options) = &self.options {
-            let trimmed = options.trim();
+            let trimmed = options.trim().trim_start_matches('?');
             if !trimmed.is_empty() {
-                return format!("{}?{}", base_url, trimmed);
+                params.push(trimmed.to_string());
             }
         }
 
-        base_url
+        if params.is_empty() {
+            base_url
+        } else {
+            format!("{}?{}", base_url, params.join("&"))
+        }
     }
 }
 

@@ -20,49 +20,48 @@ pub struct SshGroupModal {
 impl SshGroupModal {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let editing_id = app_store(cx).read(cx).editing_ssh_group_id.clone();
-        let existing = editing_id.as_ref().and_then(|id| {
-            let s = app_store(cx).read(cx);
-            s.tokio_rt
-                .block_on(s.app_state.ssh_service.get_ssh_group(id))
-                .ok()
-        });
-
-        let name_val = existing
-            .as_ref()
-            .map(|g| g.name.clone())
-            .unwrap_or_default();
-        let desc_val = existing
-            .as_ref()
-            .and_then(|g| g.description.clone())
-            .unwrap_or_default();
-        let color = existing
-            .and_then(|g| g.color)
-            .unwrap_or_else(|| "#3b82f6".to_string());
 
         let name_input = cx.new(|cx| {
-            let mut t = TextInput::new("Production Servers", cx).with_on_event(|action, _, cx| {
+            TextInput::new("Production Servers", cx).with_on_event(|action, _, cx| {
                 if matches!(action, TextInputAction::Escape) {
                     app_store(cx).update(cx, |s, cx| s.close_modal(cx));
                 }
-            });
-            t.set_value(name_val, cx);
-            t
+            })
         });
-        let desc_input = cx.new(|cx| {
-            let mut t = TextInput::new("Optional description", cx);
-            t.set_value(desc_val, cx);
-            t
-        });
+        let desc_input = cx.new(|cx| TextInput::new("Optional description", cx));
+
+        if let Some(id) = editing_id.clone() {
+            let (app_state, tokio_rt) = {
+                let s = app_store(cx).read(cx);
+                (s.app_state.clone(), s.tokio_rt.clone())
+            };
+            tokio_rt.spawn_to_gpui(
+                cx,
+                async move { app_state.ssh_service.get_ssh_group(&id).await.ok() },
+                |this, existing, cx| {
+                    if let Some(g) = existing {
+                        this.name_input.update(cx, |i, cx| i.set_value(g.name, cx));
+                        if let Some(desc) = g.description {
+                            this.desc_input.update(cx, |i, cx| i.set_value(desc, cx));
+                        }
+                        if let Some(c) = g.color {
+                            this.color = c;
+                        }
+                        cx.notify();
+                    }
+                },
+            );
+        }
 
         Self {
             editing_id,
             name_input,
             desc_input,
-            color,
+            color: "#3b82f6".to_string(),
         }
     }
 
-    fn save(&self, cx: &mut Context<Self>) {
+    fn save(&mut self, cx: &mut Context<Self>) {
         let name = self.name_input.read(cx).value().trim().to_string();
         let desc = self.desc_input.read(cx).value().trim().to_string();
         if name.is_empty() {
@@ -72,44 +71,57 @@ impl SshGroupModal {
             return;
         }
 
-        let res = {
+        let editing_id = self.editing_id.clone();
+        let color = self.color.clone();
+        let (app_state, tokio_rt) = {
             let s = app_store(cx).read(cx);
-            if let Some(id) = &self.editing_id {
-                let req = UpdateSSHGroupRequest {
-                    name: Some(name),
-                    description: Some((!desc.is_empty()).then_some(desc)),
-                    color: Some(Some(self.color.clone())),
-                    icon: None,
-                };
-                s.tokio_rt
-                    .block_on(s.app_state.ssh_service.update_ssh_group(id, req))
-                    .map(|_| ())
-            } else {
-                let req = CreateSSHGroupRequest {
-                    name,
-                    description: (!desc.is_empty()).then_some(desc),
-                    color: Some(self.color.clone()),
-                    icon: None,
-                };
-                s.tokio_rt
-                    .block_on(s.app_state.ssh_service.create_ssh_group(req))
-                    .map(|_| ())
-            }
+            (s.app_state.clone(), s.tokio_rt.clone())
         };
-
-        match res {
-            Ok(()) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Success, "SSH group saved", cx);
-                    s.close_modal(cx);
-                });
-            }
-            Err(err) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Error, format!("Failed to save group: {err}"), cx);
-                });
-            }
-        }
+        tokio_rt.spawn_to_gpui(
+            cx,
+            async move {
+                if let Some(id) = editing_id {
+                    let req = UpdateSSHGroupRequest {
+                        name: Some(name),
+                        description: Some((!desc.is_empty()).then_some(desc)),
+                        color: Some(Some(color)),
+                        icon: None,
+                    };
+                    app_state
+                        .ssh_service
+                        .update_ssh_group(&id, req)
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                } else {
+                    let req = CreateSSHGroupRequest {
+                        name,
+                        description: (!desc.is_empty()).then_some(desc),
+                        color: Some(color),
+                        icon: None,
+                    };
+                    app_state
+                        .ssh_service
+                        .create_ssh_group(req)
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                }
+            },
+            |_this, res, cx| match res {
+                Ok(()) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Success, "SSH group saved", cx);
+                        s.close_modal(cx);
+                    });
+                }
+                Err(err) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Error, format!("Failed to save group: {err}"), cx);
+                    });
+                }
+            },
+        );
     }
 }
 

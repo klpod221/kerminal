@@ -79,8 +79,8 @@ pub fn encode_mouse_event(
         };
         Some(format!("\x1b[<{cb};{col};{row}{suffix}"))
     } else {
-        // X10 encoding clamps coordinates at 223 (255 - 32)
-        if col > 223 || row > 223 {
+        // X10 encoding in UTF-8 String is only single-byte safe for 7-bit ASCII (<= 95 -> byte <= 127)
+        if col > 95 || row > 95 || cb > 95 {
             return None;
         }
         let b = (cb + 32) as char;
@@ -147,6 +147,20 @@ mod tests {
                 MouseEventKind::Motion,
                 1,
                 1,
+                false,
+                false,
+                false,
+                mode
+            ),
+            None
+        );
+        // Out-of-range X10 coordinates (> 95) are rejected rather than UTF-8 mangled
+        assert_eq!(
+            encode_mouse_event(
+                MouseButtonKind::Left,
+                MouseEventKind::Press,
+                96,
+                10,
                 false,
                 false,
                 false,

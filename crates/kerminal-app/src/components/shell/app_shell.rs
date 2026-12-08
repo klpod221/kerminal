@@ -255,7 +255,11 @@ impl AppShell {
                 )
             };
             if has_modal {
-                store.update(cx, |s, cx| s.close_modal(cx));
+                if store.read(cx).active_modal == ActiveModal::DangerousCommand {
+                    store.update(cx, |s, cx| s.cancel_dangerous_command(cx));
+                } else {
+                    store.update(cx, |s, cx| s.close_modal(cx));
+                }
                 Self::restore_terminal_focus(window, cx);
                 cx.stop_propagation();
                 return;

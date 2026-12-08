@@ -115,8 +115,25 @@ impl SavedCommandDrawer {
             return;
         };
 
+        let guard_enabled = app_store(cx).read(cx).settings.security_protection_enabled;
+        let dangerous = guard_enabled
+            && crate::security::split_lines_inclusive(&cmd.command)
+                .any(|l| crate::security::detect_dangerous_command(l).is_some());
+        // Dangerous commands are only inserted at the prompt, never auto-executed.
+        let execute = execute && !dangerous;
+        if dangerous {
+            app_store(cx).update(cx, |s, cx| {
+                s.push_toast(
+                    ToastKind::Warning,
+                    "Dangerous command inserted but not executed. Review and press Enter.",
+                    cx,
+                );
+            });
+        }
         let payload = if execute {
             format!("{}\n", cmd.command.trim_end_matches('\n'))
+        } else if dangerous {
+            cmd.command.replace(['\r', '\n'], " ")
         } else {
             cmd.command.clone()
         };

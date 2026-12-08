@@ -3,26 +3,33 @@
 
 use crate::database::encryption::aes::AESEncryption;
 use crate::database::service::DatabaseService;
-use crate::database::traits::Database;
+use crate::database::traits::{Database, Encryptable};
 use crate::models::saved_command::{SavedCommand, SavedCommandGroup};
 use crate::models::ssh::{SSHGroup, SSHKey, SSHProfile, SSHTunnel};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
+const BACKUP_PBKDF2_ITERATIONS: u32 = 600_000;
+const LEGACY_BACKUP_PBKDF2_ITERATIONS: u32 = 100_000;
+
 /// Derive encryption key from password and salt using PBKDF2-HMAC-SHA256.
-pub fn derive_key_from_password(password: &str, salt: &[u8; 32]) -> Result<[u8; 32], String> {
+pub fn derive_key_from_password_with(
+    password: &str,
+    salt: &[u8; 32],
+    iterations: u32,
+) -> Result<[u8; 32], String> {
     let mut key: [u8; 32] = Default::default();
 
-    pbkdf2::pbkdf2::<hmac::Hmac<sha2::Sha256>>(
-        password.as_bytes(),
-        salt,
-        100_000,
-        &mut key,
-    )
-    .map_err(|_| "PBKDF2 calibration failed".to_string())?;
+    pbkdf2::pbkdf2::<hmac::Hmac<sha2::Sha256>>(password.as_bytes(), salt, iterations, &mut key)
+        .map_err(|_| "PBKDF2 calibration failed".to_string())?;
 
     Ok(key)
+}
+
+/// Derive encryption key using the current (strong) iteration count.
+pub fn derive_key_from_password(password: &str, salt: &[u8; 32]) -> Result<[u8; 32], String> {
+    derive_key_from_password_with(password, salt, BACKUP_PBKDF2_ITERATIONS)
 }
 
 /// Serializable backup payload across all user collections.
@@ -30,6 +37,10 @@ pub fn derive_key_from_password(password: &str, salt: &[u8; 32]) -> Result<[u8; 
 pub struct BackupData {
     pub version: String,
     pub created_at: String,
+    /// When true, SSH secrets (passwords, private keys) are stored in plaintext inside the payload
+    /// (the payload itself is password-encrypted) so the backup can be restored on any device.
+    #[serde(default)]
+    pub secrets_decrypted: bool,
     pub profiles: Vec<SSHProfile>,
     pub keys: Vec<SSHKey>,
     pub groups: Vec<SSHGroup>,
@@ -76,10 +87,18 @@ pub fn decrypt_backup_json(backup_content: &str, password: Option<&str>) -> Resu
         let salt_array: [u8; 32] = salt
             .try_into()
             .map_err(|_| "Invalid salt size".to_string())?;
-        let key = derive_key_from_password(pwd, &salt_array)?;
 
-        let decrypted_bytes = AESEncryption::decrypt(&key, encrypted_data)
-            .map_err(|e| format!("Decryption failed: {}", e))?;
+        // Try the current iteration count first, then fall back to legacy backups.
+        let mut decrypted_bytes = None;
+        for iterations in [BACKUP_PBKDF2_ITERATIONS, LEGACY_BACKUP_PBKDF2_ITERATIONS] {
+            let key = derive_key_from_password_with(pwd, &salt_array, iterations)?;
+            if let Ok(plain) = AESEncryption::decrypt(&key, encrypted_data) {
+                decrypted_bytes = Some(plain);
+                break;
+            }
+        }
+        let decrypted_bytes = decrypted_bytes
+            .ok_or_else(|| "Decryption failed: wrong password or corrupted backup".to_string())?;
 
         String::from_utf8(decrypted_bytes)
             .map_err(|e| format!("Invalid UTF-8 in decrypted data: {}", e))
@@ -89,17 +108,34 @@ pub fn decrypt_backup_json(backup_content: &str, password: Option<&str>) -> Resu
 }
 
 /// Exports all database collections into JSON or base64-encoded encrypted backup string.
+/// With a password, SSH secrets are decrypted into the (password-encrypted) payload so the backup
+/// is restorable on other devices. Without a password the device-encrypted form is exported.
 pub async fn export_backup(
     database_service: &Arc<Mutex<DatabaseService>>,
     password: Option<String>,
 ) -> Result<String, String> {
     let service = database_service.lock().await;
+    let decrypt_secrets = password.is_some();
 
-    let profiles = service
+    let mut profiles = service
         .get_ssh_profiles(None)
         .await
         .map_err(|e| e.to_string())?;
-    let keys = service.get_ssh_keys().await.map_err(|e| e.to_string())?;
+    let mut keys = service.get_ssh_keys().await.map_err(|e| e.to_string())?;
+    if decrypt_secrets {
+        let mp = service.get_master_password_manager_arc();
+        let mp = mp.read().await;
+        for p in profiles.iter_mut() {
+            if p.has_encrypted_data() {
+                p.decrypt_fields(&*mp).map_err(|e| e.to_string())?;
+            }
+        }
+        for k in keys.iter_mut() {
+            if k.has_encrypted_data() {
+                k.decrypt_fields(&*mp).map_err(|e| e.to_string())?;
+            }
+        }
+    }
     let groups = service.get_ssh_groups().await.map_err(|e| e.to_string())?;
     let tunnels = service.get_ssh_tunnels().await.map_err(|e| e.to_string())?;
     let saved_commands = service
@@ -110,10 +146,12 @@ pub async fn export_backup(
         .get_saved_command_groups()
         .await
         .map_err(|e| e.to_string())?;
+    drop(service);
 
     let data = BackupData {
-        version: "1.0".to_string(),
+        version: "1.1".to_string(),
         created_at: chrono::Utc::now().to_rfc3339(),
+        secrets_decrypted: decrypt_secrets,
         profiles,
         keys,
         groups,
@@ -123,7 +161,9 @@ pub async fn export_backup(
     };
 
     let json = serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?;
-    encrypt_backup_json(&json, password.as_deref())
+    tokio::task::spawn_blocking(move || encrypt_backup_json(&json, password.as_deref()))
+        .await
+        .map_err(|e| format!("Backup task failed: {e}"))?
 }
 
 /// Imports a plain or encrypted backup payload into the local database.
@@ -132,13 +172,34 @@ pub async fn import_backup(
     backup_content: String,
     password: Option<String>,
 ) -> Result<String, String> {
+    let json_content = tokio::task::spawn_blocking(move || {
+        decrypt_backup_json(&backup_content, password.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Backup task failed: {e}"))??;
+    let mut data: BackupData =
+        serde_json::from_str(&json_content).map_err(|e| format!("Invalid backup file: {}", e))?;
+
     let service = database_service.lock().await;
+
+    // Re-encrypt secrets for this device BEFORE writing anything (fail early, no partial import).
+    if data.secrets_decrypted {
+        let mp = service.get_master_password_manager_arc();
+        let mp = mp.read().await;
+        for p in data.profiles.iter_mut() {
+            if p.has_encrypted_data() {
+                p.encrypt_fields(&*mp).map_err(|e| e.to_string())?;
+            }
+        }
+        for k in data.keys.iter_mut() {
+            if k.has_encrypted_data() {
+                k.encrypt_fields(&*mp).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+
     let local_db_lock = service.get_local_database();
     let local_db = local_db_lock.write().await;
-
-    let json_content = decrypt_backup_json(&backup_content, password.as_deref())?;
-    let data: BackupData =
-        serde_json::from_str(&json_content).map_err(|e| format!("Invalid backup file: {}", e))?;
 
     for group in data.groups {
         local_db

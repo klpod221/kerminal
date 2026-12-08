@@ -64,11 +64,15 @@ impl BackupRestoreModal {
                         .await;
 
                     if let Some(path) = picked {
-                        let write_res = std::fs::write(&path, content);
+                        let path_disp = path.display().to_string();
+                        let write_res = cx
+                            .background_executor()
+                            .spawn(async move { std::fs::write(&path, content) })
+                            .await;
                         let _ = store.update(cx, |s, cx| match write_res {
                             Ok(()) => s.push_toast(
                                 ToastKind::Success,
-                                format!("Backup exported to {}", path.display()),
+                                format!("Backup exported to {path_disp}"),
                                 cx,
                             ),
                             Err(e) => s.push_toast(
@@ -120,7 +124,11 @@ impl BackupRestoreModal {
             let Some(path) = picked else {
                 return;
             };
-            match std::fs::read_to_string(&path) {
+            let read_res = cx
+                .background_executor()
+                .spawn(async move { std::fs::read_to_string(&path) })
+                .await;
+            match read_res {
                 Ok(content) => {
                     let is_plain_json = content.trim_start().starts_with('{');
                     let _ = this.update(cx, |modal, cx| {
@@ -226,6 +234,12 @@ impl Render for BackupRestoreModal {
                             .child("Leave password blank for plain JSON (.json), or enter a password for encrypted (.kbak)."),
                     )
                     .child(self.export_pw_input.clone())
+                    .when(self.export_pw_input.read(cx).value().is_empty(), |el| {
+                        el.child(crate::ui::alert_box(
+                            crate::ui::AlertKind::Warning,
+                            "No password set — exported .json will be unencrypted plaintext.",
+                        ))
+                    })
                     .child(
                         div().flex().justify_end().child(
                             Button::new("export-backup-btn", "Export Backup...")

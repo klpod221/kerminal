@@ -63,39 +63,8 @@ pub struct SshProfileModal {
 impl SshProfileModal {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let editing_id = app_store(cx).read(cx).editing_ssh_profile_id.clone();
-        let (existing, groups, keys, all_profiles) = {
-            let s = app_store(cx).read(cx);
-            let existing = editing_id.as_ref().and_then(|id| {
-                s.tokio_rt
-                    .block_on(s.app_state.ssh_service.get_ssh_profile(id))
-                    .ok()
-            });
-            let groups = s
-                .tokio_rt
-                .block_on(s.app_state.ssh_service.get_ssh_groups())
-                .unwrap_or_default();
-            let keys = s
-                .tokio_rt
-                .block_on(async {
-                    let ks = s.app_state.ssh_key_service.lock().await;
-                    ks.get_ssh_keys().await
-                })
-                .unwrap_or_default();
-            let all_profiles = s
-                .tokio_rt
-                .block_on(s.app_state.ssh_service.get_ssh_profiles())
-                .unwrap_or_default();
-            (existing, groups, keys, all_profiles)
-        };
 
-        let (pw_val, key_id) = match existing.as_ref().map(|p| &p.auth_data) {
-            Some(AuthData::Password { password }) => (password.clone(), None),
-            Some(AuthData::KeyReference { key_id }) => (String::new(), Some(key_id.clone())),
-            _ => (String::new(), keys.first().map(|k| k.base.id.clone())),
-        };
-        let proxy = existing.as_ref().and_then(|p| p.proxy.clone());
-
-        let make_input = |placeholder: &str, val: String, masked: bool, cx: &mut Context<Self>| {
+        let make_input = |placeholder: &str, val: &str, masked: bool, cx: &mut Context<Self>| {
             cx.new(|cx| {
                 let mut t = TextInput::new(placeholder, cx)
                     .password(masked)
@@ -104,127 +73,136 @@ impl SshProfileModal {
                             app_store(cx).update(cx, |s, cx| s.close_modal(cx));
                         }
                     });
-                t.set_value(val, cx);
+                if !val.is_empty() {
+                    t.set_value(val, cx);
+                }
                 t
             })
         };
 
+        let (app_state, tokio_rt) = {
+            let s = app_store(cx).read(cx);
+            (s.app_state.clone(), s.tokio_rt.clone())
+        };
+        let eid = editing_id.clone();
+        tokio_rt.spawn_to_gpui(
+            cx,
+            async move {
+                let existing = match eid {
+                    Some(ref id) => app_state.ssh_service.get_ssh_profile(id).await.ok(),
+                    None => None,
+                };
+                let groups = app_state
+                    .ssh_service
+                    .get_ssh_groups()
+                    .await
+                    .unwrap_or_default();
+                let keys = {
+                    let ks = app_state.ssh_key_service.lock().await;
+                    ks.get_ssh_keys().await.unwrap_or_default()
+                };
+                let all_profiles = app_state
+                    .ssh_service
+                    .get_ssh_profiles()
+                    .await
+                    .unwrap_or_default();
+                (existing, groups, keys, all_profiles)
+            },
+            |this, (existing, groups, keys, all_profiles), cx| {
+                let (pw_val, key_id) = match existing.as_ref().map(|p| &p.auth_data) {
+                    Some(AuthData::Password { password }) => (password.clone(), None),
+                    Some(AuthData::KeyReference { key_id }) => (String::new(), Some(key_id.clone())),
+                    _ => (String::new(), keys.first().map(|k| k.base.id.clone())),
+                };
+                this.groups = groups;
+                this.keys = keys;
+                this.all_profiles = all_profiles;
+                this.selected_key_id = key_id;
+
+                if let Some(p) = existing {
+                    this.name_input.update(cx, |i, cx| i.set_value(p.name, cx));
+                    this.host_input.update(cx, |i, cx| i.set_value(p.host, cx));
+                    this.port_input
+                        .update(cx, |i, cx| i.set_value(p.port.to_string(), cx));
+                    this.username_input
+                        .update(cx, |i, cx| i.set_value(p.username, cx));
+                    this.selected_group_id = p.group_id;
+                    this.auth_method = p.auth_method;
+                    this.password_input.update(cx, |i, cx| i.set_value(pw_val, cx));
+                    if let Some(c) = p.color {
+                        this.color = c;
+                    }
+                    if let Some(d) = p.description {
+                        this.desc_input.update(cx, |i, cx| i.set_value(d, cx));
+                    }
+                    if let Some(wd) = p.working_dir {
+                        this.working_dir_input
+                            .update(cx, |i, cx| i.set_value(wd, cx));
+                    }
+                    if let Some(cmd) = p.command {
+                        this.command_input.update(cx, |i, cx| i.set_value(cmd, cx));
+                    }
+                    this.keep_alive = p.keep_alive;
+                    this.compression = p.compression;
+                    if p.env.is_some() {
+                        this.env_editor = cx.new(|cx| EnvVarEditor::new(p.env, cx));
+                    }
+                    if let Some(pr) = p.proxy {
+                        this.proxy_type = Some(pr.proxy_type);
+                        this.proxy_host_input
+                            .update(cx, |i, cx| i.set_value(pr.host, cx));
+                        this.proxy_port_input
+                            .update(cx, |i, cx| i.set_value(pr.port.to_string(), cx));
+                        if let Some(u) = pr.username {
+                            this.proxy_user_input
+                                .update(cx, |i, cx| i.set_value(u, cx));
+                        }
+                        if let Some(pw) = pr.password {
+                            this.proxy_pass_input
+                                .update(cx, |i, cx| i.set_value(pw, cx));
+                        }
+                    }
+                    this.jump_host_profile_id = p
+                        .jump_hosts
+                        .as_ref()
+                        .and_then(|jh| jh.first())
+                        .and_then(|first| first.profile_id.clone());
+                }
+                cx.notify();
+            },
+        );
+
         Self {
             editing_id,
             active_tab: ProfileTab::Basic,
-            groups,
-            keys,
-            all_profiles,
-            name_input: make_input(
-                "My Server",
-                existing.as_ref().map(|p| p.name.clone()).unwrap_or_default(),
-                false,
-                cx,
-            ),
-            host_input: make_input(
-                "192.168.1.10 or example.com",
-                existing.as_ref().map(|p| p.host.clone()).unwrap_or_default(),
-                false,
-                cx,
-            ),
-            port_input: make_input(
-                "22",
-                existing
-                    .as_ref()
-                    .map(|p| p.port.to_string())
-                    .unwrap_or_else(|| "22".to_string()),
-                false,
-                cx,
-            ),
-            username_input: make_input(
-                "root",
-                existing
-                    .as_ref()
-                    .map(|p| p.username.clone())
-                    .unwrap_or_else(|| "root".to_string()),
-                false,
-                cx,
-            ),
-            selected_group_id: existing.as_ref().and_then(|p| p.group_id.clone()),
-            auth_method: existing
-                .as_ref()
-                .map(|p| p.auth_method.clone())
-                .unwrap_or(AuthMethod::Password),
-            password_input: make_input("SSH password", pw_val, true, cx),
-            selected_key_id: key_id,
-            color: existing
-                .as_ref()
-                .and_then(|p| p.color.clone())
-                .unwrap_or_else(|| "#3b82f6".to_string()),
-            desc_input: make_input(
-                "Optional notes",
-                existing
-                    .as_ref()
-                    .and_then(|p| p.description.clone())
-                    .unwrap_or_default(),
-                false,
-                cx,
-            ),
-            working_dir_input: make_input(
-                "/var/www/app",
-                existing
-                    .as_ref()
-                    .and_then(|p| p.working_dir.clone())
-                    .unwrap_or_default(),
-                false,
-                cx,
-            ),
-            command_input: make_input(
-                "tmux attach || tmux",
-                existing
-                    .as_ref()
-                    .and_then(|p| p.command.clone())
-                    .unwrap_or_default(),
-                false,
-                cx,
-            ),
-            keep_alive: existing.as_ref().map(|p| p.keep_alive).unwrap_or(true),
-            compression: existing.as_ref().map(|p| p.compression).unwrap_or(false),
-            env_editor: cx.new(|cx| {
-                EnvVarEditor::new(existing.as_ref().and_then(|p| p.env.clone()), cx)
-            }),
-            proxy_type: proxy.as_ref().map(|pr| pr.proxy_type.clone()),
-            proxy_host_input: make_input(
-                "127.0.0.1",
-                proxy.as_ref().map(|pr| pr.host.clone()).unwrap_or_default(),
-                false,
-                cx,
-            ),
-            proxy_port_input: make_input(
-                "1080",
-                proxy
-                    .as_ref()
-                    .map(|pr| pr.port.to_string())
-                    .unwrap_or_else(|| "1080".to_string()),
-                false,
-                cx,
-            ),
-            proxy_user_input: make_input(
-                "Optional",
-                proxy.as_ref().and_then(|pr| pr.username.clone()).unwrap_or_default(),
-                false,
-                cx,
-            ),
-            proxy_pass_input: make_input(
-                "Optional",
-                proxy.as_ref().and_then(|pr| pr.password.clone()).unwrap_or_default(),
-                true,
-                cx,
-            ),
-            jump_host_profile_id: existing
-                .as_ref()
-                .and_then(|p| p.jump_hosts.as_ref())
-                .and_then(|jh| jh.first())
-                .and_then(|first| first.profile_id.clone()),
+            groups: Vec::new(),
+            keys: Vec::new(),
+            all_profiles: Vec::new(),
+            name_input: make_input("My Server", "", false, cx),
+            host_input: make_input("192.168.1.10 or example.com", "", false, cx),
+            port_input: make_input("22", "22", false, cx),
+            username_input: make_input("root", "root", false, cx),
+            selected_group_id: None,
+            auth_method: AuthMethod::Password,
+            password_input: make_input("SSH password", "", true, cx),
+            selected_key_id: None,
+            color: "#3b82f6".to_string(),
+            desc_input: make_input("Optional notes", "", false, cx),
+            working_dir_input: make_input("/var/www/app", "", false, cx),
+            command_input: make_input("tmux attach || tmux", "", false, cx),
+            keep_alive: true,
+            compression: false,
+            env_editor: cx.new(|cx| EnvVarEditor::new(None, cx)),
+            proxy_type: None,
+            proxy_host_input: make_input("127.0.0.1", "", false, cx),
+            proxy_port_input: make_input("1080", "1080", false, cx),
+            proxy_user_input: make_input("Optional", "", false, cx),
+            proxy_pass_input: make_input("Optional", "", true, cx),
+            jump_host_profile_id: None,
         }
     }
 
-    fn save(&self, cx: &mut Context<Self>) {
+    fn save(&mut self, cx: &mut Context<Self>) {
         let name = self.name_input.read(cx).value().trim().to_string();
         let host = self.host_input.read(cx).value().trim().to_string();
         let port_str = self.port_input.read(cx).value().trim().to_string();
@@ -305,70 +283,92 @@ impl SshProfileModal {
             }]
         });
 
-        let res = {
+        let editing_id = self.editing_id.clone();
+        let selected_group_id = self.selected_group_id.clone();
+        let auth_method = self.auth_method.clone();
+        let keep_alive = self.keep_alive;
+        let compression = self.compression;
+        let color = self.color.clone();
+        let (app_state, tokio_rt) = {
             let s = app_store(cx).read(cx);
-            if let Some(id) = &self.editing_id {
-                let req = UpdateSSHProfileRequest {
-                    name: Some(name),
-                    host: Some(host),
-                    port: Some(port),
-                    username: Some(username),
-                    group_id: Some(self.selected_group_id.clone()),
-                    auth_method: Some(self.auth_method.clone()),
-                    auth_data: Some(auth_data),
-                    timeout: None,
-                    keep_alive: Some(self.keep_alive),
-                    compression: Some(self.compression),
-                    proxy: Some(proxy),
-                    jump_hosts: Some(jump_hosts),
-                    color: Some(Some(self.color.clone())),
-                    description: Some((!desc.is_empty()).then_some(desc)),
-                    command: Some((!cmd.is_empty()).then_some(cmd)),
-                    working_dir: Some((!wd.is_empty()).then_some(wd)),
-                    env: Some(env),
-                };
-                s.tokio_rt
-                    .block_on(s.app_state.ssh_service.update_ssh_profile(id, req))
-                    .map(|_| ())
-            } else {
-                let req = CreateSSHProfileRequest {
-                    name,
-                    host,
-                    port: Some(port),
-                    username,
-                    group_id: self.selected_group_id.clone(),
-                    auth_method: self.auth_method.clone(),
-                    auth_data,
-                    timeout: Some(30),
-                    keep_alive: Some(self.keep_alive),
-                    compression: Some(self.compression),
-                    proxy,
-                    jump_hosts,
-                    color: Some(self.color.clone()),
-                    description: (!desc.is_empty()).then_some(desc),
-                    command: (!cmd.is_empty()).then_some(cmd),
-                    working_dir: (!wd.is_empty()).then_some(wd),
-                    env,
-                };
-                s.tokio_rt
-                    .block_on(s.app_state.ssh_service.create_ssh_profile(req))
-                    .map(|_| ())
-            }
+            (s.app_state.clone(), s.tokio_rt.clone())
         };
-
-        match res {
-            Ok(()) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Success, "SSH profile saved", cx);
-                    s.close_modal(cx);
-                });
-            }
-            Err(err) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Error, format!("Failed to save profile: {err}"), cx);
-                });
-            }
-        }
+        tokio_rt.spawn_to_gpui(
+            cx,
+            async move {
+                if let Some(id) = editing_id {
+                    let req = UpdateSSHProfileRequest {
+                        name: Some(name),
+                        host: Some(host),
+                        port: Some(port),
+                        username: Some(username),
+                        group_id: Some(selected_group_id),
+                        auth_method: Some(auth_method),
+                        auth_data: Some(auth_data),
+                        timeout: None,
+                        keep_alive: Some(keep_alive),
+                        compression: Some(compression),
+                        proxy: Some(proxy),
+                        jump_hosts: Some(jump_hosts),
+                        color: Some(Some(color)),
+                        description: Some((!desc.is_empty()).then_some(desc)),
+                        command: Some((!cmd.is_empty()).then_some(cmd)),
+                        working_dir: Some((!wd.is_empty()).then_some(wd)),
+                        env: Some(env),
+                    };
+                    app_state
+                        .ssh_service
+                        .update_ssh_profile(&id, req)
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                } else {
+                    let req = CreateSSHProfileRequest {
+                        name,
+                        host,
+                        port: Some(port),
+                        username,
+                        group_id: selected_group_id,
+                        auth_method,
+                        auth_data,
+                        timeout: Some(30),
+                        keep_alive: Some(keep_alive),
+                        compression: Some(compression),
+                        proxy,
+                        jump_hosts,
+                        color: Some(color),
+                        description: (!desc.is_empty()).then_some(desc),
+                        command: (!cmd.is_empty()).then_some(cmd),
+                        working_dir: (!wd.is_empty()).then_some(wd),
+                        env,
+                    };
+                    app_state
+                        .ssh_service
+                        .create_ssh_profile(req)
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                }
+            },
+            |_this, res, cx| match res {
+                Ok(()) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.bump_ssh_rev(cx);
+                        s.push_toast(ToastKind::Success, "SSH profile saved", cx);
+                        s.close_modal(cx);
+                    });
+                }
+                Err(err) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(
+                            ToastKind::Error,
+                            format!("Failed to save profile: {err}"),
+                            cx,
+                        );
+                    });
+                }
+            },
+        );
     }
 }
 

@@ -20,7 +20,7 @@ pub struct SyncQueue {
     /// Semaphore to limit max concurrent syncs (default: 1)
     semaphore: Arc<Semaphore>,
     /// Track currently syncing database IDs
-    in_progress: Arc<Mutex<Vec<String>>>,
+    in_progress: Arc<parking_lot::Mutex<Vec<String>>>,
 }
 
 impl SyncQueue {
@@ -29,18 +29,18 @@ impl SyncQueue {
         Self {
             pending: Arc::new(Mutex::new(VecDeque::new())),
             semaphore: Arc::new(Semaphore::new(max_concurrent)),
-            in_progress: Arc::new(Mutex::new(Vec::new())),
+            in_progress: Arc::new(parking_lot::Mutex::new(Vec::new())),
         }
     }
 
     /// Enqueue a sync request
     /// Returns true if enqueued, false if already in queue or in progress
     pub async fn enqueue(&self, request: SyncRequest) -> bool {
-        let in_progress = self.in_progress.lock().await;
-
-        // Check if already syncing this database
-        if in_progress.contains(&request.database_id) {
-            return false;
+        {
+            let in_progress = self.in_progress.lock();
+            if in_progress.contains(&request.database_id) {
+                return false;
+            }
         }
 
         let mut pending = self.pending.lock().await;
@@ -61,13 +61,15 @@ impl SyncQueue {
         let permit = self.semaphore.clone().try_acquire_owned().ok()?;
 
         // Mark as in progress
-        let mut in_progress = self.in_progress.lock().await;
-        if in_progress.contains(&database_id.to_string()) {
-            // Already in progress, release permit
-            drop(permit);
-            return None;
+        {
+            let mut in_progress = self.in_progress.lock();
+            if in_progress.iter().any(|id| id == database_id) {
+                drop(in_progress);
+                drop(permit);
+                return None;
+            }
+            in_progress.push(database_id.to_string());
         }
-        in_progress.push(database_id.to_string());
 
         // Remove from pending queue
         let mut pending = self.pending.lock().await;
@@ -82,8 +84,8 @@ impl SyncQueue {
 
     /// Check if a database is currently syncing
     pub async fn is_syncing(&self, database_id: &str) -> bool {
-        let in_progress = self.in_progress.lock().await;
-        in_progress.contains(&database_id.to_string())
+        let in_progress = self.in_progress.lock();
+        in_progress.iter().any(|id| id == database_id)
     }
 
     /// Get the number of pending sync requests
@@ -94,7 +96,7 @@ impl SyncQueue {
 
     /// Get the number of currently active syncs
     pub async fn active_count(&self) -> usize {
-        let in_progress = self.in_progress.lock().await;
+        let in_progress = self.in_progress.lock();
         in_progress.len()
     }
 }
@@ -103,21 +105,14 @@ impl SyncQueue {
 /// Automatically releases the sync slot when dropped
 pub struct SyncGuard {
     database_id: String,
-    in_progress: Arc<Mutex<Vec<String>>>,
+    in_progress: Arc<parking_lot::Mutex<Vec<String>>>,
     _permit: tokio::sync::OwnedSemaphorePermit,
 }
 
 impl Drop for SyncGuard {
     fn drop(&mut self) {
-        let database_id = self.database_id.clone();
-        let in_progress = self.in_progress.clone();
-
-        // Use block_on for synchronous drop
-        // This is safe because we're just updating a small mutex
-        crate::utils::spawn(async move {
-            let mut guard = in_progress.lock().await;
-            guard.retain(|id| id != &database_id);
-        });
+        let mut guard = self.in_progress.lock();
+        guard.retain(|id| id != &self.database_id);
     }
 }
 
@@ -156,13 +151,11 @@ mod tests {
         let guard2 = queue.acquire("db2").await;
         assert!(guard2.is_none());
 
-        // After dropping guard1, should be able to acquire again
+        // After dropping guard1, slot is released synchronously without waiting
         drop(guard1);
+        assert!(!queue.is_syncing("db1").await);
 
-        // Need to wait for async cleanup
-        tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
-
-        let guard3 = queue.acquire("db2").await;
+        let guard3 = queue.acquire("db1").await;
         assert!(guard3.is_some());
     }
 }

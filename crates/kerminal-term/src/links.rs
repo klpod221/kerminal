@@ -16,6 +16,25 @@ fn url_regex() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r#"https?://[^\s<>"'`]+"#).unwrap())
 }
 
+fn trim_url_trailing(mut s: &str) -> &str {
+    loop {
+        if let Some(stripped) = s.strip_suffix(['.', ',', ';', ':']) {
+            s = stripped;
+            continue;
+        }
+        if s.ends_with(')') && s.matches(')').count() > s.matches('(').count() {
+            s = &s[..s.len() - 1];
+            continue;
+        }
+        if s.ends_with(']') && s.matches(']').count() > s.matches('[').count() {
+            s = &s[..s.len() - 1];
+            continue;
+        }
+        break;
+    }
+    s
+}
+
 /// Finds a clickable HTTP(S) URL on `line_text` covering character column `col`.
 pub fn find_url_at_col(line_text: &str, col: usize) -> Option<DetectedUrl> {
     if line_text.is_empty() {
@@ -23,9 +42,7 @@ pub fn find_url_at_col(line_text: &str, col: usize) -> Option<DetectedUrl> {
     }
 
     for m in url_regex().find_iter(line_text) {
-        let trimmed = m
-            .as_str()
-            .trim_end_matches(|c| matches!(c, '.' | ',' | ';' | ':' | ')' | ']'));
+        let trimmed = trim_url_trailing(m.as_str());
         if trimmed.is_empty() {
             continue;
         }
@@ -56,5 +73,15 @@ mod tests {
         assert_eq!(found.end_col, 40);
         assert!(find_url_at_col(line, 1).is_none());
         assert!(find_url_at_col(line, 40).is_none());
+    }
+
+    #[test]
+    fn preserves_balanced_parentheses_in_urls() {
+        let line = "(see https://en.wikipedia.org/wiki/Rust_(programming_language)).";
+        let found = find_url_at_col(line, 10).expect("should find wikipedia URL");
+        assert_eq!(
+            found.url,
+            "https://en.wikipedia.org/wiki/Rust_(programming_language)"
+        );
     }
 }

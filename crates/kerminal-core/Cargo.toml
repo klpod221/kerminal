@@ -15,21 +15,22 @@ wrong_self_convention = "allow"
 double_must_use = "allow"
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde = { workspace = true }
+serde_json.workspace = true
 thiserror = "1.0"
 tokio.workspace = true
 tokio-util = "0.7"
+parking_lot.workspace = true
 uuid = { version = "1", features = ["v4"] }
 russh = "0.45"
 russh-keys = "0.45"
 russh-config = "0.54"
 russh-sftp = "2"
 portable-pty = "0.9"
-chrono = { version = "0.4", features = ["serde"] }
+chrono.workspace = true
 async-trait = "0.1"
 anyhow = "1.0"
-regex = "1.5"
+regex.workspace = true
 gethostname = "0.4"
 dirs = "5.0"
 
@@ -53,6 +54,8 @@ base64 = "0.22"
 pbkdf2 = "0.12"
 hmac = "0.12"
 sha2 = "0.10"
+zeroize = { version = "1.9", features = ["derive"] }
+ed25519-dalek = "2"
 
 # Keychain integration
 keyring = "2.3"
@@ -61,7 +64,9 @@ keyring = "2.3"
 futures = "0.3"
 reqwest = { version = "0.12.25", features = ["json", "rustls-tls"] }
 semver = "1.0"
-log = "0.4.29"
+log.workspace = true
+tempfile = "3"
+percent-encoding = "2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg = "0.52"

@@ -295,6 +295,10 @@ impl PanelLayout {
             return self.reorder_tab(from_panel_id, from_idx, to_idx);
         }
 
+        if self.find_panel(to_panel_id).is_none() {
+            return false;
+        }
+
         let moved_tab = {
             let Some(src) = self.find_panel_mut(from_panel_id) else {
                 return false;
@@ -621,5 +625,17 @@ mod tests {
         assert_eq!(layout.adjacent_panel_id("p1", true).as_deref(), Some("p2"));
         assert_eq!(layout.adjacent_panel_id("p2", true).as_deref(), Some("p1"));
         assert_eq!(layout.adjacent_panel_id("p1", false).as_deref(), Some("p2"));
+    }
+
+    #[test]
+    fn move_tab_missing_target_preserves_tab() {
+        let mut layout = PanelLayout::Panel(sample_panel(
+            "p1",
+            vec![sample_tab("t1", "b1"), sample_tab("t2", "b2")],
+        ));
+        assert!(!layout.move_tab("p1", "t1", "nonexistent", None));
+        let p1 = layout.find_panel("p1").unwrap();
+        assert_eq!(p1.tabs.len(), 2);
+        assert_eq!(p1.tabs[0].id, "t1");
     }
 }

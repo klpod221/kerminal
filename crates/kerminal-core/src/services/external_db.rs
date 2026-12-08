@@ -4,7 +4,6 @@
 use crate::database::encryption::ExternalDbEncryptor;
 use crate::database::providers::{MongoDBProvider, MySQLProvider, PostgreSQLProvider};
 use crate::database::service::DatabaseService;
-use crate::database::traits_sync::SyncTarget;
 use crate::events::CoreEventEmitter;
 use crate::models::sync::external_db::{
     AddExternalDatabaseRequest, DatabaseType, ExternalDatabaseConfig, ExternalDatabaseWithDetails,
@@ -183,42 +182,32 @@ impl ExternalDbService {
             request.connection_details
         };
 
+        drop(database_service);
+
         let connection_string = connection_details.to_connection_string(&request.db_type);
 
         match request.db_type {
             DatabaseType::MySQL => {
-                let mut provider = MySQLProvider::new(connection_string);
+                let provider = MySQLProvider::new(connection_string);
                 provider
-                    .connect()
+                    .ping_without_ddl()
                     .await
-                    .map_err(|e| format!("MySQL connection failed: {}", e))?;
-                provider
-                    .test_connection()
-                    .await
-                    .map_err(|e| format!("MySQL test failed: {}", e))?;
+                    .map_err(|e| format!("MySQL connection test failed: {}", e))?;
             }
             DatabaseType::PostgreSQL => {
-                let mut provider = PostgreSQLProvider::new(connection_string);
+                let provider = PostgreSQLProvider::new(connection_string);
                 provider
-                    .connect()
+                    .ping_without_ddl()
                     .await
-                    .map_err(|e| format!("PostgreSQL connection failed: {}", e))?;
-                provider
-                    .test_connection()
-                    .await
-                    .map_err(|e| format!("PostgreSQL test failed: {}", e))?;
+                    .map_err(|e| format!("PostgreSQL connection test failed: {}", e))?;
             }
             DatabaseType::MongoDB => {
                 let database_name = connection_details.database_name.clone();
-                let mut provider = MongoDBProvider::new(connection_string, database_name);
+                let provider = MongoDBProvider::new(connection_string, database_name);
                 provider
-                    .connect()
+                    .ping_without_ddl()
                     .await
-                    .map_err(|e| format!("MongoDB connection failed: {}", e))?;
-                provider
-                    .test_connection()
-                    .await
-                    .map_err(|e| format!("MongoDB test failed: {}", e))?;
+                    .map_err(|e| format!("MongoDB connection test failed: {}", e))?;
             }
         }
 

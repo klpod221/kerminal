@@ -149,13 +149,11 @@ impl ExternalDatabaseModal {
             return Err("Host is required.".into());
         }
         let port_str = self.port_input.read(cx).value().trim().to_string();
-        let port: u16 = if port_str.is_empty() {
-            0
-        } else {
-            port_str
-                .parse()
-                .map_err(|_| "Port must be a valid number (0-65535).".to_string())?
-        };
+        let port: u16 = port_str
+            .parse::<u16>()
+            .ok()
+            .filter(|&p| p >= 1)
+            .ok_or_else(|| "Port must be a valid number (1-65535).".to_string())?;
         let database_name = self.db_name_input.read(cx).value().trim().to_string();
         if database_name.is_empty() {
             return Err("Database name is required.".into());
@@ -188,7 +186,7 @@ impl ExternalDatabaseModal {
     }
 
     fn test_connection(&mut self, cx: &mut Context<Self>) {
-        if self.testing {
+        if self.loading || self.testing {
             return;
         }
         let details = match self.collect_details(cx) {
@@ -239,7 +237,7 @@ impl ExternalDatabaseModal {
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
-        if self.saving {
+        if self.loading || self.saving {
             return;
         }
         let (name, details) = match self.collect_details(cx) {

@@ -48,9 +48,9 @@ pub async fn execute_search(
     let escaped_query = escape_shell_arg(query);
     let escaped_path = escape_shell_arg(path);
 
-    // Use grep with line buffering, recursive, binary-skip (-I), line number (-n), filename (-H)
+    // Use `--` before path so paths starting with `-` are never interpreted as grep flags.
     let command = format!(
-        "grep -rInH -m {} -e {} {}",
+        "grep -rInH -m {} -e {} -- {}",
         limit, escaped_query, escaped_path
     );
 
@@ -62,33 +62,37 @@ pub async fn execute_search(
         })?;
 
     // Read stdout with bounded buffer and timeout
-    let output_future = async {
+    let buffer_res = {
         let mut stdout = channel.make_reader();
-        let mut buffer = Vec::new();
-        let mut chunk = [0u8; 8192];
+        let output_future = async {
+            let mut buffer = Vec::new();
+            let mut chunk = [0u8; 8192];
 
-        loop {
-            let n = stdout.read(&mut chunk).await.map_err(|e| SftpError::Other {
-                message: format!("Failed to read search output: {}", e),
-            })?;
+            loop {
+                let n = stdout.read(&mut chunk).await.map_err(|e| SftpError::Other {
+                    message: format!("Failed to read search output: {}", e),
+                })?;
 
-            if n == 0 {
-                break;
+                if n == 0 {
+                    break;
+                }
+
+                let to_take = n.min(MAX_SEARCH_OUTPUT_BYTES.saturating_sub(buffer.len()));
+                buffer.extend_from_slice(&chunk[..to_take]);
+
+                if buffer.len() >= MAX_SEARCH_OUTPUT_BYTES {
+                    break;
+                }
             }
 
-            let to_take = n.min(MAX_SEARCH_OUTPUT_BYTES.saturating_sub(buffer.len()));
-            buffer.extend_from_slice(&chunk[..to_take]);
+            Ok::<Vec<u8>, SftpError>(buffer)
+        };
 
-            if buffer.len() >= MAX_SEARCH_OUTPUT_BYTES {
-                break;
-            }
-        }
-
-        Ok::<Vec<u8>, SftpError>(buffer)
+        tokio::time::timeout(SEARCH_TIMEOUT, output_future).await
     };
+    let _ = channel.close().await;
 
-    let buffer = tokio::time::timeout(SEARCH_TIMEOUT, output_future)
-        .await
+    let buffer = buffer_res
         .map_err(|_| SftpError::Other {
             message: "Search timed out after 30 seconds".to_string(),
         })??;
@@ -101,18 +105,23 @@ pub async fn execute_search(
             break;
         }
 
-        // Parse line formatted as: filepath:line:content
-        let parts: Vec<&str> = line.splitn(3, ':').collect();
-        if parts.len() >= 3 {
-            let file_path = parts[0].to_string();
-            if let Ok(line_number) = parts[1].parse::<u64>() {
-                let content = parts[2].to_string();
-                results.push(SearchResult {
-                    file_path,
-                    line_number,
-                    content,
-                });
+        // Parse `<filepath>:<line>:<content>`; handle filenames containing `:` by finding the
+        // first `:<digits>:` separator.
+        let mut search_from = 0usize;
+        while let Some(rel_colon) = line[search_from..].find(':') {
+            let c1 = search_from + rel_colon;
+            let after_c1 = &line[c1 + 1..];
+            if let Some(rel_colon2) = after_c1.find(':') {
+                if let Ok(line_number) = after_c1[..rel_colon2].parse::<u64>() {
+                    results.push(SearchResult {
+                        file_path: line[..c1].to_string(),
+                        line_number,
+                        content: after_c1[rel_colon2 + 1..].to_string(),
+                    });
+                    break;
+                }
             }
+            search_from = c1 + 1;
         }
     }
 

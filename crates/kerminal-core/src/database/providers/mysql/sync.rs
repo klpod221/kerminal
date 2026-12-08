@@ -1,75 +1,18 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::Value;
 use sqlx::Row;
 use std::collections::HashMap;
 
 use crate::database::error::{DatabaseError, DatabaseResult};
+use crate::database::providers::sql_sync_common::{
+    normalize_datetime_value, to_camel_case, to_snake_case, validate_column_name,
+    validate_table_name,
+};
 
 use super::MySQLProvider;
-
-const ALLOWED_TABLES: &[&str] = &[
-    "ssh_profiles",
-    "ssh_groups",
-    "ssh_keys",
-    "ssh_tunnels",
-    "saved_commands",
-    "saved_command_groups",
-];
-
-fn validate_table_name(table: &str) -> DatabaseResult<()> {
-    if ALLOWED_TABLES.contains(&table) {
-        Ok(())
-    } else {
-        Err(DatabaseError::ValidationError(format!("Invalid table name: {}", table)))
-    }
-}
-
-fn to_snake_case(s: &str) -> String {
-    let mut result = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if ch.is_uppercase() {
-            if i > 0 {
-                result.push('_');
-            }
-            result.push(ch.to_lowercase().next().unwrap());
-        } else {
-            result.push(ch);
-        }
-    }
-    result
-}
-
-fn to_camel_case(s: &str) -> String {
-    let mut result = String::new();
-    let mut capitalize_next = false;
-    for ch in s.chars() {
-        if ch == '_' {
-            capitalize_next = true;
-        } else if capitalize_next {
-            for c in ch.to_uppercase() {
-                result.push(c);
-            }
-            capitalize_next = false;
-        } else {
-            result.push(ch);
-        }
-    }
-    result
-}
-
-fn convert_datetime_value(value: &Value) -> Value {
-    if let Some(s) = value.as_str() {
-        if s.contains('T') && (s.ends_with('Z') || s.contains('+') || s.contains('-')) {
-            if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
-                return Value::String(dt.format("%Y-%m-%d %H:%M:%S").to_string());
-            }
-        }
-    }
-    value.clone()
-}
 
 pub async fn push_records(
     provider: &MySQLProvider,
@@ -83,6 +26,10 @@ pub async fn push_records(
 
     let pool = provider.get_pool()?;
     let pool = pool.read().await;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| DatabaseError::TransactionFailed(e.to_string()))?;
 
     let mut count = 0;
 
@@ -91,24 +38,26 @@ pub async fn push_records(
             .as_object()
             .ok_or_else(|| DatabaseError::QueryFailed("Expected JSON object".to_string()))?;
 
-        let column_mapping: Vec<(String, String)> = obj
-            .keys()
-            .map(|k| (k.to_string(), to_snake_case(k)))
-            .collect();
+        let mut column_mapping: Vec<(String, String)> = Vec::with_capacity(obj.len());
+        for k in obj.keys() {
+            let db_col = to_snake_case(k);
+            validate_column_name(table, &db_col)?;
+            column_mapping.push((k.to_string(), db_col));
+        }
 
         let db_columns: Vec<String> = column_mapping
             .iter()
-            .map(|(_, db_col)| db_col.clone())
+            .map(|(_, db_col)| format!("`{}`", db_col))
             .collect();
         let placeholders: Vec<String> = (0..db_columns.len()).map(|_| "?".to_string()).collect();
-        let updates: Vec<String> = db_columns
+        let updates: Vec<String> = column_mapping
             .iter()
-            .filter(|c| c.as_str() != "id")
-            .map(|c| format!("{} = VALUES({})", c, c))
+            .filter(|(_, db_col)| db_col.as_str() != "id")
+            .map(|(_, db_col)| format!("`{}` = VALUES(`{}`)", db_col, db_col))
             .collect();
 
         let sql = format!(
-            "INSERT INTO {} ({}) VALUES ({}) ON DUPLICATE KEY UPDATE {}",
+            "INSERT INTO `{}` ({}) VALUES ({}) ON DUPLICATE KEY UPDATE {}",
             table,
             db_columns.join(", "),
             placeholders.join(", "),
@@ -118,17 +67,21 @@ pub async fn push_records(
         let mut query = sqlx::query(&sql);
         for (json_key, _) in &column_mapping {
             let value = &obj[json_key];
-            let converted_value = convert_datetime_value(value);
+            let converted_value = normalize_datetime_value(value);
             query = bind_value(query, &converted_value);
         }
 
         let _result = query
-            .execute(&*pool)
+            .execute(&mut *tx)
             .await
             .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
 
         count += 1;
     }
+
+    tx.commit()
+        .await
+        .map_err(|e| DatabaseError::TransactionFailed(e.to_string()))?;
 
     Ok(count)
 }
@@ -142,18 +95,18 @@ pub async fn pull_records(
     let pool = provider.get_pool()?;
     let pool = pool.read().await;
 
-    let sql = if let Some(_since_time) = since {
+    let sql = if since.is_some() {
         format!(
-            "SELECT * FROM {} WHERE updated_at > ? ORDER BY updated_at ASC",
+            "SELECT * FROM `{}` WHERE updated_at > ? ORDER BY updated_at ASC",
             table
         )
     } else {
-        format!("SELECT * FROM {} ORDER BY updated_at ASC", table)
+        format!("SELECT * FROM `{}` ORDER BY updated_at ASC", table)
     };
 
     let rows = if let Some(since_time) = since {
         sqlx::query(&sql)
-            .bind(since_time.to_rfc3339())
+            .bind(since_time.to_rfc3339_opts(SecondsFormat::Secs, true))
             .fetch_all(&*pool)
             .await
     } else {

@@ -4,5 +4,6 @@
 pub mod dangerous_commands;
 
 pub use dangerous_commands::{
-    detect_dangerous_command, CommandLineBuffer, DangerousCommandPattern, Severity,
+    detect_dangerous_command, split_lines_inclusive, CommandLineBuffer, DangerousCommandPattern,
+    Severity,
 };

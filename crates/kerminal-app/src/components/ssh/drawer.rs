@@ -66,69 +66,98 @@ impl SshProfileDrawer {
         drawer
     }
 
-    fn reload(&mut self, cx: &gpui::App) {
+    fn reload(&mut self, cx: &mut Context<Self>) {
         let (app_state, rt) = {
             let s = app_store(cx).read(cx);
             (s.app_state.clone(), s.tokio_rt.clone())
         };
-        if let Ok(list) = rt.block_on(app_state.ssh_service.get_ssh_profiles()) {
-            self.profiles = list;
-        }
-        if let Ok(list) = rt.block_on(app_state.ssh_service.get_ssh_groups()) {
-            self.groups = list;
-        }
-        if let Ok(hosts) = rt.block_on(parse_ssh_config(None)) {
-            self.config_hosts = hosts;
-        }
+        rt.spawn_to_gpui(
+            cx,
+            async move {
+                let profiles = app_state.ssh_service.get_ssh_profiles().await.ok();
+                let groups = app_state.ssh_service.get_ssh_groups().await.ok();
+                let hosts = parse_ssh_config(None).await.ok();
+                (profiles, groups, hosts)
+            },
+            |this, (profiles, groups, hosts), cx| {
+                if let Some(list) = profiles {
+                    this.profiles = list;
+                }
+                if let Some(list) = groups {
+                    this.groups = list;
+                }
+                if let Some(hosts) = hosts {
+                    this.config_hosts = hosts;
+                }
+                cx.notify();
+            },
+        );
     }
 
     pub(super) fn delete_profile(&mut self, id: &str, cx: &mut Context<Self>) {
-        let res = {
+        let id = id.to_string();
+        let (app_state, rt) = {
             let s = app_store(cx).read(cx);
-            s.tokio_rt
-                .block_on(s.app_state.ssh_service.delete_ssh_profile(id))
+            (s.app_state.clone(), s.tokio_rt.clone())
         };
-        match res {
-            Ok(()) => {
-                self.pending_delete_profile_id = None;
-                self.reload(cx);
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Info, "SSH profile deleted", cx);
-                });
-                cx.notify();
-            }
-            Err(err) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Error, format!("Delete failed: {err}"), cx);
-                });
-            }
-        }
+        rt.spawn_to_gpui(
+            cx,
+            async move {
+                app_state
+                    .ssh_service
+                    .delete_ssh_profile(&id)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            |this, res, cx| match res {
+                Ok(()) => {
+                    this.pending_delete_profile_id = None;
+                    this.reload(cx);
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Info, "SSH profile deleted", cx);
+                    });
+                    cx.notify();
+                }
+                Err(err) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Error, format!("Delete failed: {err}"), cx);
+                    });
+                }
+            },
+        );
     }
 
     pub(super) fn delete_group(&mut self, id: &str, cx: &mut Context<Self>) {
-        let res = {
+        let id = id.to_string();
+        let (app_state, rt) = {
             let s = app_store(cx).read(cx);
-            s.tokio_rt.block_on(
-                s.app_state
-                    .ssh_service
-                    .delete_ssh_group(id, DeleteGroupAction::MoveToUngrouped),
-            )
+            (s.app_state.clone(), s.tokio_rt.clone())
         };
-        match res {
-            Ok(()) => {
-                self.pending_delete_group_id = None;
-                self.reload(cx);
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Info, "SSH group deleted", cx);
-                });
-                cx.notify();
-            }
-            Err(err) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Error, format!("Delete failed: {err}"), cx);
-                });
-            }
-        }
+        rt.spawn_to_gpui(
+            cx,
+            async move {
+                app_state
+                    .ssh_service
+                    .delete_ssh_group(&id, DeleteGroupAction::MoveToUngrouped)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            |this, res, cx| match res {
+                Ok(()) => {
+                    this.pending_delete_group_id = None;
+                    this.reload(cx);
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Info, "SSH group deleted", cx);
+                    });
+                    cx.notify();
+                }
+                Err(err) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Error, format!("Delete failed: {err}"), cx);
+                    });
+                }
+            },
+        );
     }
 
     pub(super) fn import_config_host(&mut self, host: &SSHConfigHost, cx: &mut Context<Self>) {
@@ -155,29 +184,38 @@ impl SshProfileDrawer {
             working_dir: None,
             env: None,
         };
-        let res = {
+        let (app_state, rt) = {
             let s = app_store(cx).read(cx);
-            s.tokio_rt
-                .block_on(s.app_state.ssh_service.create_ssh_profile(req))
+            (s.app_state.clone(), s.tokio_rt.clone())
         };
-        match res {
-            Ok(created) => {
-                self.reload(cx);
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(
-                        ToastKind::Success,
-                        format!("Imported '{}' — edit auth if needed", created.name),
-                        cx,
-                    );
-                });
-                cx.notify();
-            }
-            Err(err) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Error, format!("Import failed: {err}"), cx);
-                });
-            }
-        }
+        rt.spawn_to_gpui(
+            cx,
+            async move {
+                app_state
+                    .ssh_service
+                    .create_ssh_profile(req)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            |this, res, cx| match res {
+                Ok(created) => {
+                    this.reload(cx);
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(
+                            ToastKind::Success,
+                            format!("Imported '{}' — edit auth if needed", created.name),
+                            cx,
+                        );
+                    });
+                    cx.notify();
+                }
+                Err(err) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Error, format!("Import failed: {err}"), cx);
+                    });
+                }
+            },
+        );
     }
 }
 

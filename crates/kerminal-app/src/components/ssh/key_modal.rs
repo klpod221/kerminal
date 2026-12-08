@@ -16,57 +16,54 @@ pub struct SshKeyModal {
     key_input: Entity<TextInput>,
     passphrase_input: Entity<TextInput>,
     desc_input: Entity<TextInput>,
+    saving: bool,
 }
 
 impl SshKeyModal {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let editing_id = app_store(cx).read(cx).editing_ssh_key_id.clone();
-        let existing = editing_id.as_ref().and_then(|id| {
-            let s = app_store(cx).read(cx);
-            s.tokio_rt.block_on(async {
-                let ks = s.app_state.ssh_key_service.lock().await;
-                ks.get_ssh_key(id).await.ok()
-            })
-        });
-
-        let name_val = existing.as_ref().map(|k| k.name.clone()).unwrap_or_default();
-        let key_val = existing
-            .as_ref()
-            .map(|k| k.private_key.clone())
-            .unwrap_or_default();
-        let pass_val = existing
-            .as_ref()
-            .and_then(|k| k.passphrase.clone())
-            .unwrap_or_default();
-        let desc_val = existing
-            .as_ref()
-            .and_then(|k| k.description.clone())
-            .unwrap_or_default();
 
         let name_input = cx.new(|cx| {
-            let mut t = TextInput::new("My Ed25519 Key", cx).with_on_event(|action, _, cx| {
+            TextInput::new("My Ed25519 Key", cx).with_on_event(|action, _, cx| {
                 if matches!(action, TextInputAction::Escape) {
                     app_store(cx).update(cx, |s, cx| s.close_modal(cx));
                 }
-            });
-            t.set_value(name_val, cx);
-            t
+            })
         });
         let key_input = cx.new(|cx| {
-            let mut t = TextInput::new("Paste private key PEM or Browse file...", cx);
-            t.set_value(key_val, cx);
-            t
+            TextInput::new("Paste private key PEM or Browse file...", cx).multiline(true)
         });
-        let passphrase_input = cx.new(|cx| {
-            let mut t = TextInput::new("Optional passphrase", cx).password(true);
-            t.set_value(pass_val, cx);
-            t
-        });
-        let desc_input = cx.new(|cx| {
-            let mut t = TextInput::new("Optional description", cx);
-            t.set_value(desc_val, cx);
-            t
-        });
+        let passphrase_input =
+            cx.new(|cx| TextInput::new("Optional passphrase", cx).password(true));
+        let desc_input = cx.new(|cx| TextInput::new("Optional description", cx));
+
+        if let Some(id) = editing_id.clone() {
+            let (app_state, tokio_rt) = {
+                let s = app_store(cx).read(cx);
+                (s.app_state.clone(), s.tokio_rt.clone())
+            };
+            tokio_rt.spawn_to_gpui(
+                cx,
+                async move {
+                    let ks = app_state.ssh_key_service.lock().await;
+                    ks.get_ssh_key(&id).await.ok()
+                },
+                |this, existing, cx| {
+                    if let Some(k) = existing {
+                        this.name_input.update(cx, |i, cx| i.set_value(k.name, cx));
+                        this.key_input
+                            .update(cx, |i, cx| i.set_value(k.private_key, cx));
+                        if let Some(p) = k.passphrase {
+                            this.passphrase_input.update(cx, |i, cx| i.set_value(p, cx));
+                        }
+                        if let Some(d) = k.description {
+                            this.desc_input.update(cx, |i, cx| i.set_value(d, cx));
+                        }
+                        cx.notify();
+                    }
+                },
+            );
+        }
 
         Self {
             editing_id,
@@ -74,35 +71,61 @@ impl SshKeyModal {
             key_input,
             passphrase_input,
             desc_input,
+            saving: false,
         }
     }
 
     fn browse_file(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = rfd::FileDialog::new()
-            .set_title("Select Private Key File")
-            .pick_file()
-        else {
-            return;
-        };
-        match std::fs::read_to_string(&path) {
-            Ok(content) => {
-                self.key_input.update(cx, |t, cx| t.set_value(content, cx));
-                if self.name_input.read(cx).value().trim().is_empty() {
-                    if let Some(fname) = path.file_name().and_then(|n| n.to_str()) {
-                        self.name_input
-                            .update(cx, |t, cx| t.set_value(fname.to_string(), cx));
+        let tokio_rt = app_store(cx).read(cx).tokio_rt.clone();
+        tokio_rt.spawn_to_gpui(
+            cx,
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let path = rfd::FileDialog::new()
+                        .set_title("Select Private Key File")
+                        .pick_file()?;
+                    let fname = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(ToOwned::to_owned);
+                    let res = std::fs::read_to_string(&path).map_err(|e| e.to_string());
+                    Some((fname, res))
+                })
+                .await
+                .ok()
+                .flatten()
+            },
+            |this, maybe, cx| {
+                let Some((fname, res)) = maybe else {
+                    return;
+                };
+                match res {
+                    Ok(content) => {
+                        this.key_input.update(cx, |t, cx| t.set_value(content, cx));
+                        if this.name_input.read(cx).value().trim().is_empty() {
+                            if let Some(fname) = fname {
+                                this.name_input.update(cx, |t, cx| t.set_value(fname, cx));
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        app_store(cx).update(cx, |s, cx| {
+                            s.push_toast(
+                                ToastKind::Error,
+                                format!("Failed to read file: {err}"),
+                                cx,
+                            );
+                        });
                     }
                 }
-            }
-            Err(err) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Error, format!("Failed to read file: {err}"), cx);
-                });
-            }
-        }
+            },
+        );
     }
 
-    fn save(&self, cx: &mut Context<Self>) {
+    fn save(&mut self, cx: &mut Context<Self>) {
+        if self.saving {
+            return;
+        }
         let name = self.name_input.read(cx).value().trim().to_string();
         let private_key = self.key_input.read(cx).value().trim().to_string();
         let pass = self.passphrase_input.read(cx).value().to_string();
@@ -115,53 +138,70 @@ impl SshKeyModal {
             return;
         }
 
-        let res = {
-            let s = app_store(cx).read(cx);
-            if let Some(id) = &self.editing_id {
-                let req = UpdateSSHKeyRequest {
-                    name: Some(name),
-                    description: Some((!desc.is_empty()).then_some(desc)),
-                    private_key: Some(private_key),
-                    public_key: None,
-                    passphrase: Some((!pass.is_empty()).then_some(pass)),
-                };
-                s.tokio_rt
-                    .block_on(async {
-                        let ks = s.app_state.ssh_key_service.lock().await;
-                        ks.update_ssh_key(id, req).await
-                    })
-                    .map(|_| ())
-            } else {
-                let req = CreateSSHKeyRequest {
-                    name,
-                    key_type: None,
-                    private_key,
-                    public_key: None,
-                    passphrase: (!pass.is_empty()).then_some(pass),
-                    description: (!desc.is_empty()).then_some(desc),
-                };
-                s.tokio_rt
-                    .block_on(async {
-                        let ks = s.app_state.ssh_key_service.lock().await;
-                        ks.create_ssh_key(req).await
-                    })
-                    .map(|_| ())
-            }
-        };
+        self.saving = true;
+        cx.notify();
 
-        match res {
-            Ok(()) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Success, "SSH key saved", cx);
-                    s.close_modal(cx);
-                });
-            }
-            Err(err) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Error, format!("Failed to save key: {err}"), cx);
-                });
-            }
-        }
+        let editing_id = self.editing_id.clone();
+        let (app_state, tokio_rt) = {
+            let s = app_store(cx).read(cx);
+            (s.app_state.clone(), s.tokio_rt.clone())
+        };
+        tokio_rt.spawn_to_gpui(
+            cx,
+            async move {
+                if let Some(id) = editing_id {
+                    let req = UpdateSSHKeyRequest {
+                        name: Some(name),
+                        description: Some((!desc.is_empty()).then_some(desc)),
+                        private_key: Some(private_key),
+                        public_key: None,
+                        passphrase: Some((!pass.is_empty()).then_some(pass)),
+                    };
+                    let ks = app_state.ssh_key_service.lock().await;
+                    ks.update_ssh_key(&id, req)
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                } else {
+                    let req = CreateSSHKeyRequest {
+                        name,
+                        key_type: None,
+                        private_key,
+                        public_key: None,
+                        passphrase: (!pass.is_empty()).then_some(pass),
+                        description: (!desc.is_empty()).then_some(desc),
+                    };
+                    let ks = app_state.ssh_key_service.lock().await;
+                    ks.create_ssh_key(req)
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                }
+            },
+            |this, res, cx| {
+                this.saving = false;
+                match res {
+                    Ok(()) => {
+                        this.key_input.update(cx, |t, cx| t.set_value("", cx));
+                        this.passphrase_input.update(cx, |t, cx| t.set_value("", cx));
+                        app_store(cx).update(cx, |s, cx| {
+                            s.push_toast(ToastKind::Success, "SSH key saved", cx);
+                            s.close_modal(cx);
+                        });
+                    }
+                    Err(err) => {
+                        app_store(cx).update(cx, |s, cx| {
+                            s.push_toast(
+                                ToastKind::Error,
+                                format!("Failed to save key: {err}"),
+                                cx,
+                            );
+                        });
+                        cx.notify();
+                    }
+                }
+            },
+        );
     }
 }
 

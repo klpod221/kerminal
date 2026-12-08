@@ -83,7 +83,8 @@ impl LocalTerminal {
         if let Some(command) = &self.local_config.command {
             if !command.is_empty() {
                 if shell.contains("zsh") || shell.contains("bash") || shell.ends_with("/sh") {
-                    let new_cmd = format!("{}; exec {} -l", command, shell);
+                    let escaped_shell = shell.replace('\'', "'\\''");
+                    let new_cmd = format!("{}; exec '{}' -l", command, escaped_shell);
                     cmd.arg("-c");
                     cmd.arg(&new_cmd);
                 } else {
@@ -99,12 +100,12 @@ impl LocalTerminal {
             }
         }
 
-        cmd.env("TERM", "xterm-256color");
-        cmd.env("COLORTERM", "truecolor");
-
         for (key, value) in std::env::vars() {
             cmd.env(&key, &value);
         }
+
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("COLORTERM", "truecolor");
 
         if let Some(env_vars) = &self.local_config.env_vars {
             for (key, value) in env_vars {
@@ -149,20 +150,21 @@ impl LocalTerminal {
 
     /// Disconnect from the terminal
     pub async fn disconnect(&mut self) -> Result<(), AppError> {
-        if let Some((_, mut child)) = self.pty_pair.take() {
-            if let Err(e) = child.kill() {
-                warn!("Failed to kill child process: {}", e);
-            }
+        self.writer_tx = None;
 
-            match child.wait() {
-                Ok(_) => {}
-                Err(e) => {
+        if let Some((pty_master, mut child)) = self.pty_pair.take() {
+            drop(pty_master);
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Err(e) = child.kill() {
+                    warn!("Failed to kill child process: {}", e);
+                }
+                if let Err(e) = child.wait() {
                     warn!("Failed to wait for child process: {}", e);
                 }
-            }
+            })
+            .await;
         }
 
-        self.writer_tx = None;
         self.state = TerminalState::Disconnected;
         Ok(())
     }
@@ -257,10 +259,34 @@ impl LocalTerminal {
                             }
                         }
                         Err(e) => {
-                            error!("Failed to read from PTY: {}", e);
-                            if let Some(ref em) = emitter {
-                                let error_msg = format!("PTY read error: {}", e);
-                                em.send_terminal_output(&terminal_id, error_msg.as_bytes());
+                            // On Linux/Unix, closing the slave side of a PTY yields EIO (errno 5).
+                            // Treat it as a normal shell exit so TerminalExited is delivered.
+                            #[cfg(unix)]
+                            let is_pty_eof = e.raw_os_error() == Some(5);
+                            #[cfg(not(unix))]
+                            let is_pty_eof = false;
+
+                            if is_pty_eof {
+                                if let Some(ref exit_sender) = exit_sender {
+                                    let _ = exit_sender.send(TerminalExited {
+                                        terminal_id: terminal_id.clone(),
+                                        exit_code: None,
+                                        reason: Some("user-closed".to_string()),
+                                    });
+                                }
+                            } else {
+                                error!("Failed to read from PTY: {}", e);
+                                if let Some(ref em) = emitter {
+                                    let error_msg = format!("PTY read error: {}", e);
+                                    em.send_terminal_output(&terminal_id, error_msg.as_bytes());
+                                }
+                                if let Some(ref exit_sender) = exit_sender {
+                                    let _ = exit_sender.send(TerminalExited {
+                                        terminal_id: terminal_id.clone(),
+                                        exit_code: None,
+                                        reason: Some(format!("read-error: {}", e)),
+                                    });
+                                }
                             }
                             break;
                         }
@@ -273,6 +299,17 @@ impl LocalTerminal {
             Err(AppError::terminal_error(
                 "Terminal not connected".to_string(),
             ))
+        }
+    }
+}
+
+impl Drop for LocalTerminal {
+    fn drop(&mut self) {
+        self.writer_tx = None;
+        if let Some((pty_master, mut child)) = self.pty_pair.take() {
+            drop(pty_master);
+            let _ = child.kill();
+            let _ = child.try_wait();
         }
     }
 }

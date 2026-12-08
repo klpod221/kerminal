@@ -33,7 +33,10 @@ pub fn parse_inline_markdown(text: &str) -> Vec<InlineSpan> {
         let next_bold = rest.find("**");
         let next_code = rest.find('`');
         let next_md_link = rest.find('[');
-        let next_http = rest.find("https://").or_else(|| rest.find("http://"));
+        let next_http = [rest.find("https://"), rest.find("http://")]
+            .into_iter()
+            .flatten()
+            .min();
 
         let earliest = [next_bold, next_code, next_md_link, next_http]
             .into_iter()
@@ -150,7 +153,7 @@ fn render_inline_spans(
                 let cb = on_open_url.clone();
                 row = row.child(
                     div()
-                        .id((id_prefix, row_idx * 100 + idx))
+                        .id((id_prefix, row_idx * 10_000 + idx))
                         .flex()
                         .items_center()
                         .gap_1()
@@ -246,5 +249,18 @@ mod tests {
             label: "v3.0.0...v3.0.1".into(),
             url: "https://github.com/klpod221/kerminal/compare/v3.0.0...v3.0.1".into(),
         }));
+    }
+
+    #[test]
+    fn parses_http_before_https_in_order() {
+        let spans = parse_inline_markdown("first http://a.example then https://b.example");
+        assert!(matches!(
+            &spans[1],
+            InlineSpan::Link { url, .. } if url == "http://a.example"
+        ));
+        assert!(matches!(
+            &spans[3],
+            InlineSpan::Link { url, .. } if url == "https://b.example"
+        ));
     }
 }

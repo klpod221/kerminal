@@ -4,7 +4,6 @@
 mod engine;
 mod manager;
 mod queue;
-pub mod resolver;
 mod scheduler;
 mod serializer;
 
@@ -37,11 +36,12 @@ impl SyncService {
             database_service.clone(),
             sync_manager.clone(),
         ));
+        let sync_queue = Arc::new(SyncQueue::new(1)); // Max 1 concurrent sync
         let sync_scheduler = Arc::new(SyncScheduler::new(
             database_service.clone(),
             sync_engine.clone(),
+            sync_queue.clone(),
         ));
-        let sync_queue = Arc::new(SyncQueue::new(1)); // Max 1 concurrent sync
 
         Self {
             database_service,
@@ -242,13 +242,6 @@ impl SyncService {
     /// Enable auto-sync for a database
     pub async fn enable_auto_sync(&self, database_id: &str) -> DatabaseResult<()> {
         let db_service = self.database_service.lock().await;
-        let master_password_manager = db_service.get_master_password_manager_arc();
-        drop(db_service);
-
-        let _encryptor =
-            crate::database::encryption::ExternalDbEncryptor::new(master_password_manager);
-
-        let db_service = self.database_service.lock().await;
         let local_db = db_service.get_local_database();
         let config = local_db
             .read()
@@ -285,13 +278,6 @@ impl SyncService {
     /// Disable auto-sync for a database
     pub async fn disable_auto_sync(&self, database_id: &str) -> DatabaseResult<()> {
         let db_service = self.database_service.lock().await;
-        let master_password_manager = db_service.get_master_password_manager_arc();
-        drop(db_service);
-
-        let _encryptor =
-            crate::database::encryption::ExternalDbEncryptor::new(master_password_manager);
-
-        let db_service = self.database_service.lock().await;
         let local_db = db_service.get_local_database();
         let config = local_db
             .read()
@@ -323,6 +309,98 @@ impl SyncService {
         let _ = config; // Suppress unused warning
 
         self.sync_scheduler.disable_database(database_id).await
+    }
+
+    /// Resolve a manual sync conflict by applying the winning record locally and remotely (if connected)
+    pub async fn resolve_conflict(
+        &self,
+        conflict_id: &str,
+        strategy: crate::models::sync::ConflictResolutionStrategy,
+    ) -> DatabaseResult<()> {
+        use crate::models::sync::ConflictResolutionStrategy;
+        use chrono::{DateTime, Utc};
+
+        if matches!(strategy, ConflictResolutionStrategy::Manual) {
+            return Err(crate::database::error::DatabaseError::SyncError(
+                "Cannot resolve conflict with Manual strategy".to_string(),
+            ));
+        }
+
+        let (conflict, selected_db_id) = {
+            let db_service = self.database_service.lock().await;
+            let local_db = db_service.get_local_database();
+            let local_guard = local_db.read().await;
+            let unresolved = local_guard.get_unresolved_conflict_resolutions().await?;
+            let conflict = unresolved
+                .into_iter()
+                .find(|c| c.id == conflict_id)
+                .ok_or_else(|| {
+                    crate::database::error::DatabaseError::NotFound(format!(
+                        "Conflict resolution not found: {}",
+                        conflict_id
+                    ))
+                })?;
+            let selected_db_id = local_guard
+                .get_global_sync_settings()
+                .await?
+                .and_then(|s| s.selected_database_id);
+            (conflict, selected_db_id)
+        };
+
+        let parse_ts = |val: &serde_json::Value, camel: &str, snake: &str| -> Option<DateTime<Utc>> {
+            val.get(camel)
+                .or_else(|| val.get(snake))
+                .and_then(|v| v.as_str())
+                .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                .map(|dt| dt.with_timezone(&Utc))
+        };
+
+        let winner = match strategy {
+            ConflictResolutionStrategy::LocalWins => conflict.local_data.clone(),
+            ConflictResolutionStrategy::RemoteWins => conflict.remote_data.clone(),
+            ConflictResolutionStrategy::LastWriteWins => {
+                let l = parse_ts(&conflict.local_data, "updatedAt", "updated_at");
+                let r = parse_ts(&conflict.remote_data, "updatedAt", "updated_at");
+                match (l, r) {
+                    (Some(lt), Some(rt)) if lt >= rt => conflict.local_data.clone(),
+                    _ => conflict.remote_data.clone(),
+                }
+            }
+            ConflictResolutionStrategy::FirstWriteWins => {
+                let l = parse_ts(&conflict.local_data, "createdAt", "created_at");
+                let r = parse_ts(&conflict.remote_data, "createdAt", "created_at");
+                match (l, r) {
+                    (Some(lt), Some(rt)) if lt <= rt => conflict.local_data.clone(),
+                    _ => conflict.remote_data.clone(),
+                }
+            }
+            ConflictResolutionStrategy::Manual => unreachable!(),
+        };
+
+        {
+            let db_service = self.database_service.lock().await;
+            let local_db = db_service.get_local_database();
+            let local_guard = local_db.write().await;
+            if !winner.is_null() {
+                engine::apply_remote_record(&local_guard, &conflict.entity_type, &winner).await?;
+            }
+            local_guard
+                .resolve_conflict_resolution(conflict_id, strategy)
+                .await?;
+        }
+
+        if !winner.is_null() {
+            if let Some(db_id) = selected_db_id {
+                if self.sync_manager.is_connected(&db_id).await {
+                    let remote = self.sync_manager.get_provider(&db_id).await?;
+                    remote
+                        .push_records(&conflict.entity_type, vec![winner])
+                        .await?;
+                }
+            }
+        }
+
+        Ok(())
     }
 
     /// Get overall service statistics

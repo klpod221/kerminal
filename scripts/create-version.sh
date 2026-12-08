@@ -4,11 +4,11 @@
 # Written by klpod221 - github.com/klpod221
 # ------------------------------------------
 
-set -e
+set -euo pipefail
 
 SEPARATOR="=========================================="
 
-if [[ -z "$1" ]]; then
+if [[ $# -ne 1 || -z "${1:-}" ]]; then
     echo "Usage: $0 <tag-name>"
     echo "Example: $0 v2.1.3"
     exit 1
@@ -44,7 +44,7 @@ echo "  Committing Version Update"
 echo "$SEPARATOR"
 echo ""
 
-git add .
+git add Cargo.toml Cargo.lock packaging/aur/kerminal/PKGBUILD packaging/aur/kerminal-bin/PKGBUILD
 
 # Check if there are any changes to commit
 if git diff --cached --quiet && git diff --quiet; then

@@ -59,24 +59,32 @@ impl MasterPasswordChangeModal {
             return;
         }
 
-        let res = {
+        let (app_state, tokio_rt) = {
             let s = app_store(cx).read(cx);
-            s.tokio_rt
-                .block_on(s.app_state.auth_service.change_master_password(old, new))
+            (s.app_state.clone(), s.tokio_rt.clone())
         };
-
-        match res {
-            Ok(()) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Success, "Master password updated", cx);
-                    s.close_modal(cx);
-                });
-            }
-            Err(err) => {
-                self.error_message = Some(err.to_string());
-                cx.notify();
-            }
-        }
+        tokio_rt.spawn_to_gpui(
+            cx,
+            async move {
+                app_state
+                    .auth_service
+                    .change_master_password(old, new)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            |this, res, cx| match res {
+                Ok(()) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Success, "Master password updated", cx);
+                        s.close_modal(cx);
+                    });
+                }
+                Err(err) => {
+                    this.error_message = Some(err);
+                    cx.notify();
+                }
+            },
+        );
     }
 }
 

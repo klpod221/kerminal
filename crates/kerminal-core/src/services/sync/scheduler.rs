@@ -11,12 +11,13 @@ use tokio::{
 
 use crate::database::{error::DatabaseResult, service::DatabaseService};
 use crate::models::sync::external_db::ExternalDatabaseConfig;
-use crate::services::sync::engine::SyncEngine;
+use crate::services::sync::{engine::SyncEngine, queue::SyncQueue};
 
 /// Scheduler for automatic synchronization
 pub struct SyncScheduler {
     database_service: Arc<Mutex<DatabaseService>>,
     sync_engine: Arc<SyncEngine>,
+    sync_queue: Arc<SyncQueue>,
     is_running: Arc<Mutex<bool>>,
     enabled_databases: Arc<Mutex<Vec<String>>>,
 }
@@ -25,10 +26,12 @@ impl SyncScheduler {
     pub fn new(
         database_service: Arc<Mutex<DatabaseService>>,
         sync_engine: Arc<SyncEngine>,
+        sync_queue: Arc<SyncQueue>,
     ) -> Self {
         Self {
             database_service,
             sync_engine,
+            sync_queue,
             is_running: Arc::new(Mutex::new(false)),
             enabled_databases: Arc::new(Mutex::new(Vec::new())),
         }
@@ -164,6 +167,10 @@ impl SyncScheduler {
 
     /// Execute a scheduled sync
     async fn execute_scheduled_sync(&self, config: &ExternalDatabaseConfig) -> DatabaseResult<()> {
+        let Some(_guard) = self.sync_queue.acquire(&config.base.id).await else {
+            return Ok(());
+        };
+
         let result = self.sync_engine.sync(config).await;
 
         match result {
@@ -180,6 +187,7 @@ impl SyncScheduler {
         Self {
             database_service: self.database_service.clone(),
             sync_engine: self.sync_engine.clone(),
+            sync_queue: self.sync_queue.clone(),
             is_running: self.is_running.clone(),
             enabled_databases: self.enabled_databases.clone(),
         }

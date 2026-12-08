@@ -154,7 +154,48 @@ fn named_fork_bomb_regex() -> &'static Regex {
     })
 }
 
-/// Checks if a raw command line matches any of the 9 dangerous command rules.
+/// Token-based check for `rm` invocations that combine recursive+force flags (possibly split across
+/// several flags such as `-r -f`) and target root/home/wildcards. Also handles `/bin/rm`, `\rm`,
+/// `sudo`, `env`, `command` prefixes.
+fn is_rm_recursive_force_on_root(command: &str) -> bool {
+    for segment in command.split([';', '&', '|']) {
+        let mut tokens = segment.split_whitespace().peekable();
+        while let Some(t) = tokens.peek() {
+            if matches!(*t, "sudo" | "env" | "command" | "nohup" | "doas") {
+                tokens.next();
+            } else {
+                break;
+            }
+        }
+        let Some(first) = tokens.next() else { continue };
+        let base = first.trim_start_matches('\\');
+        let base = base.rsplit('/').next().unwrap_or(base);
+        if base != "rm" {
+            continue;
+        }
+        let (mut recursive, mut force, mut root_target) = (false, false, false);
+        for tok in tokens {
+            if let Some(long) = tok.strip_prefix("--") {
+                match long {
+                    "recursive" => recursive = true,
+                    "force" => force = true,
+                    _ => {}
+                }
+            } else if let Some(short) = tok.strip_prefix('-') {
+                recursive |= short.contains(['r', 'R']);
+                force |= short.contains('f');
+            } else if matches!(tok, "/" | "/*" | "~" | "~/" | "~/*" | "*" | ".*" | "../") {
+                root_target = true;
+            }
+        }
+        if recursive && force && root_target {
+            return true;
+        }
+    }
+    false
+}
+
+/// Checks if a raw command line matches any of the dangerous command rules.
 pub fn detect_dangerous_command(raw_command_line: &str) -> Option<DangerousCommandPattern> {
     let trimmed = raw_command_line.trim();
     if trimmed.len() < 3 {
@@ -165,6 +206,10 @@ pub fn detect_dangerous_command(raw_command_line: &str) -> Option<DangerousComma
         if entry.regex.is_match(trimmed) {
             return Some(entry.meta.clone());
         }
+    }
+
+    if is_rm_recursive_force_on_root(trimmed) {
+        return Some(compiled_patterns()[0].meta.clone());
     }
 
     // Named fork bomb check (Rust `regex` has no backreferences)
@@ -192,6 +237,7 @@ const MAX_BUFFER_CHARS: usize = 4096;
 #[derive(Debug, Default)]
 pub struct CommandLineBuffer {
     buf: String,
+    char_count: usize,
     in_escape: bool,
     in_csi: bool,
 }
@@ -203,13 +249,15 @@ impl CommandLineBuffer {
 
     pub fn clear(&mut self) {
         self.buf.clear();
+        self.char_count = 0;
         self.in_escape = false;
         self.in_csi = false;
     }
 
     /// Feeds outgoing PTY bytes/chars into the line buffer.
     /// Returns `Some(trimmed_command)` when Enter (`\r` or `\n`) is encountered.
-    /// Caller should call `clear()` once the command is either sent or cancelled.
+    /// NOTE: processing stops at the first Enter; callers must feed multi-line input one line at a
+    /// time (see `split_lines_inclusive`). Caller should call `clear()` once the command is handled.
     pub fn push_input(&mut self, data: &str) -> Option<String> {
         for ch in data.chars() {
             if self.in_escape {
@@ -236,22 +284,27 @@ impl CommandLineBuffer {
                 '\x03' | '\x15' => {
                     // Ctrl+C or Ctrl+U clears the current line
                     self.buf.clear();
+                    self.char_count = 0;
                 }
                 '\x7f' | '\x08' => {
                     // Backspace
-                    self.buf.pop();
+                    if self.buf.pop().is_some() {
+                        self.char_count -= 1;
+                    }
                 }
                 '\r' | '\n' => {
                     let trimmed = self.buf.trim().to_string();
                     if trimmed.is_empty() {
                         self.buf.clear();
+                        self.char_count = 0;
                         return None;
                     }
                     return Some(trimmed);
                 }
                 c if !c.is_control() => {
-                    if self.buf.chars().count() < MAX_BUFFER_CHARS {
+                    if self.char_count < MAX_BUFFER_CHARS {
                         self.buf.push(c);
+                        self.char_count += 1;
                     }
                 }
                 _ => {}
@@ -259,6 +312,12 @@ impl CommandLineBuffer {
         }
         None
     }
+}
+
+/// Splits input into segments that each end at (and include) one `\r` or `\n`, so a multi-line
+/// paste can be inspected line by line.
+pub fn split_lines_inclusive(data: &str) -> impl Iterator<Item = &str> {
+    data.split_inclusive(['\r', '\n'])
 }
 
 #[cfg(test)]
@@ -294,6 +353,29 @@ mod tests {
         for safe in ["ls -la", "rm -rf ./target", "git status", "cargo test"] {
             assert!(detect_dangerous_command(safe).is_none(), "false positive: {safe}");
         }
+    }
+
+    #[test]
+    fn detects_separate_flags_and_path_variants() {
+        for cmd in ["rm -r -f /", "/bin/rm -rf /", "\\rm -rf ~", "env rm -fr *", "echo ok; rm -r -f /"] {
+            assert!(detect_dangerous_command(cmd).is_some(), "missed: {cmd}");
+        }
+    }
+
+    #[test]
+    fn multiline_input_is_inspected_per_line() {
+        let mut buf = CommandLineBuffer::new();
+        let mut found = None;
+        for seg in split_lines_inclusive("echo ok\nrm -rf /\n") {
+            if let Some(cmd) = buf.push_input(seg) {
+                if detect_dangerous_command(&cmd).is_some() {
+                    found = Some(cmd);
+                    break;
+                }
+                buf.clear();
+            }
+        }
+        assert_eq!(found.as_deref(), Some("rm -rf /"));
     }
 
     #[test]

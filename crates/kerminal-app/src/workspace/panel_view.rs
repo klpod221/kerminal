@@ -33,6 +33,15 @@ pub struct PanelManagerView {
     hovered_drop: Option<(String, DropEdge)>,
 }
 
+fn collect_split_ids(node: &PanelLayout, out: &mut std::collections::HashSet<String>) {
+    if let PanelLayout::Split { id, children, .. } = node {
+        out.insert(id.clone());
+        for child in children {
+            collect_split_ids(child, out);
+        }
+    }
+}
+
 impl PanelManagerView {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let ws = workspace_store(cx);
@@ -461,6 +470,12 @@ impl Render for PanelManagerView {
 
         let content = match layout {
             Some(tree) => {
+                let mut active_splits = std::collections::HashSet::new();
+                collect_split_ids(&tree, &mut active_splits);
+                self.split_bounds
+                    .borrow_mut()
+                    .retain(|id, _| active_splits.contains(id));
+
                 let count = tree.panel_count();
                 self.render_layout(
                     &tree,

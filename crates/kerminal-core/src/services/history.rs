@@ -12,13 +12,16 @@ use crate::utils::redaction::redact_secrets;
 use crate::models::terminal::TerminalType;
 use crate::services::ssh::SSHService;
 use crate::services::terminal::TerminalManager;
-use chrono::{DateTime, Utc};
+use chrono::DateTime;
 use russh::client::{Handler, Session};
 use russh_keys::key::PublicKey;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::RwLock;
+
+const MAX_HISTORY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_CACHED_TERMINALS: usize = 32;
 
 /// History manager for terminal command history
 pub struct HistoryManager {
@@ -38,6 +41,10 @@ impl HistoryManager {
             terminal_manager,
             ssh_service,
         }
+    }
+
+    pub async fn evict_terminal(&self, terminal_id: &str) {
+        self.history_cache.write().await.remove(terminal_id);
     }
 
     /// Load history for a terminal from shell history file
@@ -79,6 +86,11 @@ impl HistoryManager {
         // Even though local terminals share the same source file, they have separate cache entries
         {
             let mut cache = self.history_cache.write().await;
+            if cache.len() >= MAX_CACHED_TERMINALS && !cache.contains_key(terminal_id) {
+                if let Some(evict_key) = cache.keys().next().cloned() {
+                    cache.remove(&evict_key);
+                }
+            }
             cache.insert(terminal_id.to_string(), history.clone());
         }
 
@@ -90,20 +102,35 @@ impl HistoryManager {
         let home_dir = dirs::home_dir()
             .ok_or_else(|| AppError::config_error("Could not determine home directory"))?;
 
-        // Try zsh history first (more common on macOS)
         let zsh_history_path = home_dir.join(".zsh_history");
-        if zsh_history_path.exists() {
-            return self.parse_zsh_history(&zsh_history_path).await;
+        if tokio::fs::try_exists(&zsh_history_path).await.unwrap_or(false) {
+            return self.read_and_parse_local_history(&zsh_history_path).await;
         }
 
-        // Fall back to bash history
         let bash_history_path = home_dir.join(".bash_history");
-        if bash_history_path.exists() {
-            return self.parse_bash_history(&bash_history_path).await;
+        if tokio::fs::try_exists(&bash_history_path).await.unwrap_or(false) {
+            return self.read_and_parse_local_history(&bash_history_path).await;
         }
 
-        // No history file found
         Ok(Vec::new())
+    }
+
+    async fn read_and_parse_local_history(
+        &self,
+        path: &PathBuf,
+    ) -> Result<Vec<CommandHistoryEntry>, AppError> {
+        use tokio::io::AsyncReadExt;
+
+        let file = tokio::fs::File::open(path)
+            .await
+            .map_err(|e| AppError::General(format!("Failed to read history file: {}", e)))?;
+        let mut bytes = Vec::new();
+        file.take(MAX_HISTORY_BYTES as u64)
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(|e| AppError::General(format!("Failed to read history file: {}", e)))?;
+        let content = String::from_utf8_lossy(&bytes);
+        self.parse_history_content(&content, false).await
     }
 
     /// Load history from remote SSH server
@@ -151,122 +178,6 @@ impl HistoryManager {
                 "Terminal is not an SSH terminal".to_string(),
             )),
         }
-    }
-
-    /// Parse zsh history file
-    /// Zsh history format: `: <timestamp>:<duration>;<command>`
-    async fn parse_zsh_history(
-        &self,
-        path: &PathBuf,
-    ) -> Result<Vec<CommandHistoryEntry>, AppError> {
-        // Read file as bytes first to handle non-UTF8 encoding
-        let bytes = tokio::fs::read(path)
-            .await
-            .map_err(|e| AppError::General(format!("Failed to read zsh history: {}", e)))?;
-
-        // Try to decode as UTF-8, replacing invalid sequences
-        let content = String::from_utf8_lossy(&bytes);
-
-        let mut entries = Vec::new();
-        let mut index = 0;
-
-        for line in content.lines() {
-            // Skip empty lines
-            if line.trim().is_empty() {
-                continue;
-            }
-
-            // Zsh format: `: <timestamp>:<duration>;<command>`
-            if let Some(rest) = line.strip_prefix(": ") {
-                let parts: Vec<&str> = rest.splitn(2, ';').collect();
-                if parts.len() == 2 {
-                    let timestamp_part = parts[0];
-                    let command = parts[1].trim();
-
-                    // Skip lines with null bytes or other invalid characters
-                    if command.contains('\0') {
-                        continue;
-                    }
-
-                    // Parse timestamp (epoch seconds)
-                    let timestamp = timestamp_part
-                        .split(':')
-                        .next()
-                        .and_then(|ts| ts.parse::<i64>().ok())
-                        .map(|ts| DateTime::from_timestamp(ts, 0).unwrap_or_else(Utc::now));
-
-                    if !command.is_empty() {
-                        entries.push(CommandHistoryEntry {
-                            command: redact_secrets(command),
-                            timestamp,
-                            index,
-                        });
-                        index += 1;
-                    }
-                }
-            } else {
-                // Fallback: treat as simple command (for older zsh or non-extended format)
-                let command = line.trim();
-
-                // Skip lines with null bytes or other invalid characters
-                if command.contains('\0') {
-                    continue;
-                }
-
-                if !command.is_empty() {
-                    entries.push(CommandHistoryEntry {
-                        command: redact_secrets(command),
-                        timestamp: None,
-                        index,
-                    });
-                    index += 1;
-                }
-            }
-        }
-
-        // Reverse to get most recent first
-        entries.reverse();
-        Ok(entries)
-    }
-
-    /// Parse bash history file
-    /// Bash history format: one command per line (simple format)
-    async fn parse_bash_history(
-        &self,
-        path: &PathBuf,
-    ) -> Result<Vec<CommandHistoryEntry>, AppError> {
-        // Read file as bytes first to handle non-UTF8 encoding
-        let bytes = tokio::fs::read(path)
-            .await
-            .map_err(|e| AppError::General(format!("Failed to read bash history: {}", e)))?;
-
-        // Try to decode as UTF-8, replacing invalid sequences
-        let content = String::from_utf8_lossy(&bytes);
-
-        let mut entries = Vec::new();
-        let mut index = 0;
-
-        for line in content.lines() {
-            let command = line.trim();
-
-            // Skip lines with null bytes or other invalid characters
-            if command.contains('\0') {
-                continue;
-            }
-
-            if !command.is_empty() {
-                entries.push(CommandHistoryEntry {
-                    command: redact_secrets(command),
-                    timestamp: None, // Bash doesn't store timestamps by default
-                    index,
-                });
-                index += 1;
-            }
-        }
-
-        // Reverse to get most recent first
-        entries.reverse();
-        Ok(entries)
     }
 
     /// Get history for a terminal
@@ -463,25 +374,28 @@ impl HistoryManager {
             .await
             .map_err(|e| AppError::terminal_error(format!("Failed to execute command: {}", e)))?;
 
-        // Collect output from channel
+        // Collect output from channel with bounded size and timeout
         let mut output_bytes = Vec::new();
-        loop {
-            match channel.wait().await {
-                Some(russh::ChannelMsg::Data { data }) => {
-                    output_bytes.extend_from_slice(&data);
+        let read_fut = async {
+            loop {
+                match channel.wait().await {
+                    Some(russh::ChannelMsg::Data { data }) => {
+                        let remaining = MAX_HISTORY_BYTES.saturating_sub(output_bytes.len());
+                        if remaining == 0 {
+                            break;
+                        }
+                        let take = data.len().min(remaining);
+                        output_bytes.extend_from_slice(&data[..take]);
+                        if output_bytes.len() >= MAX_HISTORY_BYTES {
+                            break;
+                        }
+                    }
+                    Some(russh::ChannelMsg::Eof) | Some(russh::ChannelMsg::Close) | None => break,
+                    _ => {}
                 }
-                Some(russh::ChannelMsg::Eof) => {
-                    break;
-                }
-                Some(russh::ChannelMsg::Close) => {
-                    break;
-                }
-                None => {
-                    break;
-                }
-                _ => {}
             }
-        }
+        };
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(15), read_fut).await;
 
         // Close channel and session
         let _ = channel.close().await;
@@ -525,7 +439,7 @@ impl HistoryManager {
                         .split(':')
                         .next()
                         .and_then(|ts| ts.parse::<i64>().ok())
-                        .map(|ts| DateTime::from_timestamp(ts, 0).unwrap_or_else(Utc::now));
+                        .and_then(|ts| DateTime::from_timestamp(ts, 0));
 
                     if !command.is_empty() {
                         entries.push(CommandHistoryEntry {
@@ -580,14 +494,12 @@ impl Handler for RemoteCommandHandler {
         &mut self,
         server_public_key: &PublicKey,
     ) -> Result<bool, Self::Error> {
-        if !self.known_hosts_path.exists() {
-            return Ok(false);
-        }
-        
-        match russh_keys::check_known_hosts_path(&self.host, self.port, server_public_key, &self.known_hosts_path) {
-            Ok(true) => Ok(true),
-            _ => Ok(false),
-        }
+        Ok(crate::core::ssh_auth::is_known_host_key(
+            &self.host,
+            self.port,
+            server_public_key,
+            &self.known_hosts_path,
+        ))
     }
 
     async fn data(

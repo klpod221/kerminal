@@ -21,6 +21,7 @@ pub struct TerminalManager {
     database_service: Arc<Mutex<DatabaseService>>,
     ssh_key_service: Option<Arc<Mutex<SSHKeyService>>>,
     titles: Arc<RwLock<HashMap<String, String>>>,
+    created_at: Arc<RwLock<HashMap<String, chrono::DateTime<chrono::Utc>>>>,
 }
 
 impl TerminalManager {
@@ -33,6 +34,7 @@ impl TerminalManager {
             database_service,
             ssh_key_service: Some(ssh_key_service),
             titles: Arc::new(RwLock::new(HashMap::new())),
+            created_at: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -194,8 +196,16 @@ impl TerminalManager {
         });
 
         let emitter_clone = emitter.clone();
+        let terminals_exit = self.terminals.clone();
+        let titles_exit = self.titles.clone();
+        let created_exit = self.created_at.clone();
         crate::utils::spawn(async move {
             while let Some(exit_event) = exit_rx.recv().await {
+                let tid = exit_event.terminal_id.clone();
+                terminals_exit.write().await.remove(&tid);
+                titles_exit.write().await.remove(&tid);
+                created_exit.write().await.remove(&tid);
+
                 if let Some(emitter) = &emitter_clone {
                     emitter.emit_event(CoreEvent::TerminalExited {
                         terminal_id: exit_event.terminal_id,
@@ -218,17 +228,22 @@ impl TerminalManager {
             }
         });
 
+        let now = chrono::Utc::now();
         let terminal_info = TerminalInfo {
             id: terminal_id.clone(),
             config: request.config,
             state: terminal.get_state(),
-            created_at: chrono::Utc::now(),
+            created_at: now,
             title: request.title,
         };
 
         {
             let mut terminals = self.terminals.write().await;
             terminals.insert(terminal_id.clone(), Arc::new(Mutex::new(terminal)));
+        }
+        {
+            let mut created = self.created_at.write().await;
+            created.insert(terminal_id.clone(), now);
         }
 
         if let Some(title) = &terminal_info.title {
@@ -243,9 +258,12 @@ impl TerminalManager {
     }
 
     pub async fn write_to_terminal(&self, request: WriteTerminalRequest) -> Result<(), AppError> {
-        let terminals = self.terminals.read().await;
+        let terminal = {
+            let terminals = self.terminals.read().await;
+            terminals.get(&request.terminal_id).cloned()
+        };
 
-        if let Some(terminal) = terminals.get(&request.terminal_id) {
+        if let Some(terminal) = terminal {
             let mut terminal_guard = terminal.lock().await;
             terminal_guard.write(request.data.as_bytes()).await?;
             Ok(())
@@ -346,9 +364,12 @@ impl TerminalManager {
     }
 
     pub async fn resize_terminal(&self, request: ResizeTerminalRequest) -> Result<(), AppError> {
-        let terminals = self.terminals.read().await;
+        let terminal = {
+            let terminals = self.terminals.read().await;
+            terminals.get(&request.terminal_id).cloned()
+        };
 
-        if let Some(terminal) = terminals.get(&request.terminal_id) {
+        if let Some(terminal) = terminal {
             let mut terminal_guard = terminal.lock().await;
             terminal_guard.resize(request.cols, request.rows).await?;
             Ok(())
@@ -367,6 +388,10 @@ impl TerminalManager {
             let mut titles = self.titles.write().await;
             titles.remove(&terminal_id);
         }
+        {
+            let mut created = self.created_at.write().await;
+            created.remove(&terminal_id);
+        }
 
         if let Some(terminal) = terminal {
             let mut terminal_guard = terminal.lock().await;
@@ -377,18 +402,27 @@ impl TerminalManager {
     }
 
     pub async fn get_terminal_info(&self, terminal_id: String) -> Result<TerminalInfo, AppError> {
-        let terminals = self.terminals.read().await;
+        let terminal = {
+            let terminals = self.terminals.read().await;
+            terminals.get(&terminal_id).cloned()
+        };
 
-        if let Some(terminal) = terminals.get(&terminal_id) {
+        if let Some(terminal) = terminal {
             let terminal_guard = terminal.lock().await;
-            let titles = self.titles.read().await;
-            let title = titles.get(&terminal_id).cloned();
+            let title = self.titles.read().await.get(&terminal_id).cloned();
+            let created_at = self
+                .created_at
+                .read()
+                .await
+                .get(&terminal_id)
+                .copied()
+                .unwrap_or_else(chrono::Utc::now);
 
             Ok(TerminalInfo {
                 id: terminal_id,
                 config: terminal_guard.get_config().clone(),
                 state: terminal_guard.get_state(),
-                created_at: chrono::Utc::now(),
+                created_at,
                 title,
             })
         } else {
@@ -397,19 +431,27 @@ impl TerminalManager {
     }
 
     pub async fn list_terminals(&self) -> Result<Vec<TerminalInfo>, AppError> {
-        let terminals = self.terminals.read().await;
-        let mut terminal_infos = Vec::new();
+        let entries: Vec<(String, Arc<Mutex<TerminalWrapper>>)> = {
+            let terminals = self.terminals.read().await;
+            terminals.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+        };
+        let titles = self.titles.read().await.clone();
+        let created_map = self.created_at.read().await.clone();
+        let mut terminal_infos = Vec::with_capacity(entries.len());
 
-        for (terminal_id, terminal) in terminals.iter() {
+        for (terminal_id, terminal) in entries {
             let terminal_guard = terminal.lock().await;
-            let titles = self.titles.read().await;
-            let title = titles.get(terminal_id).cloned();
+            let title = titles.get(&terminal_id).cloned();
+            let created_at = created_map
+                .get(&terminal_id)
+                .copied()
+                .unwrap_or_else(chrono::Utc::now);
 
             terminal_infos.push(TerminalInfo {
-                id: terminal_id.clone(),
+                id: terminal_id,
                 config: terminal_guard.get_config().clone(),
                 state: terminal_guard.get_state(),
-                created_at: chrono::Utc::now(),
+                created_at,
                 title,
             });
         }

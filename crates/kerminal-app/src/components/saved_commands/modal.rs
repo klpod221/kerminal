@@ -28,65 +28,64 @@ pub struct SavedCommandModal {
 impl SavedCommandModal {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let editing_id = app_store(cx).read(cx).editing_saved_command_id.clone();
-        let (existing, groups) = {
-            let s = app_store(cx).read(cx);
-            let existing = editing_id.as_ref().and_then(|id| {
-                s.tokio_rt
-                    .block_on(s.app_state.saved_command_service.get_command(id))
-                    .ok()
-            });
-            let groups = s
-                .tokio_rt
-                .block_on(s.app_state.saved_command_service.get_groups())
-                .unwrap_or_default();
-            (existing, groups)
-        };
-
-        let name_val = existing.as_ref().map(|c| c.name.clone()).unwrap_or_default();
-        let desc_val = existing
-            .as_ref()
-            .and_then(|c| c.description.clone())
-            .unwrap_or_default();
-        let tags_val = existing
-            .as_ref()
-            .and_then(|c| c.tags.clone())
-            .unwrap_or_default();
-        let cmd_val = existing
-            .as_ref()
-            .map(|c| c.command.clone())
-            .unwrap_or_default();
-        let selected_group_id = existing.and_then(|c| c.group_id);
 
         let name_input = cx.new(|cx| {
-            let mut t = TextInput::new("e.g. Tail Nginx Logs", cx).with_on_event(|a, _, cx| {
+            TextInput::new("e.g. Tail Nginx Logs", cx).with_on_event(|a, _, cx| {
                 if matches!(a, TextInputAction::Escape) {
                     app_store(cx).update(cx, |s, cx| s.close_modal(cx));
                 }
-            });
-            t.set_value(name_val, cx);
-            t
+            })
         });
-        let desc_input = cx.new(|cx| {
-            let mut t = TextInput::new("Optional description", cx);
-            t.set_value(desc_val, cx);
-            t
-        });
-        let tags_input = cx.new(|cx| {
-            let mut t = TextInput::new("e.g. nginx, logs", cx);
-            t.set_value(tags_val, cx);
-            t
-        });
+        let desc_input = cx.new(|cx| TextInput::new("Optional description", cx));
+        let tags_input = cx.new(|cx| TextInput::new("e.g. nginx, logs", cx));
         let ent_save = cx.entity().clone();
         let command_editor = cx.new(|cx| {
-            CodeEditor::new(&cmd_val, "command.sh", cx).with_on_save(move |_, cx| {
+            CodeEditor::new("", "command.sh", cx).with_on_save(move |_, cx| {
                 ent_save.update(cx, |this, cx| this.save(cx));
             })
         });
 
+        let (app_state, tokio_rt) = {
+            let s = app_store(cx).read(cx);
+            (s.app_state.clone(), s.tokio_rt.clone())
+        };
+        let eid = editing_id.clone();
+        tokio_rt.spawn_to_gpui(
+            cx,
+            async move {
+                let existing = match eid {
+                    Some(ref id) => app_state.saved_command_service.get_command(id).await.ok(),
+                    None => None,
+                };
+                let groups = app_state
+                    .saved_command_service
+                    .get_groups()
+                    .await
+                    .unwrap_or_default();
+                (existing, groups)
+            },
+            |this, (existing, groups), cx| {
+                if let Some(c) = existing {
+                    this.selected_group_id = c.group_id;
+                    this.name_input.update(cx, |i, cx| i.set_value(c.name, cx));
+                    if let Some(desc) = c.description {
+                        this.desc_input.update(cx, |i, cx| i.set_value(desc, cx));
+                    }
+                    if let Some(tags) = c.tags {
+                        this.tags_input.update(cx, |i, cx| i.set_value(tags, cx));
+                    }
+                    this.command_editor
+                        .update(cx, |ed, cx| ed.reset_content(&c.command, cx));
+                }
+                this.groups = groups;
+                cx.notify();
+            },
+        );
+
         Self {
             editing_id,
-            groups,
-            selected_group_id,
+            groups: Vec::new(),
+            selected_group_id: None,
             name_input,
             desc_input,
             tags_input,
@@ -279,42 +278,44 @@ pub struct SavedCommandGroupModal {
 impl SavedCommandGroupModal {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let editing_id = app_store(cx).read(cx).editing_saved_command_group_id.clone();
-        let existing = editing_id.as_ref().and_then(|id| {
-            let s = app_store(cx).read(cx);
-            s.tokio_rt
-                .block_on(s.app_state.saved_command_service.get_group(id))
-                .ok()
-        });
-
-        let name_val = existing.as_ref().map(|g| g.name.clone()).unwrap_or_default();
-        let desc_val = existing
-            .as_ref()
-            .and_then(|g| g.description.clone())
-            .unwrap_or_default();
-        let color = existing
-            .and_then(|g| g.color)
-            .unwrap_or_else(|| "#3b82f6".to_string());
 
         let name_input = cx.new(|cx| {
-            let mut t = TextInput::new("Deployment", cx).with_on_event(|a, _, cx| {
+            TextInput::new("Deployment", cx).with_on_event(|a, _, cx| {
                 if matches!(a, TextInputAction::Escape) {
                     app_store(cx).update(cx, |s, cx| s.close_modal(cx));
                 }
-            });
-            t.set_value(name_val, cx);
-            t
+            })
         });
-        let desc_input = cx.new(|cx| {
-            let mut t = TextInput::new("Optional description", cx);
-            t.set_value(desc_val, cx);
-            t
-        });
+        let desc_input = cx.new(|cx| TextInput::new("Optional description", cx));
+
+        if let Some(id) = editing_id.clone() {
+            let (app_state, tokio_rt) = {
+                let s = app_store(cx).read(cx);
+                (s.app_state.clone(), s.tokio_rt.clone())
+            };
+            tokio_rt.spawn_to_gpui(
+                cx,
+                async move { app_state.saved_command_service.get_group(&id).await.ok() },
+                |this, existing, cx| {
+                    if let Some(g) = existing {
+                        this.name_input.update(cx, |i, cx| i.set_value(g.name, cx));
+                        if let Some(desc) = g.description {
+                            this.desc_input.update(cx, |i, cx| i.set_value(desc, cx));
+                        }
+                        if let Some(c) = g.color {
+                            this.color = c;
+                        }
+                        cx.notify();
+                    }
+                },
+            );
+        }
 
         Self {
             editing_id,
             name_input,
             desc_input,
-            color,
+            color: "#3b82f6".to_string(),
         }
     }
 

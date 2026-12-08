@@ -24,9 +24,14 @@ pub struct TerminalRegistry {
 
 impl TerminalRegistry {
     pub fn insert(&mut self, entry: RegisteredTerminal) {
-        self.by_backend_id
-            .insert(entry.backend_terminal_id.clone(), entry.tab_id.clone());
-        self.entries.insert(entry.tab_id.clone(), entry);
+        let backend_id = entry.backend_terminal_id.clone();
+        let tab_id = entry.tab_id.clone();
+        if let Some(old) = self.entries.insert(tab_id.clone(), entry) {
+            if old.backend_terminal_id != backend_id {
+                self.by_backend_id.remove(&old.backend_terminal_id);
+            }
+        }
+        self.by_backend_id.insert(backend_id, tab_id);
     }
 
     pub fn get_by_tab(&self, tab_id: &str) -> Option<&RegisteredTerminal> {

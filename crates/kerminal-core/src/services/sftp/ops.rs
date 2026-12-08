@@ -98,10 +98,10 @@ pub async fn list_directory(
     Ok(entries)
 }
 
-/// Stat a file or directory path
+/// Stat a file or directory path (does not follow symlinks so symlinks report accurately).
 pub async fn stat_path(sftp: &Arc<RawSftpSession>, path: &str) -> Result<FileEntry, SftpError> {
     let attrs = sftp
-        .stat(path)
+        .lstat(path)
         .await
         .map_err(|e| SftpError::from_russh_sftp(e, Some(path)))?
         .attrs;
@@ -172,13 +172,14 @@ pub async fn delete_path(
     path: &str,
     recursive: bool,
 ) -> Result<(), SftpError> {
+    // Use lstat so a symlink pointing to a directory is unlinked rather than deleting its target.
     let attrs = sftp
-        .stat(path)
+        .lstat(path)
         .await
         .map_err(|e| SftpError::from_russh_sftp(e, Some(path)))?
         .attrs;
 
-    let is_dir = attrs.is_dir();
+    let is_dir = !attrs.is_symlink() && attrs.is_dir();
 
     if !is_dir {
         sftp.remove(path)

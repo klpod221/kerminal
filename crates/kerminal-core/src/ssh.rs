@@ -7,5 +7,5 @@ pub use crate::models::ssh::{
     DeleteGroupAction, SSHConfigHost, SSHGroup, SSHKey, SSHProfile, UpdateSSHGroupRequest,
     UpdateSSHKeyRequest, UpdateSSHProfileRequest,
 };
-pub use crate::services::ssh::{SSHConnectionPool, SSHKeyService, SSHService};
+pub use crate::services::ssh::{SSHKeyService, SSHService};
 pub use crate::services::ssh_config_parser::parse_ssh_config;

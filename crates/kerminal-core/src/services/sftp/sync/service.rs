@@ -12,7 +12,9 @@ use crate::events::CoreEventEmitter;
 use crate::models::sftp::sync::{DiffEntry, DiffType, SyncDirection, SyncOperation};
 use crate::models::sync::SyncProgressEvent;
 use crate::services::sftp::service::SFTPService;
-use crate::services::sftp::sync::compare::{build_local_tree, build_remote_tree, compare_trees};
+use crate::services::sftp::sync::compare::{
+    build_local_tree, build_remote_tree, compare_trees, safe_join_relative,
+};
 
 /// Sync Service for comparing and synchronizing directories
 pub struct SyncService {
@@ -127,13 +129,17 @@ impl SyncService {
                 }
             }
 
-            let local_path = Path::new(&operation.local_path).join(&diff.path);
-            let remote_path = format!("{}/{}", operation.remote_path, diff.path);
+            let local_path = safe_join_relative(Path::new(&operation.local_path), &diff.path)
+                .map_err(anyhow::Error::msg)?;
+            let remote_path = format!("{}/{}", operation.remote_path.trim_end_matches('/'), diff.path);
 
-            if local_path.is_dir() {
+            let Ok(lmeta) = fs::symlink_metadata(&local_path).await else {
+                continue;
+            };
+            if lmeta.is_dir() {
                 continue;
             }
-            if local_path.is_symlink() && !operation.preserve_symlinks {
+            if lmeta.file_type().is_symlink() && !operation.preserve_symlinks {
                 continue;
             }
 
@@ -145,7 +151,10 @@ impl SyncService {
             ))
             .await;
 
-            if local_path.exists() && local_path.is_file() {
+            if lmeta.is_file() || (lmeta.file_type().is_symlink() && operation.preserve_symlinks) {
+                if let Some(parent) = Path::new(&remote_path).parent().and_then(|p| p.to_str()) {
+                    let _ = self.ensure_remote_dirs(&session_id, parent).await;
+                }
                 match self
                     .sftp_service
                     .upload_file_bytes(
@@ -217,8 +226,9 @@ impl SyncService {
                 }
             }
 
-            let remote_path = format!("{}/{}", operation.remote_path, diff.path);
-            let local_path = Path::new(&operation.local_path).join(&diff.path);
+            let remote_path = format!("{}/{}", operation.remote_path.trim_end_matches('/'), diff.path);
+            let local_path = safe_join_relative(Path::new(&operation.local_path), &diff.path)
+                .map_err(anyhow::Error::msg)?;
 
             if let Some(ref entry) = diff.remote_entry {
                 if entry.is_directory() {
@@ -283,43 +293,69 @@ impl SyncService {
 
             match diff.diff_type {
                 DiffType::OnlyLocal => {
-                    let local_path = Path::new(&operation.local_path).join(&diff.path);
-                    let remote_path = format!("{}/{}", operation.remote_path, diff.path);
+                    let local_path =
+                        safe_join_relative(Path::new(&operation.local_path), &diff.path)
+                            .map_err(anyhow::Error::msg)?;
+                    let remote_path =
+                        format!("{}/{}", operation.remote_path.trim_end_matches('/'), diff.path);
 
-                    if local_path.exists() && local_path.is_file() {
-                        let _ = self
-                            .sftp_service
-                            .upload_file_bytes(
-                                session_id.clone(),
-                                local_path.to_string_lossy().to_string(),
-                                remote_path,
-                            )
-                            .await;
+                    if let Ok(meta) = fs::metadata(&local_path).await {
+                        if meta.is_file() {
+                            if let Some(parent) =
+                                Path::new(&remote_path).parent().and_then(|p| p.to_str())
+                            {
+                                let _ = self.ensure_remote_dirs(&session_id, parent).await;
+                            }
+                            if let Err(e) = self
+                                .sftp_service
+                                .upload_file_bytes(
+                                    session_id.clone(),
+                                    local_path.to_string_lossy().to_string(),
+                                    remote_path,
+                                )
+                                .await
+                            {
+                                error!("[SFTP Sync] Failed to upload {}: {}", diff.path, e);
+                                self.emit_progress(SyncProgressEvent::sftp_error(&e.to_string()))
+                                    .await;
+                            }
+                        }
                     }
                 }
                 DiffType::OnlyRemote => {
-                    let remote_path = format!("{}/{}", operation.remote_path, diff.path);
-                    let local_path = Path::new(&operation.local_path).join(&diff.path);
+                    let remote_path =
+                        format!("{}/{}", operation.remote_path.trim_end_matches('/'), diff.path);
+                    let local_path =
+                        safe_join_relative(Path::new(&operation.local_path), &diff.path)
+                            .map_err(anyhow::Error::msg)?;
 
                     if let Some(ref entry) = diff.remote_entry {
                         if entry.is_directory() {
-                            let _ = fs::create_dir_all(&local_path).await;
+                            fs::create_dir_all(&local_path).await?;
                             continue;
                         }
                     }
 
-                    let _ = self
+                    if let Err(e) = self
                         .sftp_service
                         .download_file_bytes(
                             session_id.clone(),
                             remote_path,
                             local_path.to_string_lossy().to_string(),
                         )
-                        .await;
+                        .await
+                    {
+                        error!("[SFTP Sync] Failed to download {}: {}", diff.path, e);
+                        self.emit_progress(SyncProgressEvent::sftp_error(&e.to_string()))
+                            .await;
+                    }
                 }
                 DiffType::SizeDiffers | DiffType::TimeDiffers => {
-                    let local_path = Path::new(&operation.local_path).join(&diff.path);
-                    let remote_path = format!("{}/{}", operation.remote_path, diff.path);
+                    let local_path =
+                        safe_join_relative(Path::new(&operation.local_path), &diff.path)
+                            .map_err(anyhow::Error::msg)?;
+                    let remote_path =
+                        format!("{}/{}", operation.remote_path.trim_end_matches('/'), diff.path);
 
                     let local_time = diff.local_entry.as_ref().map(|e| e.modified);
                     let remote_time = diff.remote_entry.as_ref().map(|e| e.modified);
@@ -327,24 +363,41 @@ impl SyncService {
                     match (local_time, remote_time) {
                         (Some(local_modified), Some(remote_modified)) => {
                             if local_modified > remote_modified {
-                                if local_path.exists() && local_path.is_file() {
-                                    let _ = self
+                                if fs::metadata(&local_path)
+                                    .await
+                                    .map(|m| m.is_file())
+                                    .unwrap_or(false)
+                                {
+                                    if let Err(e) = self
                                         .sftp_service
                                         .upload_file_bytes(
                                             session_id.clone(),
                                             local_path.to_string_lossy().to_string(),
                                             remote_path,
                                         )
+                                        .await
+                                    {
+                                        error!(
+                                            "[SFTP Sync] Failed to upload {}: {}",
+                                            diff.path, e
+                                        );
+                                        self.emit_progress(SyncProgressEvent::sftp_error(
+                                            &e.to_string(),
+                                        ))
                                         .await;
+                                    }
                                 }
-                            } else {
-                                let _ = self
-                                    .sftp_service
-                                    .download_file_bytes(
-                                        session_id.clone(),
-                                        remote_path,
-                                        local_path.to_string_lossy().to_string(),
-                                    )
+                            } else if let Err(e) = self
+                                .sftp_service
+                                .download_file_bytes(
+                                    session_id.clone(),
+                                    remote_path,
+                                    local_path.to_string_lossy().to_string(),
+                                )
+                                .await
+                            {
+                                error!("[SFTP Sync] Failed to download {}: {}", diff.path, e);
+                                self.emit_progress(SyncProgressEvent::sftp_error(&e.to_string()))
                                     .await;
                             }
                         }
@@ -360,6 +413,25 @@ impl SyncService {
             }
         }
 
+        Ok(())
+    }
+
+    async fn ensure_remote_dirs(&self, session_id: &str, remote_dir: &str) -> Result<(), anyhow::Error> {
+        let mut current = if remote_dir.starts_with('/') {
+            String::from("/")
+        } else {
+            String::new()
+        };
+        for comp in remote_dir.split('/').filter(|s| !s.is_empty()) {
+            if !current.is_empty() && current != "/" {
+                current.push('/');
+            }
+            current.push_str(comp);
+            let _ = self
+                .sftp_service
+                .create_directory(session_id.to_string(), current.clone())
+                .await;
+        }
         Ok(())
     }
 

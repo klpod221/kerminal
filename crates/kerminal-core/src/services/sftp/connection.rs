@@ -11,10 +11,9 @@ use russh::client;
 use russh_sftp::client::RawSftpSession;
 use tokio::sync::RwLock;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::models::ssh::profile::{AuthData, SSHProfile};
-use crate::services::sftp::channel_stream::ChannelStream;
 use crate::services::sftp::errors::SftpError;
 use crate::services::ssh::key::SSHKeyService;
 
@@ -43,19 +42,12 @@ impl client::Handler for SFTPClientHandler {
         &mut self,
         server_public_key: &russh_keys::key::PublicKey,
     ) -> Result<bool, Self::Error> {
-        if self.known_hosts_path.as_os_str().is_empty() {
-            return Ok(false);
-        }
-
-        match russh_keys::check_known_hosts_path(
+        Ok(crate::core::ssh_auth::is_known_host_key(
             &self.host,
             self.port,
             server_public_key,
             &self.known_hosts_path,
-        ) {
-            Ok(true) => Ok(true),
-            _ => Ok(false),
-        }
+        ))
     }
 }
 
@@ -123,9 +115,13 @@ impl SftpConnection {
         !self.client.is_closed()
     }
 
-    /// Close the SFTP session
+    /// Close the SFTP session and underlying SSH transport
     pub async fn close(&self) -> Result<(), SftpError> {
         let _ = self.sftp.close_session();
+        let _ = self
+            .client
+            .disconnect(russh::Disconnect::ByApplication, "", "")
+            .await;
         Ok(())
     }
 }
@@ -202,91 +198,62 @@ pub async fn establish_sftp_connection(
     }
     let config = Arc::new(config);
 
+    // Resolve any key reference BEFORE connecting/authenticating so we don't hold locks across `.await`
+    let resolved_key = if let AuthData::KeyReference { key_id } = &profile.auth_data {
+        let key_service = ssh_key_service.lock().await;
+        let resolved = key_service
+            .resolve_key_for_auth(key_id)
+            .await
+            .map_err(|e| SftpError::SessionFailed {
+                message: format!("Failed to resolve SSH key: {}", e),
+            })?;
+        Some(resolved)
+    } else {
+        None
+    };
+
     let handler = SFTPClientHandler::new(
         profile.host.clone(),
         profile.port,
         known_hosts_path,
     );
 
-    let mut client = client::connect(
-        config,
-        (profile.host.as_str(), profile.port),
-        handler,
-    )
-    .await
-    .map_err(|e| SftpError::SessionFailed {
-        message: format!("Failed to connect to {}:{}: {}", profile.host, profile.port, e),
-    })?;
-
-    // Authenticate using profile auth_data
-    let authenticated = match &profile.auth_data {
-        AuthData::Password { password } => client
-            .authenticate_password(&profile.username, password)
+    let mut client = if let Some(proxy_config) = &profile.proxy {
+        let stream = crate::core::proxy::create_proxy_stream(
+            proxy_config,
+            &profile.host,
+            profile.port,
+        )
+        .await
+        .map_err(|e| SftpError::SessionFailed {
+            message: format!("Failed to create proxy connection: {}", e),
+        })?;
+        client::connect_stream(config, stream, handler)
             .await
             .map_err(|e| SftpError::SessionFailed {
-                message: format!("Password authentication failed: {}", e),
-            })?,
-        AuthData::KeyReference { key_id } => {
-            let key_service = ssh_key_service.lock().await;
-            let resolved_key = key_service
-                .resolve_key_for_auth(key_id)
-                .await
-                .map_err(|e| SftpError::SessionFailed {
-                    message: format!("Failed to resolve SSH key: {}", e),
-                })?;
-
-            let key = if Path::new(&resolved_key.private_key).exists() {
-                russh_keys::load_secret_key(
-                    &resolved_key.private_key,
-                    resolved_key.passphrase.as_deref(),
-                )
-                .map_err(|e| SftpError::SessionFailed {
-                    message: format!("Failed to load SSH key: {}", e),
-                })?
-            } else {
-                russh_keys::decode_secret_key(
-                    &resolved_key.private_key,
-                    resolved_key.passphrase.as_deref(),
-                )
-                .map_err(|e| SftpError::SessionFailed {
-                    message: format!("Failed to parse SSH key: {}", e),
-                })?
-            };
-
-            client
-                .authenticate_publickey(&profile.username, Arc::new(key))
-                .await
-                .map_err(|e| SftpError::SessionFailed {
-                    message: format!("SSH key authentication failed: {}", e),
-                })?
-        }
-        AuthData::Certificate {
-            certificate: _,
-            private_key,
-            ..
-        } => {
-            let key = if Path::new(private_key).exists() {
-                russh_keys::load_secret_key(private_key, None).map_err(|e| {
-                    SftpError::SessionFailed {
-                        message: format!("Failed to load certificate key: {}", e),
-                    }
-                })?
-            } else {
-                russh_keys::decode_secret_key(private_key, None).map_err(|e| {
-                    SftpError::SessionFailed {
-                        message: format!("Failed to parse certificate key: {}", e),
-                    }
-                })?
-            };
-
-            client
-                .authenticate_publickey(&profile.username, Arc::new(key))
-                .await
-                .map_err(|e| SftpError::SessionFailed {
-                    message: format!("Certificate authentication failed: {}", e),
-                })?
-        }
+                message: format!("Failed to connect to {}:{}: {}", profile.host, profile.port, e),
+            })?
+    } else {
+        client::connect(
+            config,
+            (profile.host.as_str(), profile.port),
+            handler,
+        )
+        .await
+        .map_err(|e| SftpError::SessionFailed {
+            message: format!("Failed to connect to {}:{}: {}", profile.host, profile.port, e),
+        })?
     };
+
+    // Authenticate using shared ssh_auth helper (supports Password, KeyReference, Certificate)
+    let authenticated = crate::core::ssh_auth::authenticate_with_auth_data(
+        &mut client,
+        &profile.username,
+        &profile.auth_data,
+        resolved_key.as_ref(),
+    )
+    .await
+    .map_err(|e| SftpError::SessionFailed { message: e })?;
 
     if !authenticated {
         return Err(SftpError::SessionFailed {
@@ -309,7 +276,7 @@ pub async fn establish_sftp_connection(
             message: format!("Failed to request SFTP subsystem: {}", e),
         })?;
 
-    let stream = ChannelStream::new(channel);
+    let stream = channel.into_stream();
     let raw = RawSftpSession::new(stream);
     raw.init()
         .await

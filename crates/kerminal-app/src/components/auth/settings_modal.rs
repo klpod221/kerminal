@@ -31,32 +31,6 @@ pub struct MasterPasswordSettingsModal {
 
 impl MasterPasswordSettingsModal {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let (auto_unlock, auto_lock_timeout, keychain_available) = {
-            let store = app_store(cx).read(cx);
-            let cfg = store
-                .tokio_rt
-                .block_on(store.app_state.auth_service.get_master_password_config())
-                .ok();
-            let status = store
-                .tokio_rt
-                .block_on(store.app_state.auth_service.get_master_password_status())
-                .ok();
-
-            let auto_unlock = cfg
-                .as_ref()
-                .and_then(|v| v.get("autoUnlock").and_then(|x| x.as_bool()))
-                .unwrap_or(false);
-            let auto_lock_timeout = cfg
-                .as_ref()
-                .and_then(|v| v.get("sessionTimeoutMinutes").and_then(|x| x.as_u64()))
-                .map(|n| n as u32);
-            let keychain_available = status
-                .as_ref()
-                .and_then(|v| v.get("keychainAvailable").and_then(|x| x.as_bool()))
-                .unwrap_or(false);
-            (auto_unlock, auto_lock_timeout, keychain_available)
-        };
-
         let entity_pw = cx.entity().clone();
         let confirm_password_input = cx.new(|cx| {
             TextInput::new("Enter master password to save in keychain", cx)
@@ -69,16 +43,48 @@ impl MasterPasswordSettingsModal {
                 })
         });
 
+        let (app_state, tokio_rt) = {
+            let store = app_store(cx).read(cx);
+            (store.app_state.clone(), store.tokio_rt.clone())
+        };
+        tokio_rt.spawn_to_gpui(
+            cx,
+            async move {
+                let cfg = app_state.auth_service.get_master_password_config().await.ok();
+                let status = app_state.auth_service.get_master_password_status().await.ok();
+                (cfg, status)
+            },
+            |this, (cfg, status), cx| {
+                let auto_unlock = cfg
+                    .as_ref()
+                    .and_then(|v| v.get("autoUnlock").and_then(|x| x.as_bool()))
+                    .unwrap_or(false);
+                let auto_lock_timeout = cfg
+                    .as_ref()
+                    .and_then(|v| v.get("sessionTimeoutMinutes").and_then(|x| x.as_u64()))
+                    .map(|n| n as u32);
+                let keychain_available = status
+                    .as_ref()
+                    .and_then(|v| v.get("keychainAvailable").and_then(|x| x.as_bool()))
+                    .unwrap_or(false);
+                this.initial_auto_unlock = auto_unlock;
+                this.auto_unlock = auto_unlock;
+                this.auto_lock_timeout = auto_lock_timeout;
+                this.keychain_available = keychain_available;
+                cx.notify();
+            },
+        );
+
         Self {
-            initial_auto_unlock: auto_unlock,
-            auto_unlock,
-            auto_lock_timeout,
-            keychain_available,
+            initial_auto_unlock: false,
+            auto_unlock: false,
+            auto_lock_timeout: None,
+            keychain_available: false,
             confirm_password_input,
         }
     }
 
-    fn save(&self, cx: &mut Context<Self>) {
+    fn save(&mut self, cx: &mut Context<Self>) {
         let password = if !self.initial_auto_unlock && self.auto_unlock {
             let pw = self.confirm_password_input.read(cx).value().to_string();
             if pw.is_empty() {
@@ -96,31 +102,39 @@ impl MasterPasswordSettingsModal {
             None
         };
 
-        let res = {
+        let auto_unlock = self.auto_unlock;
+        let auto_lock_timeout = self.auto_lock_timeout;
+        let (app_state, tokio_rt) = {
             let s = app_store(cx).read(cx);
-            s.tokio_rt.block_on(
-                s.app_state
+            (s.app_state.clone(), s.tokio_rt.clone())
+        };
+        tokio_rt.spawn_to_gpui(
+            cx,
+            async move {
+                app_state
                     .auth_service
                     .update_master_password_config_with_keychain(
-                        self.auto_unlock,
-                        self.auto_lock_timeout,
+                        auto_unlock,
+                        auto_lock_timeout,
                         password,
-                    ),
-            )
-        };
-        match res {
-            Ok(()) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Success, "Security settings saved", cx);
-                    s.close_modal(cx);
-                });
-            }
-            Err(err) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Error, format!("Failed to save: {err}"), cx);
-                });
-            }
-        }
+                    )
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            |_this, res, cx| match res {
+                Ok(()) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Success, "Security settings saved", cx);
+                        s.close_modal(cx);
+                    });
+                }
+                Err(err) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Error, format!("Failed to save: {err}"), cx);
+                    });
+                }
+            },
+        );
     }
 }
 

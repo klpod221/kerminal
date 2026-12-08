@@ -12,6 +12,7 @@ use gpui::{
 use parking_lot::Mutex;
 use std::ops::Range;
 use std::sync::Arc;
+use zeroize::Zeroize;
 
 #[derive(Clone, Debug)]
 pub enum TextInputAction {
@@ -32,6 +33,7 @@ pub struct TextInput {
     anchor: Option<usize>,
     placeholder: String,
     is_password: bool,
+    allow_newlines: bool,
     compact: bool,
     left_icon: Option<&'static str>,
     marked_text: Option<String>,
@@ -48,6 +50,7 @@ impl TextInput {
             anchor: None,
             placeholder: placeholder.into(),
             is_password: false,
+            allow_newlines: false,
             compact: false,
             left_icon: None,
             marked_text: None,
@@ -58,6 +61,11 @@ impl TextInput {
 
     pub fn password(mut self, is_password: bool) -> Self {
         self.is_password = is_password;
+        self
+    }
+
+    pub fn multiline(mut self, allow: bool) -> Self {
+        self.allow_newlines = allow;
         self
     }
 
@@ -196,7 +204,11 @@ impl TextInput {
             "v" | "V" if ctrl => {
                 if let Some(item) = cx.read_from_clipboard() {
                     if let Some(text) = item.text() {
-                        let cleaned = text.replace(['\r', '\n'], "");
+                        let cleaned = if self.allow_newlines {
+                            text.replace("\r\n", "\n").replace('\r', "\n")
+                        } else {
+                            text.replace(['\r', '\n'], "")
+                        };
                         self.insert_text(&cleaned);
                         self.emit(TextInputAction::Changed, window, cx);
                         cx.notify();
@@ -205,7 +217,11 @@ impl TextInput {
                 cx.stop_propagation();
             }
             "u" | "U" if ctrl => {
-                self.value.clear();
+                if self.is_password {
+                    self.value.zeroize();
+                } else {
+                    self.value.clear();
+                }
                 self.cursor = 0;
                 self.anchor = None;
                 self.emit(TextInputAction::Changed, window, cx);
@@ -333,11 +349,25 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<UTF16Selection> {
-        let pos = self.value[..self.byte_idx(self.cursor)].encode_utf16().count();
-        Some(UTF16Selection {
-            range: pos..pos,
-            reversed: false,
-        })
+        if let Some((start_ch, end_ch)) = self.selection_range() {
+            let start_utf16 = self.value[..self.byte_idx(start_ch)].encode_utf16().count();
+            let end_utf16 = self.value[..self.byte_idx(end_ch)].encode_utf16().count();
+            let reversed = self.anchor.is_some_and(|a| self.cursor < a);
+            Some(UTF16Selection {
+                range: start_utf16..end_utf16,
+                reversed,
+            })
+        } else {
+            let pos = self.value[..self.byte_idx(self.cursor)].encode_utf16().count();
+            let extra = self
+                .marked_text
+                .as_ref()
+                .map_or(0, |t| t.encode_utf16().count());
+            Some(UTF16Selection {
+                range: (pos + extra)..(pos + extra),
+                reversed: false,
+            })
+        }
     }
 
     fn marked_text_range(
@@ -357,14 +387,47 @@ impl EntityInputHandler for TextInput {
 
     fn replace_text_in_range(
         &mut self,
-        _range_utf16: Option<Range<usize>>,
+        range_utf16: Option<Range<usize>>,
         new_text: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.marked_text = None;
+        if let Some(range) = range_utf16 {
+            let max_utf16 = self.value.encode_utf16().count();
+            if range.start <= range.end && range.end <= max_utf16 {
+                let mut utf16_acc = 0usize;
+                let mut start_char = self.char_len();
+                let mut end_char = self.char_len();
+                for (ci, ch) in self.value.chars().enumerate() {
+                    if utf16_acc == range.start {
+                        start_char = ci;
+                    }
+                    if utf16_acc == range.end {
+                        end_char = ci;
+                        break;
+                    }
+                    utf16_acc += ch.len_utf16();
+                    if utf16_acc == range.end {
+                        end_char = ci + 1;
+                        break;
+                    }
+                }
+                if start_char < end_char {
+                    let b0 = self.byte_idx(start_char);
+                    let b1 = self.byte_idx(end_char);
+                    self.value.replace_range(b0..b1, "");
+                    self.cursor = start_char;
+                    self.anchor = None;
+                }
+            }
+        }
         if !new_text.is_empty() {
-            let cleaned = new_text.replace(['\r', '\n'], "");
+            let cleaned = if self.allow_newlines {
+                new_text.replace("\r\n", "\n").replace('\r', "\n")
+            } else {
+                new_text.replace(['\r', '\n'], "")
+            };
             self.insert_text(&cleaned);
             self.emit(TextInputAction::Changed, window, cx);
             cx.notify();
@@ -389,12 +452,15 @@ impl EntityInputHandler for TextInput {
 
     fn bounds_for_range(
         &mut self,
-        _range_utf16: Range<usize>,
+        range_utf16: Range<usize>,
         bounds: Bounds<Pixels>,
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        Some(self.bounds_ref.lock().unwrap_or(bounds))
+        let mut b = self.bounds_ref.lock().unwrap_or(bounds);
+        let offset_x = px(((range_utf16.start as f32) * 7.5).min(f32::from(b.size.width) * 0.8));
+        b.origin.x += offset_x;
+        Some(b)
     }
 
     fn character_index_for_point(
@@ -404,6 +470,17 @@ impl EntityInputHandler for TextInput {
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
         None
+    }
+}
+
+impl Drop for TextInput {
+    fn drop(&mut self) {
+        if self.is_password {
+            self.value.zeroize();
+        }
+        if let Some(ref mut m) = self.marked_text {
+            m.zeroize();
+        }
     }
 }
 

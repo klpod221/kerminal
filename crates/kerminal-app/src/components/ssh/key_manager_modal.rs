@@ -36,87 +36,116 @@ impl SshKeyManagerModal {
         modal
     }
 
-    fn reload(&mut self, cx: &gpui::App) {
+    fn reload(&mut self, cx: &mut Context<Self>) {
         let (app_state, rt) = {
             let s = app_store(cx).read(cx);
             (s.app_state.clone(), s.tokio_rt.clone())
         };
-        let (keys, counts) = rt.block_on(async {
-            let ks = app_state.ssh_key_service.lock().await;
-            let keys = ks.get_ssh_keys().await.unwrap_or_default();
-            let mut counts = Vec::new();
-            for k in &keys {
-                let c = ks.count_profiles_using_key(&k.base.id).await.unwrap_or(0);
-                counts.push((k.base.id.clone(), c));
-            }
-            (keys, counts)
-        });
-        self.keys = keys;
-        self.usage_counts = counts;
+        rt.spawn_to_gpui(
+            cx,
+            async move {
+                let ks = app_state.ssh_key_service.lock().await;
+                let keys = ks.get_ssh_keys().await.unwrap_or_default();
+                let mut counts = Vec::new();
+                for k in &keys {
+                    let c = ks.count_profiles_using_key(&k.base.id).await.unwrap_or(0);
+                    counts.push((k.base.id.clone(), c));
+                }
+                (keys, counts)
+            },
+            |this, (keys, counts), cx| {
+                this.keys = keys;
+                this.usage_counts = counts;
+                cx.notify();
+            },
+        );
     }
 
     fn import_from_file(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = rfd::FileDialog::new()
-            .set_title("Import SSH Private Key")
-            .pick_file()
-        else {
-            return;
-        };
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("Imported Key")
-            .to_string();
-        let path_str = path.to_string_lossy().to_string();
-
-        let res = {
+        let (app_state, rt) = {
             let s = app_store(cx).read(cx);
-            s.tokio_rt.block_on(async {
-                let ks = s.app_state.ssh_key_service.lock().await;
-                ks.import_ssh_key_from_file(name, &path_str, None, None)
-                    .await
-            })
+            (s.app_state.clone(), s.tokio_rt.clone())
         };
+        rt.spawn_to_gpui(
+            cx,
+            async move {
+                let picked = tokio::task::spawn_blocking(move || {
+                    let path = rfd::FileDialog::new()
+                        .set_title("Import SSH Private Key")
+                        .pick_file()?;
+                    let name = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("Imported Key")
+                        .to_string();
+                    let path_str = path.to_string_lossy().to_string();
+                    Some((name, path_str))
+                })
+                .await
+                .ok()
+                .flatten();
 
-        match res {
-            Ok(_) => {
-                self.reload(cx);
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Success, "SSH key imported", cx);
-                });
-                cx.notify();
-            }
-            Err(err) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Error, format!("Import failed: {err}"), cx);
-                });
-            }
-        }
+                let Some((name, path_str)) = picked else {
+                    return None;
+                };
+                let ks = app_state.ssh_key_service.lock().await;
+                Some(
+                    ks.import_ssh_key_from_file(name, &path_str, None, None)
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| e.to_string()),
+                )
+            },
+            |this, maybe_res, cx| {
+                let Some(res) = maybe_res else {
+                    return;
+                };
+                match res {
+                    Ok(()) => {
+                        this.reload(cx);
+                        app_store(cx).update(cx, |s, cx| {
+                            s.push_toast(ToastKind::Success, "SSH key imported", cx);
+                        });
+                    }
+                    Err(err) => {
+                        app_store(cx).update(cx, |s, cx| {
+                            s.push_toast(ToastKind::Error, format!("Import failed: {err}"), cx);
+                        });
+                    }
+                }
+            },
+        );
     }
 
     fn delete_key(&mut self, id: &str, cx: &mut Context<Self>) {
-        let res = {
+        let id = id.to_string();
+        let (app_state, rt) = {
             let s = app_store(cx).read(cx);
-            s.tokio_rt.block_on(async {
-                let ks = s.app_state.ssh_key_service.lock().await;
-                ks.delete_ssh_key(id, true).await
-            })
+            (s.app_state.clone(), s.tokio_rt.clone())
         };
-        match res {
-            Ok(()) => {
-                self.pending_delete_id = None;
-                self.reload(cx);
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Info, "SSH key deleted", cx);
-                });
-                cx.notify();
-            }
-            Err(err) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Error, format!("Delete failed: {err}"), cx);
-                });
-            }
-        }
+        rt.spawn_to_gpui(
+            cx,
+            async move {
+                let ks = app_state.ssh_key_service.lock().await;
+                ks.delete_ssh_key(&id, true)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            |this, res, cx| match res {
+                Ok(()) => {
+                    this.pending_delete_id = None;
+                    this.reload(cx);
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Info, "SSH key deleted", cx);
+                    });
+                }
+                Err(err) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Error, format!("Delete failed: {err}"), cx);
+                    });
+                }
+            },
+        );
     }
 }
 

@@ -211,6 +211,12 @@ where
         .await
         .map_err(|e| format!("Failed to read SHA256SUMS: {e}"))?;
 
+    verify_checksums_signature(&client, &asset.checksums_url, &sums_text).await?;
+
+    if !is_safe_asset_filename(&asset.filename) {
+        return Err(format!("Refusing unsafe asset filename: {}", asset.filename));
+    }
+
     let expected_hash = parse_sha256sums(&sums_text, &asset.filename).ok_or_else(|| {
         format!(
             "Checksum entry not found in SHA256SUMS for {}",
@@ -218,10 +224,12 @@ where
         )
     })?;
 
-    let temp_dir = std::env::temp_dir().join("kerminal-update");
-    tokio::fs::create_dir_all(&temp_dir)
-        .await
-        .map_err(|e| format!("Failed to create temp update directory: {e}"))?;
+    // Private (0700) unique temp directory: avoids predictable-path races/symlink attacks.
+    let temp_dir = tempfile::Builder::new()
+        .prefix("kerminal-update-")
+        .tempdir()
+        .map_err(|e| format!("Failed to create temp update directory: {e}"))?
+        .keep();
     let temp_file = temp_dir.join(&asset.filename);
 
     let mut res = client
@@ -286,7 +294,64 @@ where
     }
 
     on_progress(UpdateProgress::Installing);
-    install_and_relaunch(&temp_file)
+    let installer = temp_file.clone();
+    tokio::task::spawn_blocking(move || install_and_relaunch(&installer))
+        .await
+        .map_err(|e| format!("Installer task failed: {e}"))?
+}
+
+/// Rejects filenames that could escape the temp directory.
+fn is_safe_asset_filename(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', '\0'])
+        && !name.contains("..")
+}
+
+/// Optional Ed25519 verification of `SHA256SUMS`. Enabled when the binary is built with the
+/// `KERMINAL_UPDATE_PUBKEY` env var (64 hex chars). The signature (base64) is fetched from
+/// `<checksums_url>.sig`. Without a configured key only the SHA-256 check applies.
+async fn verify_checksums_signature(
+    client: &reqwest::Client,
+    checksums_url: &str,
+    sums_text: &str,
+) -> Result<(), String> {
+    let Some(pubkey_hex) = option_env!("KERMINAL_UPDATE_PUBKEY") else {
+        return Ok(());
+    };
+    use base64::Engine as _;
+    use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+
+    let pk_bytes: Vec<u8> = (0..pubkey_hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(pubkey_hex.get(i..i + 2).unwrap_or("zz"), 16))
+        .collect::<Result<_, _>>()
+        .map_err(|_| "Invalid embedded update public key".to_string())?;
+    let pk_arr: [u8; 32] = pk_bytes
+        .try_into()
+        .map_err(|_| "Embedded update public key must be 32 bytes".to_string())?;
+    let key = VerifyingKey::from_bytes(&pk_arr)
+        .map_err(|e| format!("Invalid update public key: {e}"))?;
+
+    let sig_text = client
+        .get(format!("{checksums_url}.sig"))
+        .header("User-Agent", "kerminal")
+        .send()
+        .await
+        .map_err(|e| format!("Failed to fetch signature: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("Failed to fetch signature: {e}"))?
+        .text()
+        .await
+        .map_err(|e| format!("Failed to read signature: {e}"))?;
+    let sig_bytes = base64::engine::general_purpose::STANDARD
+        .decode(sig_text.trim())
+        .map_err(|e| format!("Invalid signature encoding: {e}"))?;
+    let sig = Signature::from_slice(&sig_bytes).map_err(|e| format!("Invalid signature: {e}"))?;
+
+    key.verify(sums_text.as_bytes(), &sig)
+        .map_err(|_| "SHA256SUMS signature verification failed".to_string())
 }
 
 #[cfg(target_os = "windows")]
@@ -296,12 +361,8 @@ fn install_and_relaunch(downloaded_file: &Path) -> Result<(), String> {
 
     const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-    Command::new("cmd")
-        .args([
-            "/C",
-            "timeout /t 1 /nobreak >nul & start \"\" \"%KERMINAL_UPDATER_PATH%\"",
-        ])
-        .env("KERMINAL_UPDATER_PATH", downloaded_file)
+    // Launch the installer directly (no cmd.exe metacharacter parsing).
+    Command::new(downloaded_file)
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -328,6 +389,20 @@ fn install_and_relaunch(downloaded_file: &Path) -> Result<(), String> {
     }
     std::fs::create_dir_all(&extract_dir)
         .map_err(|e| format!("Failed to create extract directory: {e}"))?;
+
+    let listing = Command::new("/usr/bin/tar")
+        .arg("-tzf")
+        .arg(downloaded_file)
+        .output()
+        .map_err(|e| format!("Failed to list archive: {e}"))?;
+    if !listing.status.success() {
+        return Err("Failed to inspect .app.tar.gz archive".to_string());
+    }
+    for entry in String::from_utf8_lossy(&listing.stdout).lines() {
+        if entry.starts_with('/') || entry.split('/').any(|c| c == "..") {
+            return Err(format!("Unsafe path in update archive: {entry}"));
+        }
+    }
 
     let status = Command::new("/usr/bin/tar")
         .arg("-xzf")
@@ -423,7 +498,15 @@ fn install_and_relaunch(_downloaded_file: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_version_newer, parse_sha256sums};
+    use super::{is_safe_asset_filename, is_version_newer, parse_sha256sums};
+
+    #[test]
+    fn rejects_unsafe_asset_filenames() {
+        assert!(is_safe_asset_filename("Kerminal_3.0.1_amd64.AppImage"));
+        for bad in ["../x", "a/b", "a\\b", "..", "", "x..y"] {
+            assert!(!is_safe_asset_filename(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn semver_comparison_handles_newer_equal_and_older() {

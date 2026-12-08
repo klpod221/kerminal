@@ -289,9 +289,10 @@ pub async fn safe_replace_remote_file(
     let backup_path = format!("{}.kerminal-bak-{}", target_path, Uuid::new_v4());
 
     // Step 1: rename target -> backup
-    sftp.rename(target_path, &backup_path)
-        .await
-        .map_err(|e| SftpError::from_russh_sftp(e, Some(target_path)))?;
+    if let Err(e) = sftp.rename(target_path, &backup_path).await {
+        let _ = sftp.remove(temp_path).await;
+        return Err(SftpError::from_russh_sftp(e, Some(target_path)));
+    }
 
     // Step 2: rename temp -> target
     if let Err(rename_err) = sftp.rename(temp_path, target_path).await {
@@ -316,21 +317,31 @@ pub async fn write_text_file(
     // Check revision if expected_revision is set and overwrite is false
     if !req.overwrite {
         if let Some(expected) = req.expected_revision.as_ref() {
-            if let Ok(current) = get_file_revision(sftp, path).await {
-                if !expected.matches(&current) {
+            match get_file_revision(sftp, path).await {
+                Ok(current) => {
+                    if !expected.matches(&current) {
+                        return Err(SftpError::Conflict {
+                            message: format!(
+                                "Remote file {} was modified concurrently (size: {}B vs {}B, mtime: {} vs {}).",
+                                path, current.size, expected.size, current.mtime, expected.mtime
+                            ),
+                        });
+                    }
+                }
+                Err(SftpError::FileNotFound { .. }) => {
                     return Err(SftpError::Conflict {
-                        message: format!(
-                            "Remote file {} was modified concurrently (size: {}B vs {}B, mtime: {} vs {}).",
-                            path, current.size, expected.size, current.mtime, expected.mtime
-                        ),
+                        message: format!("Remote file {} no longer exists on server.", path),
                     });
                 }
+                Err(e) => return Err(e),
             }
         }
     }
 
-    // Read existing file permissions to preserve them
+    // Read existing file permissions to preserve them (default to restrictive 0o600 when creating).
     let existing_mode = sftp.stat(path).await.ok().and_then(|m| m.attrs.permissions);
+    let mut create_attrs = FileAttributes::empty();
+    create_attrs.permissions = Some(existing_mode.unwrap_or(0o600));
 
     // Generate temp file name
     let temp_path = format!("{}.kerminal-edit-{}.tmp", path, Uuid::new_v4());
@@ -340,22 +351,23 @@ pub async fn write_text_file(
         .open(
             &temp_path,
             OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE,
-            FileAttributes::empty(),
+            create_attrs,
         )
         .await
         .map_err(|e| SftpError::from_russh_sftp(e, Some(&temp_path)))?
         .handle;
 
+    // Ensure server umask didn't leave the temp file more permissive than intended.
+    let mut perm_attrs = FileAttributes::empty();
+    perm_attrs.permissions = Some(existing_mode.unwrap_or(0o600));
+    let _ = sftp.setstat(&temp_path, perm_attrs).await;
+
     let write_res = write_sftp_chunks(sftp, &handle, bytes).await;
     let _ = sftp.close(&handle).await;
 
-    write_res?;
-
-    // Apply preserved permissions to temp file
-    if let Some(mode) = existing_mode {
-        let mut attrs = FileAttributes::empty();
-        attrs.permissions = Some(mode);
-        let _ = sftp.setstat(&temp_path, attrs).await;
+    if let Err(e) = write_res {
+        let _ = sftp.remove(&temp_path).await;
+        return Err(e);
     }
 
     // Perform safe replacement
@@ -374,12 +386,6 @@ pub async fn write_text_file(
         bytes_written: bytes.len(),
         new_revision,
     })
-}
-
-/// Delete a file if it exists, ignoring not found errors
-pub async fn delete_if_exists(sftp: &Arc<RawSftpSession>, path: &str) -> Result<(), SftpError> {
-    let _ = sftp.remove(path).await;
-    Ok(())
 }
 
 #[cfg(test)]

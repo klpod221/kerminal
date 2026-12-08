@@ -23,16 +23,28 @@ impl SSHKeyService {
         }
     }
 
-    /// Clear key cache (call after key update/delete)
+    /// Clear key cache (zeroizing secrets before dropping)
     pub async fn clear_cache(&self) {
+        use zeroize::Zeroize;
         let mut cache = self.key_cache.lock().await;
-        cache.clear();
+        for (_, mut k) in cache.drain() {
+            k.private_key.zeroize();
+            if let Some(ref mut p) = k.passphrase {
+                p.zeroize();
+            }
+        }
     }
 
     /// Clear specific key from cache
     async fn invalidate_key_cache(&self, key_id: &str) {
+        use zeroize::Zeroize;
         let mut cache = self.key_cache.lock().await;
-        cache.remove(key_id);
+        if let Some(mut k) = cache.remove(key_id) {
+            k.private_key.zeroize();
+            if let Some(ref mut p) = k.passphrase {
+                p.zeroize();
+            }
+        }
     }
 
     /// Create new SSH key
@@ -106,17 +118,19 @@ impl SSHKeyService {
             file_path.to_string()
         };
 
-        let private_key = std::fs::read_to_string(&expanded_path).map_err(|e| {
-            crate::database::error::DatabaseError::Internal(anyhow::anyhow!(
-                "Failed to read key file '{}': {}",
-                expanded_path,
-                e
-            ))
-        })?;
+        let private_key = tokio::fs::read_to_string(&expanded_path)
+            .await
+            .map_err(|e| {
+                crate::database::error::DatabaseError::Internal(anyhow::anyhow!(
+                    "Failed to read key file '{}': {}",
+                    expanded_path,
+                    e
+                ))
+            })?;
 
         let key_type = Self::detect_key_type(&private_key)?;
 
-        let public_key = Self::extract_public_key(file_path);
+        let public_key = Self::extract_public_key(&expanded_path);
 
         let request = CreateSSHKeyRequest {
             name,

@@ -12,6 +12,8 @@ use kerminal_core::models::sync::conflict::{ConflictResolution, ConflictResoluti
 
 pub struct ConflictResolutionModal {
     conflict: Option<ConflictResolution>,
+    local_json: String,
+    remote_json: String,
     submitting: bool,
     error: Option<String>,
 }
@@ -19,8 +21,17 @@ pub struct ConflictResolutionModal {
 impl ConflictResolutionModal {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let conflict = app_store(cx).read(cx).resolving_conflict.clone();
+        let (local_json, remote_json) = match &conflict {
+            Some(c) => (
+                serde_json::to_string_pretty(&c.local_data).unwrap_or_else(|_| "{}".to_string()),
+                serde_json::to_string_pretty(&c.remote_data).unwrap_or_else(|_| "{}".to_string()),
+            ),
+            None => (String::new(), String::new()),
+        };
         Self {
             conflict,
+            local_json,
+            remote_json,
             submitting: false,
             error: None,
         }
@@ -44,11 +55,9 @@ impl ConflictResolutionModal {
         };
         let (tx, rx) = async_channel::bounded(1);
         tokio_rt.spawn(async move {
-            let db_service = app_state.database_service.lock().await;
-            let local_db = db_service.get_local_database();
-            let guard = local_db.read().await;
-            let res = guard
-                .resolve_conflict_resolution(&id, strategy)
+            let res = app_state
+                .sync_service
+                .resolve_conflict(&id, strategy)
                 .await
                 .map_err(|e| e.to_string());
             let _ = tx.send(res).await;
@@ -90,10 +99,8 @@ impl Render for ConflictResolutionModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity().clone();
         let body = if let Some(c) = &self.conflict {
-            let local_json =
-                serde_json::to_string_pretty(&c.local_data).unwrap_or_else(|_| "{}".to_string());
-            let remote_json =
-                serde_json::to_string_pretty(&c.remote_data).unwrap_or_else(|_| "{}".to_string());
+            let local_json = self.local_json.clone();
+            let remote_json = self.remote_json.clone();
 
             div()
                 .flex_1()

@@ -30,7 +30,8 @@ impl SyncManager {
 
     /// Connect to an external database
     pub async fn connect(&self, config: &ExternalDatabaseConfig) -> DatabaseResult<()> {
-        let connection_string = self.get_decrypted_connection_string(config).await?;
+        let connection_details = self.decrypt_connection_details(config).await?;
+        let connection_string = connection_details.to_connection_string(&config.db_type);
 
         let provider: Box<dyn SyncTarget> = match config.db_type {
             DatabaseType::MySQL => {
@@ -44,7 +45,6 @@ impl SyncManager {
                 Box::new(provider)
             }
             DatabaseType::MongoDB => {
-                let connection_details = self.decrypt_connection_details(config).await?;
                 let database_name = connection_details.database_name.clone();
                 let mut provider = MongoDBProvider::new(connection_string, database_name);
                 provider.connect().await?;
@@ -86,9 +86,10 @@ impl SyncManager {
     pub async fn disconnect(&self, database_id: &str) -> DatabaseResult<()> {
         let mut connections = self.active_connections.write().await;
         connections.remove(database_id);
+        let no_active_connections = connections.is_empty();
         drop(connections); // Release lock early
 
-        {
+        if no_active_connections {
             let db_service = self.database_service.lock().await;
             let local_db = db_service.get_local_database();
             let local_db_guard = local_db.read().await;
@@ -144,24 +145,6 @@ impl SyncManager {
             self.connect(config).await?;
         }
         Ok(())
-    }
-
-    /// Get decrypted connection string
-    async fn get_decrypted_connection_string(
-        &self,
-        config: &ExternalDatabaseConfig,
-    ) -> DatabaseResult<String> {
-        let db_service = self.database_service.lock().await;
-        let manager = db_service.get_master_password_manager_arc();
-
-        let encryptor =
-            crate::database::encryption::external_db::ExternalDbEncryptor::new(manager.clone());
-
-        let connection_details = encryptor
-            .decrypt_connection_details(&config.connection_details_encrypted)
-            .await?;
-
-        Ok(connection_details.to_connection_string(&config.db_type))
     }
 
     /// Decrypt connection details

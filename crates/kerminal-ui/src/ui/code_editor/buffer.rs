@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::collections::VecDeque;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TextPos {
     pub line: usize,
@@ -14,10 +16,16 @@ impl TextPos {
 }
 
 #[derive(Clone)]
-struct BufferSnapshot {
-    lines: Vec<String>,
-    cursor: TextPos,
-    anchor: Option<TextPos>,
+struct UndoDelta {
+    start_line: usize,
+    old_lines: Vec<String>,
+    new_lines: Vec<String>,
+    old_cursor: TextPos,
+    old_anchor: Option<TextPos>,
+    new_cursor: TextPos,
+    new_anchor: Option<TextPos>,
+    old_revision: u64,
+    new_revision: u64,
 }
 
 const MAX_UNDO_SNAPSHOTS: usize = 200;
@@ -27,10 +35,11 @@ pub struct CodeBuffer {
     lines: Vec<String>,
     cursor: TextPos,
     anchor: Option<TextPos>,
-    undo_stack: Vec<BufferSnapshot>,
-    redo_stack: Vec<BufferSnapshot>,
-    generation: u64,
-    saved_generation: u64,
+    undo_stack: VecDeque<UndoDelta>,
+    redo_stack: Vec<UndoDelta>,
+    revision: u64,
+    saved_revision: u64,
+    next_revision: u64,
 }
 
 fn char_len(s: &str) -> usize {
@@ -61,10 +70,11 @@ impl CodeBuffer {
             lines,
             cursor: TextPos::new(0, 0),
             anchor: None,
-            undo_stack: Vec::new(),
+            undo_stack: VecDeque::new(),
             redo_stack: Vec::new(),
-            generation: 0,
-            saved_generation: 0,
+            revision: 0,
+            saved_revision: 0,
+            next_revision: 1,
         }
     }
 
@@ -85,11 +95,11 @@ impl CodeBuffer {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.generation != self.saved_generation
+        self.revision != self.saved_revision
     }
 
     pub fn mark_saved(&mut self) {
-        self.saved_generation = self.generation;
+        self.saved_revision = self.revision;
     }
 
     pub fn selection_range(&self) -> Option<(TextPos, TextPos)> {
@@ -110,17 +120,42 @@ impl CodeBuffer {
         TextPos::new(line, col)
     }
 
-    fn push_undo(&mut self) {
+    fn with_delta(&mut self, start_line: usize, old_end_excl: usize, f: impl FnOnce(&mut Self) -> usize) {
+        let old_lines = self.lines[start_line..old_end_excl].to_vec();
+        let old_cursor = self.cursor;
+        let old_anchor = self.anchor;
+        let old_revision = self.revision;
+
+        let new_end_excl = f(self);
+
+        let new_lines = self.lines[start_line..new_end_excl].to_vec();
+        let new_revision = self.next_revision;
+        self.next_revision += 1;
+        self.revision = new_revision;
+
         if self.undo_stack.len() >= MAX_UNDO_SNAPSHOTS {
-            self.undo_stack.remove(0);
+            self.undo_stack.pop_front();
         }
-        self.undo_stack.push(BufferSnapshot {
-            lines: self.lines.clone(),
-            cursor: self.cursor,
-            anchor: self.anchor,
+        self.undo_stack.push_back(UndoDelta {
+            start_line,
+            old_lines,
+            new_lines,
+            old_cursor,
+            old_anchor,
+            new_cursor: self.cursor,
+            new_anchor: self.anchor,
+            old_revision,
+            new_revision,
         });
         self.redo_stack.clear();
-        self.generation += 1;
+    }
+
+    fn edit_range(&self) -> (usize, usize) {
+        if let Some((start, end)) = self.selection_range() {
+            (start.line, end.line + 1)
+        } else {
+            (self.cursor.line, self.cursor.line + 1)
+        }
     }
 
     fn delete_selection_internal(&mut self) -> bool {
@@ -146,50 +181,56 @@ impl CodeBuffer {
     }
 
     pub fn insert_text(&mut self, text: &str) {
-        self.push_undo();
-        self.delete_selection_internal();
-
+        let (start_line, old_end_excl) = self.edit_range();
         let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
         let parts: Vec<&str> = normalized.split('\n').collect();
-        let line_idx = self.cursor.line;
-        let b_idx = char_to_byte(&self.lines[line_idx], self.cursor.col);
+        let delta_lines = parts.len();
+        self.with_delta(start_line, old_end_excl, |this| {
+            this.delete_selection_internal();
+            let line_idx = this.cursor.line;
+            let b_idx = char_to_byte(&this.lines[line_idx], this.cursor.col);
 
-        if parts.len() == 1 {
-            self.lines[line_idx].insert_str(b_idx, parts[0]);
-            self.cursor.col += char_len(parts[0]);
-        } else {
-            let before = self.lines[line_idx][..b_idx].to_string();
-            let after = self.lines[line_idx][b_idx..].to_string();
-            self.lines[line_idx] = format!("{before}{}", parts[0]);
-            for (offset, mid) in parts[1..(parts.len() - 1)].iter().enumerate() {
-                self.lines.insert(line_idx + 1 + offset, (*mid).to_string());
+            if delta_lines == 1 {
+                this.lines[line_idx].insert_str(b_idx, parts[0]);
+                this.cursor.col += char_len(parts[0]);
+            } else {
+                let before = this.lines[line_idx][..b_idx].to_string();
+                let after = this.lines[line_idx][b_idx..].to_string();
+                this.lines[line_idx] = format!("{before}{}", parts[0]);
+                for (offset, mid) in parts[1..(parts.len() - 1)].iter().enumerate() {
+                    this.lines.insert(line_idx + 1 + offset, (*mid).to_string());
+                }
+                let last_part = parts[parts.len() - 1];
+                let last_line_idx = line_idx + parts.len() - 1;
+                this.lines.insert(last_line_idx, format!("{last_part}{after}"));
+                this.cursor = TextPos::new(last_line_idx, char_len(last_part));
             }
-            let last_part = parts[parts.len() - 1];
-            let last_line_idx = line_idx + parts.len() - 1;
-            self.lines.insert(last_line_idx, format!("{last_part}{after}"));
-            self.cursor = TextPos::new(last_line_idx, char_len(last_part));
-        }
-        self.anchor = None;
+            this.anchor = None;
+            start_line + delta_lines
+        });
     }
 
     pub fn insert_newline(&mut self) {
-        self.push_undo();
-        self.delete_selection_internal();
+        let (start_line, old_end_excl) = self.edit_range();
+        self.with_delta(start_line, old_end_excl, |this| {
+            this.delete_selection_internal();
 
-        let line_idx = self.cursor.line;
-        let b_idx = char_to_byte(&self.lines[line_idx], self.cursor.col);
-        let indent: String = self.lines[line_idx]
-            .chars()
-            .take_while(|c| *c == ' ' || *c == '\t')
-            .collect();
-        let indent_len = char_len(&indent);
+            let line_idx = this.cursor.line;
+            let b_idx = char_to_byte(&this.lines[line_idx], this.cursor.col);
+            let indent: String = this.lines[line_idx]
+                .chars()
+                .take_while(|c| *c == ' ' || *c == '\t')
+                .collect();
+            let indent_len = char_len(&indent);
 
-        let before = self.lines[line_idx][..b_idx].to_string();
-        let after = self.lines[line_idx][b_idx..].to_string();
-        self.lines[line_idx] = before;
-        self.lines.insert(line_idx + 1, format!("{indent}{after}"));
-        self.cursor = TextPos::new(line_idx + 1, indent_len);
-        self.anchor = None;
+            let before = this.lines[line_idx][..b_idx].to_string();
+            let after = this.lines[line_idx][b_idx..].to_string();
+            this.lines[line_idx] = before;
+            this.lines.insert(line_idx + 1, format!("{indent}{after}"));
+            this.cursor = TextPos::new(line_idx + 1, indent_len);
+            this.anchor = None;
+            start_line + 2
+        });
     }
 
     pub fn insert_tab(&mut self) {
@@ -198,47 +239,63 @@ impl CodeBuffer {
 
     pub fn backspace(&mut self) {
         if self.selection_range().is_some() {
-            self.push_undo();
-            self.delete_selection_internal();
+            let (start_line, old_end_excl) = self.edit_range();
+            self.with_delta(start_line, old_end_excl, |this| {
+                this.delete_selection_internal();
+                start_line + 1
+            });
             return;
         }
         if self.cursor.line == 0 && self.cursor.col == 0 {
             return;
         }
-        self.push_undo();
         if self.cursor.col > 0 {
-            let line = &mut self.lines[self.cursor.line];
-            let b0 = char_to_byte(line, self.cursor.col - 1);
-            let b1 = char_to_byte(line, self.cursor.col);
-            line.replace_range(b0..b1, "");
-            self.cursor.col -= 1;
+            let start_line = self.cursor.line;
+            self.with_delta(start_line, start_line + 1, |this| {
+                let line = &mut this.lines[this.cursor.line];
+                let b0 = char_to_byte(line, this.cursor.col - 1);
+                let b1 = char_to_byte(line, this.cursor.col);
+                line.replace_range(b0..b1, "");
+                this.cursor.col -= 1;
+                start_line + 1
+            });
         } else {
-            let cur_line = self.lines.remove(self.cursor.line);
             let prev_idx = self.cursor.line - 1;
-            let prev_len = char_len(&self.lines[prev_idx]);
-            self.lines[prev_idx].push_str(&cur_line);
-            self.cursor = TextPos::new(prev_idx, prev_len);
+            self.with_delta(prev_idx, self.cursor.line + 1, |this| {
+                let cur_line = this.lines.remove(this.cursor.line);
+                let prev_len = char_len(&this.lines[prev_idx]);
+                this.lines[prev_idx].push_str(&cur_line);
+                this.cursor = TextPos::new(prev_idx, prev_len);
+                prev_idx + 1
+            });
         }
     }
 
     pub fn delete(&mut self) {
         if self.selection_range().is_some() {
-            self.push_undo();
-            self.delete_selection_internal();
+            let (start_line, old_end_excl) = self.edit_range();
+            self.with_delta(start_line, old_end_excl, |this| {
+                this.delete_selection_internal();
+                start_line + 1
+            });
             return;
         }
         let line_idx = self.cursor.line;
         let line_len = char_len(&self.lines[line_idx]);
         if self.cursor.col < line_len {
-            self.push_undo();
-            let line = &mut self.lines[line_idx];
-            let b0 = char_to_byte(line, self.cursor.col);
-            let b1 = char_to_byte(line, self.cursor.col + 1);
-            line.replace_range(b0..b1, "");
+            self.with_delta(line_idx, line_idx + 1, |this| {
+                let line = &mut this.lines[line_idx];
+                let b0 = char_to_byte(line, this.cursor.col);
+                let b1 = char_to_byte(line, this.cursor.col + 1);
+                line.replace_range(b0..b1, "");
+                line_idx + 1
+            });
         } else if line_idx + 1 < self.lines.len() {
-            self.push_undo();
-            let next_line = self.lines.remove(line_idx + 1);
-            self.lines[line_idx].push_str(&next_line);
+            self.with_delta(line_idx, line_idx + 2, |this| {
+                let next_line = this.lines.remove(line_idx + 1);
+                this.lines[line_idx].push_str(&next_line);
+                line_idx + 1
+            });
         }
     }
 
@@ -358,34 +415,32 @@ impl CodeBuffer {
     }
 
     pub fn undo(&mut self) -> bool {
-        let Some(snap) = self.undo_stack.pop() else {
+        let Some(delta) = self.undo_stack.pop_back() else {
             return false;
         };
-        self.redo_stack.push(BufferSnapshot {
-            lines: self.lines.clone(),
-            cursor: self.cursor,
-            anchor: self.anchor,
-        });
-        self.lines = snap.lines;
-        self.cursor = snap.cursor;
-        self.anchor = snap.anchor;
-        self.generation = self.generation.wrapping_sub(1);
+        self.lines.splice(
+            delta.start_line..(delta.start_line + delta.new_lines.len()),
+            delta.old_lines.clone(),
+        );
+        self.cursor = delta.old_cursor;
+        self.anchor = delta.old_anchor;
+        self.revision = delta.old_revision;
+        self.redo_stack.push(delta);
         true
     }
 
     pub fn redo(&mut self) -> bool {
-        let Some(snap) = self.redo_stack.pop() else {
+        let Some(delta) = self.redo_stack.pop() else {
             return false;
         };
-        self.undo_stack.push(BufferSnapshot {
-            lines: self.lines.clone(),
-            cursor: self.cursor,
-            anchor: self.anchor,
-        });
-        self.lines = snap.lines;
-        self.cursor = snap.cursor;
-        self.anchor = snap.anchor;
-        self.generation += 1;
+        self.lines.splice(
+            delta.start_line..(delta.start_line + delta.old_lines.len()),
+            delta.new_lines.clone(),
+        );
+        self.cursor = delta.new_cursor;
+        self.anchor = delta.new_anchor;
+        self.revision = delta.new_revision;
+        self.undo_stack.push_back(delta);
         true
     }
 
@@ -393,27 +448,38 @@ impl CodeBuffer {
         if query.is_empty() {
             return Vec::new();
         }
-        let needle = if case_sensitive {
-            query.to_string()
-        } else {
-            query.to_lowercase()
-        };
-        let needle_chars = char_len(&needle);
         let mut matches = Vec::new();
-
-        for (line_idx, line) in self.lines.iter().enumerate() {
-            let haystack = if case_sensitive {
-                line.clone()
-            } else {
-                line.to_lowercase()
-            };
-            let mut search_byte = 0usize;
-            while let Some(found_rel) = haystack[search_byte..].find(&needle) {
-                let match_byte = search_byte + found_rel;
-                let start_col = haystack[..match_byte].chars().count();
-                let end_col = start_col + needle_chars;
-                matches.push((line_idx, start_col, end_col));
-                search_byte = match_byte + needle.len().max(1);
+        if case_sensitive {
+            let needle_chars = char_len(query);
+            for (line_idx, line) in self.lines.iter().enumerate() {
+                let mut search_byte = 0usize;
+                while let Some(found_rel) = line[search_byte..].find(query) {
+                    let match_byte = search_byte + found_rel;
+                    let start_col = line[..match_byte].chars().count();
+                    let end_col = start_col + needle_chars;
+                    matches.push((line_idx, start_col, end_col));
+                    search_byte = match_byte + query.len().max(1);
+                }
+            }
+        } else {
+            let query_lower: Vec<String> = query.chars().map(|c| c.to_lowercase().to_string()).collect();
+            let needle_len = query_lower.len();
+            for (line_idx, line) in self.lines.iter().enumerate() {
+                let line_chars: Vec<char> = line.chars().collect();
+                if line_chars.len() < needle_len {
+                    continue;
+                }
+                let mut col = 0usize;
+                while col + needle_len <= line_chars.len() {
+                    let matched = (0..needle_len)
+                        .all(|j| line_chars[col + j].to_lowercase().to_string() == query_lower[j]);
+                    if matched {
+                        matches.push((line_idx, col, col + needle_len));
+                        col += needle_len.max(1);
+                    } else {
+                        col += 1;
+                    }
+                }
             }
         }
         matches
@@ -429,13 +495,32 @@ impl CodeBuffer {
         if line >= self.lines.len() {
             return;
         }
-        self.push_undo();
-        let l = &mut self.lines[line];
-        let b0 = char_to_byte(l, start_col);
-        let b1 = char_to_byte(l, end_col);
-        l.replace_range(b0..b1, replacement);
-        self.cursor = TextPos::new(line, start_col + char_len(replacement));
-        self.anchor = None;
+        let normalized = replacement.replace("\r\n", "\n").replace('\r', "\n");
+        let rep_parts: Vec<&str> = normalized.split('\n').collect();
+        self.with_delta(line, line + 1, |this| {
+            let l = &this.lines[line];
+            let b0 = char_to_byte(l, start_col);
+            let b1 = char_to_byte(l, end_col);
+            let prefix = l[..b0].to_string();
+            let suffix = l[b1..].to_string();
+            if rep_parts.len() == 1 {
+                this.lines[line] = format!("{prefix}{}{suffix}", rep_parts[0]);
+                this.cursor = TextPos::new(line, start_col + char_len(rep_parts[0]));
+            } else {
+                let mut new_lines = Vec::with_capacity(rep_parts.len());
+                new_lines.push(format!("{prefix}{}", rep_parts[0]));
+                for mid in &rep_parts[1..rep_parts.len() - 1] {
+                    new_lines.push((*mid).to_string());
+                }
+                let last_part = rep_parts[rep_parts.len() - 1];
+                new_lines.push(format!("{last_part}{suffix}"));
+                let new_line_idx = line + rep_parts.len() - 1;
+                this.lines.splice(line..=line, new_lines);
+                this.cursor = TextPos::new(new_line_idx, char_len(last_part));
+            }
+            this.anchor = None;
+            line + rep_parts.len()
+        });
     }
 
     pub fn replace_all(&mut self, query: &str, replacement: &str, case_sensitive: bool) -> usize {
@@ -443,16 +528,31 @@ impl CodeBuffer {
         if matches.is_empty() {
             return 0;
         }
-        self.push_undo();
+        let normalized = replacement.replace("\r\n", "\n").replace('\r', "\n");
         let count = matches.len();
-        for (line, start_col, end_col) in matches.into_iter().rev() {
-            let l = &mut self.lines[line];
-            let b0 = char_to_byte(l, start_col);
-            let b1 = char_to_byte(l, end_col);
-            l.replace_range(b0..b1, replacement);
-        }
-        self.anchor = None;
-        self.cursor = self.clamp_pos(self.cursor);
+        let min_line = matches.first().map(|m| m.0).unwrap_or(0);
+        let max_line = matches.last().map(|m| m.0).unwrap_or(0);
+        let extra_lines = normalized.matches('\n').count() * count;
+        self.with_delta(min_line, max_line + 1, |this| {
+            for (line, start_col, end_col) in matches.into_iter().rev() {
+                if normalized.contains('\n') {
+                    let l = &this.lines[line];
+                    let b0 = char_to_byte(l, start_col);
+                    let b1 = char_to_byte(l, end_col);
+                    let combined = format!("{}{}{}", &l[..b0], normalized, &l[b1..]);
+                    let rep_lines: Vec<String> = combined.split('\n').map(ToOwned::to_owned).collect();
+                    this.lines.splice(line..=line, rep_lines);
+                } else {
+                    let l = &mut this.lines[line];
+                    let b0 = char_to_byte(l, start_col);
+                    let b1 = char_to_byte(l, end_col);
+                    l.replace_range(b0..b1, &normalized);
+                }
+            }
+            this.anchor = None;
+            this.cursor = this.clamp_pos(this.cursor);
+            max_line + 1 + extra_lines
+        });
         count
     }
 }
@@ -500,5 +600,21 @@ mod tests {
         let replaced = buf.replace_all("foo", "qux", false);
         assert_eq!(replaced, 3);
         assert_eq!(buf.text(), "qux bar qux\nqux baz");
+    }
+
+    #[test]
+    fn is_dirty_tracks_revision_across_branching_undo_and_multiline_replace() {
+        let mut buf = CodeBuffer::from_str("abc");
+        buf.insert_text("1");
+        buf.mark_saved();
+        assert!(!buf.is_dirty());
+        assert!(buf.undo());
+        assert!(buf.is_dirty());
+        buf.insert_text("2");
+        assert!(buf.is_dirty());
+        assert!(!buf.redo());
+
+        buf.replace_match(0, 0, 4, "x\ny");
+        assert_eq!(buf.lines(), &["x".to_string(), "y".to_string()]);
     }
 }

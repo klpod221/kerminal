@@ -13,7 +13,6 @@ alacritty_terminal.workspace = true
 async-channel.workspace = true
 parking_lot.workspace = true
 regex.workspace = true
-log.workspace = true
 base64 = "0.22"
 flate2 = "1.1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }

@@ -31,7 +31,7 @@ pub struct SshHostKeyInspection {
 
 pub fn get_default_known_hosts_path() -> PathBuf {
     let data_dir = dirs::data_dir()
-        .unwrap_or_else(|| std::env::current_dir().unwrap())
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
         .join("com.klpod221.kerminal");
     std::fs::create_dir_all(&data_dir).ok();
     data_dir.join("known_hosts")
@@ -48,9 +48,35 @@ pub fn classify_key_status(
     }
     match check_known_hosts_path(host, port, key, known_hosts_path) {
         Ok(true) => SshHostKeyStatus::Known,
-        Ok(false) => SshHostKeyStatus::Changed,
+        // Host is not present in known_hosts yet.
+        Ok(false) => SshHostKeyStatus::Unknown,
+        // A different key is recorded for this host: possible MITM.
+        Err(russh_keys::Error::KeyChanged { .. }) => SshHostKeyStatus::Changed,
         Err(_) => SshHostKeyStatus::Unknown,
     }
+}
+
+/// Removes plain (non-hashed) known_hosts entries for `host`/`port` so a rotated key can be trusted.
+fn remove_host_entries(host: &str, port: u16, path: &Path) -> std::io::Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let content = std::fs::read_to_string(path)?;
+    let bracketed = format!("[{host}]:{port}");
+    let kept: Vec<&str> = content
+        .lines()
+        .filter(|line| {
+            let first = line.split_whitespace().next().unwrap_or("");
+            !first.split(',').any(|h| {
+                h == bracketed || (port == 22 && h == host)
+            })
+        })
+        .collect();
+    let mut out = kept.join("\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    std::fs::write(path, out)
 }
 
 pub async fn probe_server_key(host: &str, port: u16) -> Result<PublicKey, AppError> {
@@ -106,6 +132,8 @@ pub async fn trust_host_key(
 
     let default_path = get_default_known_hosts_path();
     let path = known_hosts_path.unwrap_or(&default_path);
+    remove_host_entries(host, port, path)
+        .map_err(|e| AppError::terminal_error(format!("Failed to update known_hosts: {}", e)))?;
     learn_known_hosts_path(host, port, &key, path)
         .map_err(|e| AppError::terminal_error(format!("Failed to write known_hosts: {}", e)))?;
 
@@ -131,6 +159,43 @@ impl russh::client::Handler for HostKeyProbeHandler {
             *captured = Some(server_public_key.clone());
         }
         Ok(false) // Abort connection
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classify_key_status_distinguishes_unknown_and_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let kh_path = dir.path().join("known_hosts");
+
+        let kp1 = russh_keys::key::KeyPair::generate_ed25519().unwrap();
+        let kp2 = russh_keys::key::KeyPair::generate_ed25519().unwrap();
+        let pk1 = kp1.clone_public_key().unwrap();
+        let pk2 = kp2.clone_public_key().unwrap();
+
+        // Missing file -> Unknown
+        assert_eq!(
+            classify_key_status("example.com", 22, &pk1, &kh_path),
+            SshHostKeyStatus::Unknown
+        );
+
+        // Trust kp1 -> Known for kp1, Unknown for different host, Changed for kp2
+        learn_known_hosts_path("example.com", 22, &pk1, &kh_path).unwrap();
+        assert_eq!(
+            classify_key_status("example.com", 22, &pk1, &kh_path),
+            SshHostKeyStatus::Known
+        );
+        assert_eq!(
+            classify_key_status("other.example.com", 22, &pk1, &kh_path),
+            SshHostKeyStatus::Unknown
+        );
+        assert_eq!(
+            classify_key_status("example.com", 22, &pk2, &kh_path),
+            SshHostKeyStatus::Changed
+        );
     }
 }
 

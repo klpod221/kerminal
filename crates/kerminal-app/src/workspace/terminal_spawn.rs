@@ -71,37 +71,31 @@ impl WorkspaceStore {
             title: Some(title.clone()),
         };
 
-        let created = match tokio_rt.block_on(
-            app_state
-                .terminal_manager
-                .create_terminal(request, Some(emitter.clone())),
-        ) {
-            Ok(res) => res,
-            Err(err) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(
-                        ToastKind::Error,
-                        format!("Failed to start terminal: {err}"),
-                        cx,
-                    );
-                });
-                return;
-            }
-        };
+        let (res_tx, res_rx) = async_channel::bounded::<Result<String, String>>(1);
+        let tm = app_state.terminal_manager.clone();
+        let em = emitter.clone();
+        let handle = tokio_rt.spawn(async move {
+            let out = tm
+                .create_terminal(request, Some(em))
+                .await
+                .map(|r| r.terminal_id)
+                .map_err(|e| e.to_string());
+            let _ = res_tx.send(out).await;
+        });
 
-        let backend_tid = created.terminal_id;
         let tab_id = self.next_tab_id();
-        self.register_terminal_session(&panel_id, &tab_id, &backend_tid, cx);
+        self.pending_connects
+            .insert(tab_id.clone(), handle.abort_handle());
 
         let tab = Tab {
             id: tab_id.clone(),
-            title,
+            title: title.clone(),
             color: profile.as_ref().and_then(|p| p.color.clone()),
             profile_id: profile.as_ref().map(|p| p.id.clone()),
             ssh_profile_id: None,
             ssh_config_host: None,
-            backend_terminal_id: Some(backend_tid.clone()),
-            status: TabStatus::Connected,
+            backend_terminal_id: None,
+            status: TabStatus::Connecting,
             latency_ms: None,
         };
 
@@ -109,16 +103,16 @@ impl WorkspaceStore {
             if let Some(panel) = layout.find_panel_mut(&panel_id) {
                 panel.tabs.push(tab);
                 panel.active_tab_id = Some(tab_id.clone());
+                self.active_panel_id = Some(panel_id.clone());
             }
         }
-
-        self.active_panel_id = Some(panel_id);
-        self.pending_focus_tab_id = Some(tab_id);
+        self.pending_focus_tab_id = Some(tab_id.clone());
         app_store(cx).update(cx, |s, cx| {
-            s.active_terminal_id = Some(backend_tid);
             s.set_active_view(ActiveView::Workspace, cx);
         });
         cx.notify();
+
+        self.attach_async_terminal(panel_id, tab_id, res_rx, title, 0, None, None, cx);
     }
 
     pub fn add_ssh_tab(&mut self, profile: SSHProfile, cx: &mut Context<Self>) {
@@ -444,32 +438,32 @@ impl WorkspaceStore {
                 ssh_config_host: None,
                 ssh_config_password: None,
             },
-            title: Some(title),
+            title: Some(title.clone()),
         };
-        match tokio_rt.block_on(
-            app_state
-                .terminal_manager
-                .create_terminal(request, Some(emitter)),
-        ) {
-            Ok(created) => {
-                let backend_tid = created.terminal_id;
-                self.register_terminal_session(panel_id, tab_id, &backend_tid, cx);
-                self.update_tab_by_id(tab_id, |t| {
-                    t.backend_terminal_id = Some(backend_tid.clone());
-                    t.status = TabStatus::Connected;
-                });
-                self.pending_focus_tab_id = Some(tab_id.to_string());
-                app_store(cx).update(cx, |s, cx| {
-                    s.set_active_terminal_id(Some(backend_tid), cx);
-                });
-            }
-            Err(err) => {
-                self.update_tab_by_id(tab_id, |t| {
-                    t.status = TabStatus::Error(err.to_string());
-                });
-            }
-        }
-        cx.notify();
+        let (res_tx, res_rx) = async_channel::bounded::<Result<String, String>>(1);
+        let tm = app_state.terminal_manager.clone();
+        let em = emitter.clone();
+        let handle = tokio_rt.spawn(async move {
+            let out = tm
+                .create_terminal(request, Some(em))
+                .await
+                .map(|r| r.terminal_id)
+                .map_err(|e| e.to_string());
+            let _ = res_tx.send(out).await;
+        });
+        self.pending_connects
+            .insert(tab_id.to_string(), handle.abort_handle());
+
+        self.attach_async_terminal(
+            panel_id.to_string(),
+            tab_id.to_string(),
+            res_rx,
+            title,
+            0,
+            None,
+            None,
+            cx,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]

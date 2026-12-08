@@ -53,7 +53,7 @@ impl SFTPService {
     ) -> Result<String, SftpError> {
         let session_key = format!("sftp:{}", profile_id);
 
-        if self.connection_manager.contains(&session_key).await {
+        if self.connection_manager.get(&session_key).await.is_ok() {
             return Ok(session_key);
         }
 
@@ -261,18 +261,20 @@ impl SFTPService {
         edit::write_text_file(&conn.sftp, request).await
     }
 
-    /// Upload local file bytes to remote destination (used by sync service)
+    /// Stream local file to remote destination in 32KB chunks (used by sync service)
     pub async fn upload_file_bytes(
         &self,
         session_id: String,
         local_path: String,
         remote_path: String,
     ) -> Result<(), SftpError> {
+        use tokio::io::AsyncReadExt;
+
         let conn = self.get_connection(&session_id).await?;
-        let bytes = tokio::fs::read(&local_path)
+        let mut local_file = tokio::fs::File::open(&local_path)
             .await
             .map_err(|e| SftpError::IoError {
-                message: format!("Failed to read local file {}: {}", local_path, e),
+                message: format!("Failed to open local file {}: {}", local_path, e),
             })?;
 
         let handle = conn
@@ -286,14 +288,26 @@ impl SFTPService {
             .map_err(|e| SftpError::from_russh_sftp(e, Some(&remote_path)))?
             .handle;
 
+        let mut buf = vec![0u8; 32768];
         let mut offset = 0u64;
         let mut write_res = Ok(());
-        for chunk in bytes.chunks(32768) {
-            if let Err(e) = conn.sftp.write(&handle, offset, chunk.to_vec()).await {
-                write_res = Err(SftpError::from_russh_sftp(e, Some(&remote_path)));
-                break;
+        loop {
+            match local_file.read(&mut buf).await {
+                Ok(0) => break,
+                Ok(n) => {
+                    if let Err(e) = conn.sftp.write(&handle, offset, buf[..n].to_vec()).await {
+                        write_res = Err(SftpError::from_russh_sftp(e, Some(&remote_path)));
+                        break;
+                    }
+                    offset += n as u64;
+                }
+                Err(e) => {
+                    write_res = Err(SftpError::IoError {
+                        message: format!("Failed to read local file {}: {}", local_path, e),
+                    });
+                    break;
+                }
             }
-            offset += chunk.len() as u64;
         }
         let _ = conn.sftp.close(&handle).await;
 
@@ -301,13 +315,15 @@ impl SFTPService {
         Ok(())
     }
 
-    /// Download remote file to local destination (used by sync service)
+    /// Stream remote file to local destination in 32KB chunks (used by sync service)
     pub async fn download_file_bytes(
         &self,
         session_id: String,
         remote_path: String,
         local_path: String,
     ) -> Result<(), SftpError> {
+        use tokio::io::AsyncWriteExt;
+
         let conn = self.get_connection(&session_id).await?;
         let handle = conn
             .sftp
@@ -320,15 +336,33 @@ impl SFTPService {
             .map_err(|e| SftpError::from_russh_sftp(e, Some(&remote_path)))?
             .handle;
 
-        let meta = conn
-            .sftp
-            .fstat(&handle)
-            .await
-            .map_err(|e| SftpError::from_russh_sftp(e, Some(&remote_path)))?
-            .attrs;
-        let size = meta.size.unwrap_or(0);
+        let size = match conn.sftp.fstat(&handle).await {
+            Ok(attrs) => attrs.attrs.size.unwrap_or(0),
+            Err(e) => {
+                let _ = conn.sftp.close(&handle).await;
+                return Err(SftpError::from_russh_sftp(e, Some(&remote_path)));
+            }
+        };
 
-        let mut file_data = Vec::with_capacity(size.min(10 * 1024 * 1024) as usize);
+        if let Some(parent) = std::path::Path::new(&local_path).parent() {
+            if let Err(e) = tokio::fs::create_dir_all(parent).await {
+                let _ = conn.sftp.close(&handle).await;
+                return Err(SftpError::IoError {
+                    message: format!("Failed to create local parent directory: {}", e),
+                });
+            }
+        }
+
+        let mut local_file = match tokio::fs::File::create(&local_path).await {
+            Ok(f) => f,
+            Err(e) => {
+                let _ = conn.sftp.close(&handle).await;
+                return Err(SftpError::IoError {
+                    message: format!("Failed to create local file {}: {}", local_path, e),
+                });
+            }
+        };
+
         let mut offset = 0u64;
         let mut read_err = None;
 
@@ -339,8 +373,13 @@ impl SFTPService {
                     if chunk.data.is_empty() {
                         break;
                     }
+                    if let Err(e) = local_file.write_all(&chunk.data).await {
+                        read_err = Some(SftpError::IoError {
+                            message: format!("Failed to write local file {}: {}", local_path, e),
+                        });
+                        break;
+                    }
                     offset += chunk.data.len() as u64;
-                    file_data.extend_from_slice(&chunk.data);
                 }
                 Err(e) => {
                     read_err = Some(SftpError::from_russh_sftp(e, Some(&remote_path)));
@@ -349,25 +388,11 @@ impl SFTPService {
             }
         }
         let _ = conn.sftp.close(&handle).await;
+        let _ = local_file.flush().await;
 
         if let Some(err) = read_err {
             return Err(err);
         }
-
-        // Ensure parent directory exists locally
-        if let Some(parent) = std::path::Path::new(&local_path).parent() {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .map_err(|e| SftpError::IoError {
-                    message: format!("Failed to create local parent directory: {}", e),
-                })?;
-        }
-
-        tokio::fs::write(&local_path, &file_data)
-            .await
-            .map_err(|e| SftpError::IoError {
-                message: format!("Failed to create local file {}: {}", local_path, e),
-            })?;
 
         Ok(())
     }

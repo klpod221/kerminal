@@ -3772,13 +3772,16 @@ dependencies = [
  "bson",
  "chrono",
  "dirs 5.0.1",
+ "ed25519-dalek",
  "futures",
  "gethostname 0.4.3",
  "hmac",
  "keyring",
  "log",
  "mongodb",
+ "parking_lot",
  "pbkdf2 0.12.2",
+ "percent-encoding",
  "portable-pty",
  "rand 0.8.8",
  "regex",
@@ -3792,11 +3795,13 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "thiserror 1.0.69",
  "tokio",
  "tokio-util",
  "uuid",
  "winreg 0.52.0",
+ "zeroize",
 ]
 
 [[package]]
@@ -3810,7 +3815,6 @@ dependencies = [
  "gpui",
  "image",
  "kerminal-ui",
- "log",
  "parking_lot",
  "regex",
  "smallvec",
@@ -3822,9 +3826,8 @@ version = "3.0.2"
 dependencies = [
  "gpui",
  "parking_lot",
- "regex",
  "serde",
- "serde_json",
+ "zeroize",
 ]
 
 [[package]]

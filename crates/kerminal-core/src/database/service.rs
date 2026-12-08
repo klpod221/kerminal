@@ -221,21 +221,24 @@ impl DatabaseService {
         mp_manager.lock_session().await;
     }
 
-    /// Change master password
+    /// Change master password (atomic: all secrets are re-encrypted, then persisted in one transaction)
     pub async fn change_master_password(
         &self,
         old_password: String,
         new_password: String,
     ) -> DatabaseResult<()> {
+        use crate::database::traits::EncryptionService;
+
         let local_db = self.local_db.read().await;
         let entry = local_db
             .get_master_password_entry(&self.current_device.device_id)
             .await?
             .ok_or_else(|| DatabaseError::MasterPasswordRequired)?;
 
-        // Decrypt all existing profiles and keys using the old key before changing password
+        // Decrypt everything with the old keys first.
         let mut decrypted_profiles = Vec::new();
         let mut decrypted_keys = Vec::new();
+        let mut decrypted_ext: Vec<(String, String)> = Vec::new();
         {
             let old_mp = self.master_password_manager.read().await;
             for mut profile in local_db.find_all_ssh_profiles().await? {
@@ -250,6 +253,20 @@ impl DatabaseService {
                 }
                 decrypted_keys.push(key);
             }
+            for cfg in local_db.find_all_external_databases().await? {
+                let plain = match old_mp
+                    .decrypt_string(&cfg.connection_details_encrypted, Some("__shared__"))
+                    .await
+                {
+                    Ok(p) => p,
+                    Err(_) => {
+                        old_mp
+                            .decrypt_string(&cfg.connection_details_encrypted, None)
+                            .await?
+                    }
+                };
+                decrypted_ext.push((cfg.base.id.clone(), plain));
+            }
         }
 
         let mut mp_manager = self.master_password_manager.write().await;
@@ -258,31 +275,41 @@ impl DatabaseService {
             .await
             .map_err(DatabaseError::from)?;
 
-        local_db.save_master_password_entry(&new_entry).await?;
-
-        let mut updated_device = self.current_device.clone();
-        updated_device.update_last_seen();
-        local_db.save_device(&updated_device).await?;
-
-        // Re-encrypt profiles and keys with the new master password manager
-        for mut profile in decrypted_profiles {
+        // Re-encrypt in memory with the new keys; nothing is persisted yet.
+        for profile in decrypted_profiles.iter_mut() {
             if profile.has_encrypted_data() {
                 profile.encrypt_fields(&*mp_manager)?;
                 profile.base.updated_at = chrono::Utc::now();
-                local_db.update_ssh_profile(&profile).await?;
             }
         }
-        for mut key in decrypted_keys {
+        for key in decrypted_keys.iter_mut() {
             if key.has_encrypted_data() {
                 key.encrypt_fields(&*mp_manager)?;
                 key.base.updated_at = chrono::Utc::now();
-                local_db.save_ssh_key(&key).await?;
             }
         }
+        let mut reencrypted_ext = Vec::new();
+        for (id, plain) in decrypted_ext {
+            let enc = mp_manager.encrypt_string(&plain, Some("__shared__")).await?;
+            reencrypted_ext.push((id, enc));
+        }
 
-        self.lock_session().await;
+        let mut updated_device = self.current_device.clone();
+        updated_device.update_last_seen();
 
-        Ok(())
+        let persist = local_db
+            .apply_master_password_change(
+                &new_entry,
+                &updated_device,
+                &decrypted_profiles,
+                &decrypted_keys,
+                &reencrypted_ext,
+            )
+            .await;
+
+        // Always lock the session afterwards (use the already-held guard to avoid a deadlock).
+        mp_manager.lock_session().await;
+        persist
     }
 
     /// Reset master password (removes all encrypted data and configurations)
@@ -295,36 +322,14 @@ impl DatabaseService {
             .await
             .map_err(DatabaseError::from)?;
 
-        if let Err(e) = local_db
-            .delete_master_password_entry(&self.current_device.device_id)
-            .await
-        {
-            log::warn!("Warning: Failed to delete master password entry: {}", e);
-        }
-
-        let profiles = local_db.find_all_ssh_profiles().await?;
-        for profile in profiles {
-            if let Err(e) = local_db.delete_ssh_profile(&profile.base.id).await {
-                log::warn!(
-                    "Warning: Failed to delete SSH profile {}: {}",
-                    profile.name,
-                    e
-                );
-            }
-        }
-
-        let groups = local_db.find_all_ssh_groups().await?;
-        for group in groups {
-            if let Err(e) = local_db.delete_ssh_group(&group.base.id).await {
-                log::warn!("Warning: Failed to delete SSH group {}: {}", group.name, e);
-            }
-        }
-
         let mut updated_device = self.current_device.clone();
         updated_device.update_last_seen();
-        local_db.save_device(&updated_device).await?;
+        local_db
+            .reset_encrypted_data(&self.current_device.device_id, &updated_device)
+            .await?;
 
-        self.lock_session().await;
+        // Use the held guard; calling self.lock_session() here would deadlock.
+        mp_manager.lock_session().await;
 
         Ok(())
     }
@@ -507,20 +512,15 @@ impl DatabaseService {
 
         match action {
             DeleteGroupAction::MoveToGroup(target_group_id) => {
-                self.move_profiles_to_group(Some(id), Some(target_group_id.as_str()))
-                    .await?;
+                local_db
+                    .delete_ssh_group_atomic(id, Some(Some(target_group_id.as_str())))
+                    .await
             }
             DeleteGroupAction::MoveToUngrouped => {
-                self.move_profiles_to_group(Some(id), None).await?;
+                local_db.delete_ssh_group_atomic(id, Some(None)).await
             }
-            DeleteGroupAction::DeleteProfiles => {
-                self.delete_profiles_in_group(id).await?;
-            }
+            DeleteGroupAction::DeleteProfiles => local_db.delete_ssh_group_atomic(id, None).await,
         }
-
-        local_db.delete_ssh_group(id).await?;
-
-        Ok(())
     }
 
     /// Create SSH profile
@@ -865,35 +865,6 @@ impl DatabaseService {
         local_db.delete_ssh_tunnel(id).await
     }
 
-    /// Move all profiles from one group to another
-    async fn move_profiles_to_group(
-        &self,
-        from_group_id: Option<&str>,
-        to_group_id: Option<&str>,
-    ) -> DatabaseResult<()> {
-        let profiles = self.get_ssh_profiles(from_group_id).await?;
-
-        for mut profile in profiles {
-            profile.set_group(to_group_id.map(|s| s.to_string()));
-            let local_db = self.local_db.read().await;
-            local_db.save_ssh_profile(&profile).await?;
-        }
-
-        Ok(())
-    }
-
-    /// Delete all profiles in group
-    async fn delete_profiles_in_group(&self, group_id: &str) -> DatabaseResult<()> {
-        let profiles = self.get_ssh_profiles(Some(group_id)).await?;
-
-        for profile in profiles {
-            let local_db = self.local_db.read().await;
-            local_db.delete_ssh_profile(&profile.base.id).await?;
-        }
-
-        Ok(())
-    }
-
     /// Create saved command
     pub async fn create_saved_command(
         &self,
@@ -1079,16 +1050,7 @@ impl DatabaseService {
     /// Delete saved command group
     pub async fn delete_saved_command_group(&self, id: &str) -> DatabaseResult<()> {
         let local_db = self.local_db.read().await;
-
-        let commands = local_db.find_saved_commands_by_group_id(Some(id)).await?;
-        for mut command in commands {
-            command.group_id = None;
-            command.base.updated_at = Utc::now();
-            command.base.version += 1;
-            local_db.save_saved_command(&command).await?;
-        }
-
-        local_db.delete_saved_command_group(id).await
+        local_db.delete_saved_command_group_atomic(id).await
     }
 
     /// Get service statistics
@@ -1118,7 +1080,7 @@ impl DatabaseService {
 impl Default for DatabaseServiceConfig {
     fn default() -> Self {
         let data_dir = dirs::data_dir()
-            .unwrap_or_else(|| std::env::current_dir().unwrap())
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")))
             .join("com.klpod221.kerminal");
 
         use log::warn;

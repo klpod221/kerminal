@@ -2,28 +2,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use regex::Regex;
+use std::sync::LazyLock;
+
+static ANSI_TITLE_REGEX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\x1b\](?:0|2);([^\x07\x1b]*?)(?:\x07|\x1b\\)").unwrap());
+static USER_HOST_REGEX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b([a-zA-Z0-9_-]+)@([a-zA-Z0-9._-]+)\b").unwrap());
 
 /// Detects terminal title from various sources
 pub struct TitleDetector {
-    /// Regex to match ANSI title escape sequences
-    ansi_title_regex: Regex,
-    /// Regex to match user@hostname from prompts
-    user_host_regex: Regex,
     /// Last detected title
     last_title: Option<String>,
 }
 
 impl TitleDetector {
     pub fn new() -> Self {
-        let ansi_title_regex = Regex::new(r"\x1b\](?:0|2);([^\x07\x1b]*?)(?:\x07|\x1b\\)").unwrap();
-
-        let user_host_regex = Regex::new(r"\b([a-zA-Z0-9_-]+)@([a-zA-Z0-9._-]+)\b").unwrap();
-
-        Self {
-            ansi_title_regex,
-            user_host_regex,
-            last_title: None,
-        }
+        Self { last_title: None }
     }
 
     /// Process terminal output and detect title changes
@@ -50,7 +44,7 @@ impl TitleDetector {
 
     /// Extract title from ANSI escape sequences
     fn extract_title_from_ansi(&self, text: &str) -> Option<String> {
-        if let Some(captures) = self.ansi_title_regex.captures(text) {
+        if let Some(captures) = ANSI_TITLE_REGEX.captures(text) {
             if let Some(title_match) = captures.get(1) {
                 let title = title_match.as_str().trim();
                 if !title.is_empty() {
@@ -63,7 +57,7 @@ impl TitleDetector {
 
     /// Extract user@hostname from text
     fn extract_user_host_from_text(&self, text: &str) -> Option<String> {
-        if let Some(captures) = self.user_host_regex.captures(text) {
+        if let Some(captures) = USER_HOST_REGEX.captures(text) {
             if let (Some(user), Some(host)) = (captures.get(1), captures.get(2)) {
                 let user_str = user.as_str();
                 let host_str = host.as_str();
@@ -77,10 +71,6 @@ impl TitleDetector {
                 }
 
                 if user_str.len() < 2 {
-                    return None;
-                }
-
-                if host_str.chars().all(|c| c.is_ascii_digit() || c == '.') {
                     return None;
                 }
 

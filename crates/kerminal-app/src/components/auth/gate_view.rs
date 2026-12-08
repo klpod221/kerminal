@@ -19,6 +19,7 @@ pub struct MasterPasswordGate {
     password_input: Entity<TextInput>,
     confirm_input: Entity<TextInput>,
     auto_unlock: bool,
+    submitting: bool,
     error_message: Option<String>,
 }
 
@@ -65,11 +66,15 @@ impl MasterPasswordGate {
             password_input,
             confirm_input,
             auto_unlock: true,
+            submitting: false,
             error_message: None,
         }
     }
 
     fn submit(&mut self, cx: &mut Context<Self>) {
+        if self.submitting {
+            return;
+        }
         let gate = app_store(cx).read(cx).auth_gate;
         let pw = self.password_input.read(cx).value().to_string();
 
@@ -103,26 +108,45 @@ impl MasterPasswordGate {
                     auto_lock_timeout: Some(30),
                 };
 
-                let res = {
-                    let s = app_store(cx).read(cx);
-                    s.tokio_rt
-                        .block_on(s.app_state.auth_service.setup_master_password(req))
-                };
+                self.submitting = true;
+                self.error_message = None;
+                cx.notify();
 
-                match res {
-                    Ok(()) => {
-                        self.error_message = None;
-                        app_store(cx).update(cx, |s, cx| {
-                            s.set_auth_unlocked(cx);
-                            s.push_toast(ToastKind::Success, "Master password configured", cx);
-                        });
-                        workspace_store(cx).update(cx, |w, cx| w.ensure_initial_tab(cx));
-                    }
-                    Err(err) => {
-                        self.error_message = Some(err.to_string());
-                        cx.notify();
-                    }
-                }
+                let (app_state, tokio_rt) = {
+                    let s = app_store(cx).read(cx);
+                    (s.app_state.clone(), s.tokio_rt.clone())
+                };
+                tokio_rt.spawn_to_gpui(
+                    cx,
+                    async move {
+                        app_state
+                            .auth_service
+                            .setup_master_password(req)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    |this, res, cx| {
+                        this.submitting = false;
+                        match res {
+                            Ok(()) => {
+                                this.error_message = None;
+                                app_store(cx).update(cx, |s, cx| {
+                                    s.set_auth_unlocked(cx);
+                                    s.push_toast(
+                                        ToastKind::Success,
+                                        "Master password configured",
+                                        cx,
+                                    );
+                                });
+                                workspace_store(cx).update(cx, |w, cx| w.ensure_initial_tab(cx));
+                            }
+                            Err(err) => {
+                                this.error_message = Some(err);
+                                cx.notify();
+                            }
+                        }
+                    },
+                );
             }
             AuthGateState::Locked => {
                 if pw.is_empty() {
@@ -130,22 +154,38 @@ impl MasterPasswordGate {
                     cx.notify();
                     return;
                 }
-                let res = {
+                self.submitting = true;
+                self.error_message = None;
+                cx.notify();
+
+                let (app_state, tokio_rt) = {
                     let s = app_store(cx).read(cx);
-                    s.tokio_rt
-                        .block_on(s.app_state.auth_service.verify_master_password(pw))
+                    (s.app_state.clone(), s.tokio_rt.clone())
                 };
-                match res {
-                    Ok(()) => {
-                        self.error_message = None;
-                        app_store(cx).update(cx, |s, cx| s.set_auth_unlocked(cx));
-                        workspace_store(cx).update(cx, |w, cx| w.ensure_initial_tab(cx));
-                    }
-                    Err(err) => {
-                        self.error_message = Some(format!("Invalid password: {err}"));
-                        cx.notify();
-                    }
-                }
+                tokio_rt.spawn_to_gpui(
+                    cx,
+                    async move {
+                        app_state
+                            .auth_service
+                            .verify_master_password(pw)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    |this, res, cx| {
+                        this.submitting = false;
+                        match res {
+                            Ok(()) => {
+                                this.error_message = None;
+                                app_store(cx).update(cx, |s, cx| s.set_auth_unlocked(cx));
+                                workspace_store(cx).update(cx, |w, cx| w.ensure_initial_tab(cx));
+                            }
+                            Err(err) => {
+                                this.error_message = Some(format!("Invalid password: {err}"));
+                                cx.notify();
+                            }
+                        }
+                    },
+                );
             }
             AuthGateState::Unlocked => {}
         }

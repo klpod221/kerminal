@@ -1,13 +1,11 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-pub mod connection_pool;
 pub mod key;
 
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-pub use connection_pool::SSHConnectionPool;
 pub use key::SSHKeyService;
 
 use crate::database::{error::DatabaseResult, service::DatabaseService};

@@ -39,25 +39,34 @@ impl ResetConfirmModal {
             });
             return;
         }
-        let res = {
+        let (app_state, tokio_rt) = {
             let s = app_store(cx).read(cx);
-            s.tokio_rt
-                .block_on(s.app_state.auth_service.reset_master_password())
+            (s.app_state.clone(), s.tokio_rt.clone())
         };
-        match res {
-            Ok(()) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.auth_gate = AuthGateState::NeedsSetup;
-                    s.close_modal(cx);
-                    s.push_toast(ToastKind::Info, "Vault reset complete", cx);
-                });
-            }
-            Err(err) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Error, format!("Reset failed: {err}"), cx);
-                });
-            }
-        }
+        tokio_rt.spawn_to_gpui(
+            cx,
+            async move {
+                app_state
+                    .auth_service
+                    .reset_master_password()
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            |_this, res, cx| match res {
+                Ok(()) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.auth_gate = AuthGateState::NeedsSetup;
+                        s.close_modal(cx);
+                        s.push_toast(ToastKind::Info, "Vault reset complete", cx);
+                    });
+                }
+                Err(err) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Error, format!("Reset failed: {err}"), cx);
+                    });
+                }
+            },
+        );
     }
 }
 

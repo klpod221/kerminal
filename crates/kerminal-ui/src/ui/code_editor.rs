@@ -11,15 +11,18 @@ use crate::ui::text_input::{TextInput, TextInputAction};
 use buffer::{CodeBuffer, TextPos};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, AnyElement, App, AppContext, Bounds, ClipboardItem, Context,
+    div, px, rgb, rgba, uniform_list, AnyElement, App, AppContext, Bounds, ClipboardItem, Context,
     ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, UTF16Selection, Window,
+    ScrollStrategy, SharedString, Styled, UTF16Selection, UniformListScrollHandle, Window,
 };
 use parking_lot::Mutex;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
-use syntax::{token_color, tokenize_line, Language};
+use syntax::{token_color, tokenize_line, Language, Token};
 
 type SaveHandler = Arc<dyn Fn(&mut Window, &mut App) + Send + Sync>;
 
@@ -27,7 +30,7 @@ type SaveHandler = Arc<dyn Fn(&mut Window, &mut App) + Send + Sync>;
 /// undo/redo, clipboard, selection, and IME support.
 pub struct CodeEditor {
     focus_handle: FocusHandle,
-    scroll_handle: ScrollHandle,
+    scroll_handle: UniformListScrollHandle,
     buffer: CodeBuffer,
     language: Language,
     read_only: bool,
@@ -37,6 +40,7 @@ pub struct CodeEditor {
     current_match: usize,
     marked_text: Option<String>,
     bounds_ref: Arc<Mutex<Option<Bounds<Pixels>>>>,
+    token_cache: Mutex<HashMap<u64, Vec<Token>>>,
     on_save: Option<SaveHandler>,
 }
 
@@ -83,7 +87,7 @@ impl CodeEditor {
 
         Self {
             focus_handle: cx.focus_handle().tab_stop(true),
-            scroll_handle: ScrollHandle::new(),
+            scroll_handle: UniformListScrollHandle::new(),
             buffer: CodeBuffer::from_str(content),
             language: Language::from_filename(filename),
             read_only: false,
@@ -93,6 +97,7 @@ impl CodeEditor {
             current_match: 0,
             marked_text: None,
             bounds_ref: Arc::new(Mutex::new(None)),
+            token_cache: Mutex::new(HashMap::new()),
             on_save: None,
         }
     }
@@ -141,7 +146,8 @@ impl CodeEditor {
         self.current_match = (self.current_match + 1) % matches.len();
         let (line, col, _) = matches[self.current_match];
         self.buffer.set_cursor(TextPos::new(line, col), false);
-        self.scroll_handle.scroll_to_item(line);
+        self.scroll_handle
+            .scroll_to_item(line, ScrollStrategy::Center);
         cx.notify();
     }
 
@@ -157,7 +163,8 @@ impl CodeEditor {
         };
         let (line, col, _) = matches[self.current_match];
         self.buffer.set_cursor(TextPos::new(line, col), false);
-        self.scroll_handle.scroll_to_item(line);
+        self.scroll_handle
+            .scroll_to_item(line, ScrollStrategy::Center);
         cx.notify();
     }
 
@@ -247,7 +254,7 @@ impl CodeEditor {
                     cx.stop_propagation();
                     return;
                 }
-                "z" => {
+                "z" | "Z" => {
                     if !self.read_only {
                         let changed = if shift {
                             self.buffer.redo()
@@ -285,13 +292,15 @@ impl CodeEditor {
             }
             "up" => {
                 self.buffer.move_up(shift);
-                self.scroll_handle.scroll_to_item(self.buffer.cursor().line);
+                self.scroll_handle
+                    .scroll_to_item(self.buffer.cursor().line, ScrollStrategy::Center);
                 cx.notify();
                 cx.stop_propagation();
             }
             "down" => {
                 self.buffer.move_down(shift);
-                self.scroll_handle.scroll_to_item(self.buffer.cursor().line);
+                self.scroll_handle
+                    .scroll_to_item(self.buffer.cursor().line, ScrollStrategy::Center);
                 cx.notify();
                 cx.stop_propagation();
             }
@@ -307,13 +316,15 @@ impl CodeEditor {
             }
             "pageup" => {
                 self.buffer.move_page_up(20, shift);
-                self.scroll_handle.scroll_to_item(self.buffer.cursor().line);
+                self.scroll_handle
+                    .scroll_to_item(self.buffer.cursor().line, ScrollStrategy::Center);
                 cx.notify();
                 cx.stop_propagation();
             }
             "pagedown" => {
                 self.buffer.move_page_down(20, shift);
-                self.scroll_handle.scroll_to_item(self.buffer.cursor().line);
+                self.scroll_handle
+                    .scroll_to_item(self.buffer.cursor().line, ScrollStrategy::Center);
                 cx.notify();
                 cx.stop_propagation();
             }
@@ -329,7 +340,8 @@ impl CodeEditor {
             }
             "enter" if !self.read_only => {
                 self.buffer.insert_newline();
-                self.scroll_handle.scroll_to_item(self.buffer.cursor().line);
+                self.scroll_handle
+                    .scroll_to_item(self.buffer.cursor().line, ScrollStrategy::Center);
                 cx.notify();
                 cx.stop_propagation();
             }
@@ -465,6 +477,7 @@ impl CodeEditor {
                 let col = cursor.col.min(chars.len());
                 let before: String = chars[..col].iter().collect();
                 let after: String = chars[col..].iter().collect();
+                let preedit = self.marked_text.clone();
                 return div()
                     .flex_1()
                     .min_w_0()
@@ -474,6 +487,14 @@ impl CodeEditor {
                     .when(!before.is_empty(), |el| {
                         el.child(div().text_color(rgb(TEXT_PRIMARY)).child(before))
                     })
+                    .when_some(preedit, |el, p| {
+                        el.child(
+                            div()
+                                .text_color(rgb(TEXT_PRIMARY))
+                                .underline()
+                                .child(p),
+                        )
+                    })
                     .child(div().w(px(1.5)).h(px(15.0)).bg(rgb(ACCENT_BLUE)))
                     .when(!after.is_empty(), |el| {
                         el.child(div().text_color(rgb(TEXT_PRIMARY)).child(after))
@@ -482,7 +503,23 @@ impl CodeEditor {
             }
         }
 
-        let tokens = tokenize_line(line, self.language);
+        let tokens = {
+            let mut hasher = DefaultHasher::new();
+            line.hash(&mut hasher);
+            (self.language as u8).hash(&mut hasher);
+            let key = hasher.finish();
+            let mut cache = self.token_cache.lock();
+            if let Some(cached) = cache.get(&key) {
+                cached.clone()
+            } else {
+                let computed = tokenize_line(line, self.language);
+                if cache.len() >= 8192 {
+                    cache.clear();
+                }
+                cache.insert(key, computed.clone());
+                computed
+            }
+        };
         if tokens.is_empty() {
             return div().flex_1().min_w_0().child(" ").into_any_element();
         }
@@ -600,17 +637,15 @@ impl Render for CodeEditor {
         let focus_handle = self.focus_handle.clone();
         let entity = cx.entity().clone();
         let bounds_ref = self.bounds_ref.clone();
-        let sel = self.buffer.selection_range();
         let cursor = self.buffer.cursor();
-        let lines = self.buffer.lines();
-        let total_lines = lines.len();
+        let total_lines = self.buffer.lines().len();
         let matches = if self.find_open {
             self.current_matches(cx)
         } else {
             Vec::new()
         };
         let matches_len = matches.len();
-        let ent_click = cx.entity().clone();
+        let matches = Arc::new(matches);
 
         div()
             .flex_1()
@@ -633,11 +668,10 @@ impl Render for CodeEditor {
             .child(
                 div()
                     .id("code-editor-scroll")
-                    .track_scroll(&self.scroll_handle)
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .overflow_y_scroll()
                     .py_2()
                     .font_family("FiraCode Nerd Font")
                     .text_xs()
@@ -653,47 +687,72 @@ impl Render for CodeEditor {
                                 );
                             },
                         )
-                        .h(px(0.0))
-                        .w_full(),
+                        .absolute()
+                        .inset_0()
+                        .size_full(),
                     )
-                    .children(lines.iter().enumerate().map(|(idx, line)| {
-                        let is_active = idx == cursor.line;
-                        let has_match = matches.iter().any(|&(ml, _, _)| ml == idx);
-                        let ent_row = ent_click.clone();
-                        let line_char_len = line.chars().count();
+                    .child(
+                        uniform_list(
+                            "code-editor-list",
+                            total_lines,
+                            cx.processor(move |this, range: Range<usize>, window, cx| {
+                                let focused = this.focus_handle.is_focused(window);
+                                let sel = this.buffer.selection_range();
+                                let cursor = this.buffer.cursor();
+                                let lines = this.buffer.lines();
+                                let ent_click = cx.entity().clone();
 
-                        div()
-                            .id(SharedString::from(format!("ce-line-{idx}")))
-                            .w_full()
-                            .h(px(20.0))
-                            .px_2()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .when(is_active, |el| el.bg(rgba(ZINC_800_70)))
-                            .when(!is_active && has_match, |el| el.bg(rgba(AMBER_BG)))
-                            .child(
-                                div()
-                                    .w(px(42.0))
-                                    .flex_shrink_0()
-                                    .text_right()
-                                    .text_color(if is_active {
-                                        rgb(TEXT_SECONDARY)
-                                    } else {
-                                        rgb(TEXT_DIM)
+                                range
+                                    .map(|idx| {
+                                        let line = lines.get(idx).map(String::as_str).unwrap_or("");
+                                        let is_active = idx == cursor.line;
+                                        let has_match = matches.iter().any(|&(ml, _, _)| ml == idx);
+                                        let ent_row = ent_click.clone();
+                                        let line_char_len = line.chars().count();
+
+                                        div()
+                                            .id(SharedString::from(format!("ce-line-{idx}")))
+                                            .w_full()
+                                            .h(px(20.0))
+                                            .px_2()
+                                            .flex()
+                                            .items_center()
+                                            .gap_3()
+                                            .when(is_active, |el| el.bg(rgba(ZINC_800_70)))
+                                            .when(!is_active && has_match, |el| el.bg(rgba(AMBER_BG)))
+                                            .child(
+                                                div()
+                                                    .w(px(42.0))
+                                                    .flex_shrink_0()
+                                                    .text_right()
+                                                    .text_color(if is_active {
+                                                        rgb(TEXT_SECONDARY)
+                                                    } else {
+                                                        rgb(TEXT_DIM)
+                                                    })
+                                                    .child(format!("{}", idx + 1)),
+                                            )
+                                            .child(this.render_line_content(idx, line, focused, sel))
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                move |_, window, cx| {
+                                                    ent_row.update(cx, |this, cx| {
+                                                        window.focus(&this.focus_handle);
+                                                        this.buffer.set_cursor(
+                                                            TextPos::new(idx, line_char_len),
+                                                            false,
+                                                        );
+                                                        cx.notify();
+                                                    });
+                                                },
+                                            )
                                     })
-                                    .child(format!("{}", idx + 1)),
-                            )
-                            .child(self.render_line_content(idx, line, is_focused, sel))
-                            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                ent_row.update(cx, |this, cx| {
-                                    window.focus(&this.focus_handle);
-                                    this.buffer
-                                        .set_cursor(TextPos::new(idx, line_char_len), false);
-                                    cx.notify();
-                                });
-                            })
-                    })),
+                                    .collect()
+                            }),
+                        )
+                        .track_scroll(self.scroll_handle.clone())
+                        .size_full(),
+                    ),
             )
             .child(
                 div()

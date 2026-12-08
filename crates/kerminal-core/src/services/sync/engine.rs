@@ -17,6 +17,112 @@ use crate::models::sync::{
 };
 use crate::services::sync::manager::SyncManager;
 
+/// Apply a serialized remote record to the local SQLite database.
+/// Logs a warning on deserialization failure rather than silently dropping the record.
+pub(crate) async fn apply_remote_record(
+    local_guard: &crate::database::providers::SQLiteProvider,
+    table: &str,
+    record: &serde_json::Value,
+) -> DatabaseResult<bool> {
+    use crate::services::sync::SyncSerializable;
+
+    match table {
+        "ssh_profiles" => match crate::models::ssh::SSHProfile::from_json(record) {
+            Ok(profile) => {
+                local_guard.save_ssh_profile(&profile).await?;
+                Ok(true)
+            }
+            Err(e) => {
+                log::warn!("[SyncEngine] Failed to deserialize ssh_profiles record: {}", e);
+                Ok(false)
+            }
+        },
+        "ssh_groups" => match crate::models::ssh::SSHGroup::from_json(record) {
+            Ok(group) => {
+                local_guard.save_ssh_group(&group).await?;
+                Ok(true)
+            }
+            Err(e) => {
+                log::warn!("[SyncEngine] Failed to deserialize ssh_groups record: {}", e);
+                Ok(false)
+            }
+        },
+        "ssh_keys" => match crate::models::ssh::SSHKey::from_json(record) {
+            Ok(key) => {
+                local_guard.save_ssh_key(&key).await?;
+                Ok(true)
+            }
+            Err(e) => {
+                log::warn!("[SyncEngine] Failed to deserialize ssh_keys record: {}", e);
+                Ok(false)
+            }
+        },
+        "saved_command_groups" => {
+            match crate::models::saved_command::SavedCommandGroup::from_json(record) {
+                Ok(group) => {
+                    local_guard.save_saved_command_group(&group).await?;
+                    Ok(true)
+                }
+                Err(e) => {
+                    log::warn!(
+                        "[SyncEngine] Failed to deserialize saved_command_groups record: {}",
+                        e
+                    );
+                    Ok(false)
+                }
+            }
+        }
+        "saved_commands" => match crate::models::saved_command::SavedCommand::from_json(record) {
+            Ok(command) => {
+                local_guard.save_saved_command(&command).await?;
+                Ok(true)
+            }
+            Err(e) => {
+                log::warn!(
+                    "[SyncEngine] Failed to deserialize saved_commands record: {}",
+                    e
+                );
+                Ok(false)
+            }
+        },
+        "ssh_tunnels" => match crate::models::ssh::SSHTunnel::from_json(record) {
+            Ok(tunnel) => {
+                local_guard.save_ssh_tunnel(&tunnel).await?;
+                Ok(true)
+            }
+            Err(e) => {
+                log::warn!("[SyncEngine] Failed to deserialize ssh_tunnels record: {}", e);
+                Ok(false)
+            }
+        },
+        _ => Ok(false),
+    }
+}
+
+fn parse_record_ts(record: &serde_json::Value, camel: &str, snake: &str) -> Option<DateTime<Utc>> {
+    record
+        .get(camel)
+        .or_else(|| record.get(snake))
+        .and_then(|v| v.as_str())
+        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+        .map(|dt| dt.with_timezone(&Utc))
+}
+
+fn is_suppressed_by_tombstone(
+    tombstones: &std::collections::HashMap<String, DateTime<Utc>>,
+    id: &str,
+    record: &serde_json::Value,
+) -> bool {
+    if let Some(&deleted_at) = tombstones.get(id) {
+        match parse_record_ts(record, "updatedAt", "updated_at") {
+            Some(remote_updated) => remote_updated <= deleted_at,
+            None => true,
+        }
+    } else {
+        false
+    }
+}
+
 /// Sync engine for managing data synchronization
 pub struct SyncEngine {
     database_service: Arc<Mutex<DatabaseService>>,
@@ -165,10 +271,8 @@ impl SyncEngine {
         Ok(stats)
     }
 
-    /// Internal pull implementation - Pull remote data to local
+    /// Internal pull implementation - Pull remote data to local in FK order
     async fn pull_internal(&self, config: &ExternalDatabaseConfig) -> DatabaseResult<SyncStats> {
-        use crate::services::sync::SyncSerializable;
-
         self.sync_manager.ensure_connection(config).await?;
         let remote = self.sync_manager.get_provider(&config.base.id).await?;
 
@@ -178,56 +282,28 @@ impl SyncEngine {
 
         let db_service = self.database_service.lock().await;
         let local = db_service.get_local_database();
+        drop(db_service);
 
         let local_guard = local.write().await;
 
-        let json_profiles = remote.pull_records("ssh_profiles", last_sync).await?;
-        for json in json_profiles {
-            if let Ok(profile) = crate::models::ssh::SSHProfile::from_json(&json) {
-                local_guard.save_ssh_profile(&profile).await?;
-                stats.total_synced += 1;
-            }
-        }
-
-        let json_groups = remote.pull_records("ssh_groups", last_sync).await?;
-        for json in json_groups {
-            if let Ok(group) = crate::models::ssh::SSHGroup::from_json(&json) {
-                local_guard.save_ssh_group(&group).await?;
-                stats.total_synced += 1;
-            }
-        }
-
-        let json_keys = remote.pull_records("ssh_keys", last_sync).await?;
-        for json in json_keys {
-            if let Ok(key) = crate::models::ssh::SSHKey::from_json(&json) {
-                local_guard.save_ssh_key(&key).await?;
-                stats.total_synced += 1;
-            }
-        }
-
-        let json_cmd_groups = remote
-            .pull_records("saved_command_groups", last_sync)
-            .await?;
-        for json in json_cmd_groups {
-            if let Ok(group) = crate::models::saved_command::SavedCommandGroup::from_json(&json) {
-                local_guard.save_saved_command_group(&group).await?;
-                stats.total_synced += 1;
-            }
-        }
-
-        let json_commands = remote.pull_records("saved_commands", last_sync).await?;
-        for json in json_commands {
-            if let Ok(command) = crate::models::saved_command::SavedCommand::from_json(&json) {
-                local_guard.save_saved_command(&command).await?;
-                stats.total_synced += 1;
-            }
-        }
-
-        let json_tunnels = remote.pull_records("ssh_tunnels", last_sync).await?;
-        for json in json_tunnels {
-            if let Ok(tunnel) = crate::models::ssh::SSHTunnel::from_json(&json) {
-                local_guard.save_ssh_tunnel(&tunnel).await?;
-                stats.total_synced += 1;
+        for table in [
+            "ssh_groups",
+            "ssh_keys",
+            "ssh_profiles",
+            "ssh_tunnels",
+            "saved_command_groups",
+            "saved_commands",
+        ] {
+            let tombstones = local_guard.get_tombstones(table).await?;
+            let records = remote.pull_records(table, last_sync).await?;
+            for json in records {
+                let id = json.get("id").and_then(|v| v.as_str()).unwrap_or_default();
+                if !id.is_empty() && is_suppressed_by_tombstone(&tombstones, id, &json) {
+                    continue;
+                }
+                if apply_remote_record(&local_guard, table, &json).await? {
+                    stats.total_synced += 1;
+                }
             }
         }
 
@@ -256,19 +332,25 @@ impl SyncEngine {
                 .unwrap_or(ConflictResolutionStrategy::Manual)
         };
 
-        // Parallel sync: SSH tables can be synced together, command tables can be synced together
-        // Using try_join! to run syncs in parallel and fail fast on first error
-        let (profile_stats, group_stats, key_stats, tunnel_stats) = tokio::try_join!(
-            self.sync_table_bidirectional(&remote, "ssh_profiles", last_sync, strategy),
-            self.sync_table_bidirectional(&remote, "ssh_groups", last_sync, strategy),
-            self.sync_table_bidirectional(&remote, "ssh_keys", last_sync, strategy),
-            self.sync_table_bidirectional(&remote, "ssh_tunnels", last_sync, strategy),
-        )?;
-
-        let (cmd_group_stats, cmd_stats) = tokio::try_join!(
-            self.sync_table_bidirectional(&remote, "saved_command_groups", last_sync, strategy),
-            self.sync_table_bidirectional(&remote, "saved_commands", last_sync, strategy),
-        )?;
+        // Sync tables sequentially in FK dependency order
+        let group_stats = self
+            .sync_table_bidirectional(&remote, "ssh_groups", last_sync, strategy)
+            .await?;
+        let key_stats = self
+            .sync_table_bidirectional(&remote, "ssh_keys", last_sync, strategy)
+            .await?;
+        let profile_stats = self
+            .sync_table_bidirectional(&remote, "ssh_profiles", last_sync, strategy)
+            .await?;
+        let tunnel_stats = self
+            .sync_table_bidirectional(&remote, "ssh_tunnels", last_sync, strategy)
+            .await?;
+        let cmd_group_stats = self
+            .sync_table_bidirectional(&remote, "saved_command_groups", last_sync, strategy)
+            .await?;
+        let cmd_stats = self
+            .sync_table_bidirectional(&remote, "saved_commands", last_sync, strategy)
+            .await?;
 
         // Merge all stats
         let mut stats = SyncStats::default();
@@ -291,7 +373,7 @@ impl SyncEngine {
         strategy: ConflictResolutionStrategy,
     ) -> DatabaseResult<SyncStats> {
         use crate::services::sync::SyncSerializable;
-        use chrono::{DateTime, Utc};
+        use chrono::Utc;
         use serde_json::Value;
         use std::collections::HashMap;
 
@@ -301,9 +383,10 @@ impl SyncEngine {
         let local = db_service.get_local_database();
         drop(db_service);
 
-        let local_records = {
+        let (local_records, tombstones) = {
             let local_guard = local.read().await;
-            match table {
+            let tombstones = local_guard.get_tombstones(table).await?;
+            let records = match table {
                 "ssh_profiles" => {
                     let profiles = local_guard.find_all_ssh_profiles().await?;
                     profiles
@@ -346,7 +429,8 @@ impl SyncEngine {
                         .collect::<Vec<_>>()
                 }
                 _ => vec![],
-            }
+            };
+            (records, tombstones)
         };
 
         let remote_records = remote.pull_records(table, last_sync).await?;
@@ -378,25 +462,26 @@ impl SyncEngine {
         let mut records_to_push = Vec::new();
         let mut ids_remote_should_apply = std::collections::HashSet::new();
 
-        let parse_ts = |record: &Value, camel: &str, snake: &str| -> Option<DateTime<Utc>> {
-            record
-                .get(camel)
-                .or_else(|| record.get(snake))
-                .and_then(|v| v.as_str())
-                .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-                .map(|dt| dt.with_timezone(&Utc))
-        };
-
         for local_record in local_records {
             if let Some(id) = local_record.get("id").and_then(|v| v.as_str()) {
                 if let Some(&remote_version) = remote_versions.get(id) {
                     let local_version = local_versions.get(id).copied().unwrap_or(0);
+                    let remote_record = remote_records_map.get(id);
 
-                    if local_version > remote_version {
+                    let local_updated = parse_record_ts(&local_record, "updatedAt", "updated_at");
+                    let remote_updated =
+                        remote_record.and_then(|r| parse_record_ts(r, "updatedAt", "updated_at"));
+                    let both_modified_since_sync = matches!(
+                        (last_sync, local_updated, remote_updated),
+                        (Some(ls), Some(l), Some(r)) if l > ls && r > ls && l != r
+                    );
+
+                    if local_version > remote_version && !both_modified_since_sync {
                         records_to_push.push(local_record);
-                    } else if remote_version > local_version {
-                        let remote_record = remote_records_map.get(id);
-
+                    } else if remote_version > local_version
+                        || (local_version == remote_version && both_modified_since_sync)
+                        || (local_version > remote_version && both_modified_since_sync)
+                    {
                         match strategy {
                             ConflictResolutionStrategy::LocalWins => {
                                 records_to_push.push(local_record);
@@ -407,9 +492,6 @@ impl SyncEngine {
                                 stats.conflicts_resolved += 1;
                             }
                             ConflictResolutionStrategy::LastWriteWins => {
-                                let local_updated = parse_ts(&local_record, "updatedAt", "updated_at");
-                                let remote_updated = remote_record.and_then(|r| parse_ts(r, "updatedAt", "updated_at"));
-
                                 match (local_updated, remote_updated) {
                                     (Some(l), Some(r)) if l >= r => {
                                         records_to_push.push(local_record);
@@ -421,8 +503,10 @@ impl SyncEngine {
                                 stats.conflicts_resolved += 1;
                             }
                             ConflictResolutionStrategy::FirstWriteWins => {
-                                let local_created = parse_ts(&local_record, "createdAt", "created_at");
-                                let remote_created = remote_record.and_then(|r| parse_ts(r, "createdAt", "created_at"));
+                                let local_created =
+                                    parse_record_ts(&local_record, "createdAt", "created_at");
+                                let remote_created = remote_record
+                                    .and_then(|r| parse_record_ts(r, "createdAt", "created_at"));
 
                                 match (local_created, remote_created) {
                                     (Some(l), Some(r)) if l <= r => {
@@ -435,8 +519,18 @@ impl SyncEngine {
                                 stats.conflicts_resolved += 1;
                             }
                             ConflictResolutionStrategy::Manual => {
+                                let conflict = crate::models::sync::conflict::ConflictResolution {
+                                    id: uuid::Uuid::new_v4().to_string(),
+                                    entity_type: table.to_string(),
+                                    entity_id: id.to_string(),
+                                    local_data: local_record.clone(),
+                                    remote_data: remote_record.cloned().unwrap_or(Value::Null),
+                                    resolution_strategy: None,
+                                    resolved_at: None,
+                                    created_at: Utc::now(),
+                                };
+                                local.write().await.save_conflict_resolution(&conflict).await?;
                                 stats.manual_conflicts += 1;
-                                // In manual mode, neither push nor overwrite until user resolves
                             }
                         }
                     }
@@ -452,66 +546,18 @@ impl SyncEngine {
         }
 
         for (id, remote_record) in &remote_records_map {
-            // Apply if remote record is new (not in local) or explicitly chosen to win
-            let should_apply = !local_versions.contains_key(id) || ids_remote_should_apply.contains(id);
+            // Apply if remote record is new (not in local) or explicitly chosen to win,
+            // unless suppressed by a newer local deletion tombstone.
+            let should_apply =
+                !local_versions.contains_key(id) || ids_remote_should_apply.contains(id);
+            if should_apply && is_suppressed_by_tombstone(&tombstones, id, remote_record) {
+                continue;
+            }
 
             if should_apply {
                 let local_guard = local.write().await;
-
-                match table {
-                    "ssh_profiles" => {
-                        if let Ok(profile) =
-                            crate::models::ssh::SSHProfile::from_json(remote_record)
-                        {
-                            local_guard.save_ssh_profile(&profile).await?;
-                            stats.total_synced += 1;
-                        }
-                    }
-                    "ssh_groups" => {
-                        if let Ok(group) =
-                            crate::models::ssh::SSHGroup::from_json(remote_record)
-                        {
-                            local_guard.save_ssh_group(&group).await?;
-                            stats.total_synced += 1;
-                        }
-                    }
-                    "ssh_keys" => {
-                        if let Ok(key) = crate::models::ssh::SSHKey::from_json(remote_record) {
-                            local_guard.save_ssh_key(&key).await?;
-                            stats.total_synced += 1;
-                        }
-                    }
-                    "saved_command_groups" => {
-                        if let Ok(group) =
-                            crate::models::saved_command::SavedCommandGroup::from_json(
-                                remote_record,
-                            )
-                        {
-                            local_guard.save_saved_command_group(&group).await?;
-                            stats.total_synced += 1;
-                        }
-                    }
-                    "saved_commands" => {
-                        if let Ok(command) =
-                            crate::models::saved_command::SavedCommand::from_json(
-                                remote_record,
-                            )
-                        {
-                            local_guard.save_saved_command(&command).await?;
-                            stats.total_synced += 1;
-                        }
-                    }
-                    "ssh_tunnels" => {
-                        if let Ok(tunnel) =
-                            crate::models::ssh::SSHTunnel::from_json(
-                                remote_record,
-                            )
-                        {
-                            local_guard.save_ssh_tunnel(&tunnel).await?;
-                            stats.total_synced += 1;
-                        }
-                    }
-                    _ => {}
+                if apply_remote_record(&local_guard, table, remote_record).await? {
+                    stats.total_synced += 1;
                 }
             }
         }
@@ -556,14 +602,17 @@ impl SyncEngine {
         guard.save_sync_log(log).await
     }
 
-    /// Get last sync time for a database
+    /// Get last completed sync time for a database
     async fn get_last_sync_time(&self, database_id: &str) -> DatabaseResult<Option<DateTime<Utc>>> {
         let db_service = self.database_service.lock().await;
         let local = db_service.get_local_database();
         let guard = local.read().await;
-        let logs = guard.get_sync_logs(database_id, Some(1)).await?;
+        let logs = guard.get_sync_logs(database_id, Some(20)).await?;
 
-        Ok(logs.first().and_then(|log| log.completed_at))
+        Ok(logs
+            .into_iter()
+            .find(|log| log.status == SyncStatus::Completed)
+            .and_then(|log| log.completed_at))
     }
 
 }
@@ -607,5 +656,25 @@ mod tests {
         assert_eq!(stats1.total_synced, 15);
         assert_eq!(stats1.conflicts_resolved, 3);
         assert_eq!(stats1.manual_conflicts, 1);
+    }
+
+    #[test]
+    fn test_tombstone_suppression() {
+        let now = Utc::now();
+        let mut tombstones = std::collections::HashMap::new();
+        tombstones.insert("rec-1".to_string(), now);
+
+        let older = serde_json::json!({
+            "id": "rec-1",
+            "updatedAt": (now - chrono::Duration::seconds(10)).to_rfc3339(),
+        });
+        assert!(is_suppressed_by_tombstone(&tombstones, "rec-1", &older));
+
+        let newer = serde_json::json!({
+            "id": "rec-1",
+            "updatedAt": (now + chrono::Duration::seconds(10)).to_rfc3339(),
+        });
+        assert!(!is_suppressed_by_tombstone(&tombstones, "rec-1", &newer));
+        assert!(!is_suppressed_by_tombstone(&tombstones, "rec-2", &older));
     }
 }

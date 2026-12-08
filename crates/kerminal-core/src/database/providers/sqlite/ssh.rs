@@ -217,6 +217,9 @@ pub async fn delete_ssh_profile(provider: &SQLiteProvider, id: &str) -> Database
         .await
         .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
 
+    drop(pool);
+    provider.record_tombstone("ssh_profiles", id).await?;
+
     Ok(())
 }
 
@@ -342,6 +345,9 @@ pub async fn delete_ssh_group(provider: &SQLiteProvider, id: &str) -> DatabaseRe
         .execute(&*pool)
         .await
         .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+
+    drop(pool);
+    provider.record_tombstone("ssh_groups", id).await?;
 
     Ok(())
 }
@@ -493,6 +499,9 @@ pub async fn delete_ssh_key(provider: &SQLiteProvider, id: &str) -> DatabaseResu
         .await
         .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
 
+    drop(pool);
+    provider.record_tombstone("ssh_keys", id).await?;
+
     Ok(())
 }
 
@@ -517,4 +526,103 @@ pub async fn count_profiles_using_key(
     .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
 
     Ok(count as u32)
+}
+
+impl SQLiteProvider {
+    /// Atomically reassign (or delete) all profiles of a group and then delete the group.
+    /// target: Some(Some(id)) moves profiles to group id, Some(None) ungroups them, None deletes them.
+    pub async fn delete_ssh_group_atomic(
+        &self,
+        group_id: &str,
+        target: Option<Option<&str>>,
+    ) -> DatabaseResult<()> {
+        let pool_arc = self.get_pool()?;
+        let pool = pool_arc.read().await;
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|e| DatabaseError::TransactionFailed(e.to_string()))?;
+        let now = chrono::Utc::now();
+
+        match target {
+            Some(new_group) => {
+                sqlx::query("UPDATE ssh_profiles SET group_id = ?, updated_at = ? WHERE group_id = ?")
+                    .bind(new_group)
+                    .bind(now)
+                    .bind(group_id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+            }
+            None => {
+                sqlx::query(
+                    "INSERT OR REPLACE INTO sync_tombstones (table_name, record_id, deleted_at) SELECT 'ssh_profiles', id, ? FROM ssh_profiles WHERE group_id = ?",
+                )
+                .bind(now)
+                .bind(group_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+                sqlx::query("DELETE FROM ssh_profiles WHERE group_id = ?")
+                    .bind(group_id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+            }
+        }
+        sqlx::query(
+            "INSERT OR REPLACE INTO sync_tombstones (table_name, record_id, deleted_at) VALUES ('ssh_groups', ?, ?)",
+        )
+        .bind(group_id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+        sqlx::query("DELETE FROM ssh_groups WHERE id = ?")
+            .bind(group_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+
+        tx.commit()
+            .await
+            .map_err(|e| DatabaseError::TransactionFailed(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Atomically ungroup all saved commands in a group and delete the group.
+    pub async fn delete_saved_command_group_atomic(&self, group_id: &str) -> DatabaseResult<()> {
+        let pool_arc = self.get_pool()?;
+        let pool = pool_arc.read().await;
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|e| DatabaseError::TransactionFailed(e.to_string()))?;
+        let now = chrono::Utc::now().to_rfc3339();
+        sqlx::query(
+            "UPDATE saved_commands SET group_id = NULL, updated_at = ?, version = version + 1 WHERE group_id = ?",
+        )
+        .bind(&now)
+        .bind(group_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+        sqlx::query(
+            "INSERT OR REPLACE INTO sync_tombstones (table_name, record_id, deleted_at) VALUES ('saved_command_groups', ?, ?)",
+        )
+        .bind(group_id)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+        sqlx::query("DELETE FROM saved_command_groups WHERE id = ?")
+            .bind(group_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+        tx.commit()
+            .await
+            .map_err(|e| DatabaseError::TransactionFailed(e.to_string()))?;
+        Ok(())
+    }
 }

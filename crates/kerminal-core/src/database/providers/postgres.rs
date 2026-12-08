@@ -183,6 +183,19 @@ impl PostgreSQLProvider {
 
         Ok(())
     }
+
+    /// Ping the PostgreSQL server without creating sync tables or mutating state
+    pub async fn ping_without_ddl(&self) -> DatabaseResult<()> {
+        let pool = PgPool::connect(&self.connection_string)
+            .await
+            .map_err(|e| DatabaseError::ConnectionFailed(e.to_string()))?;
+        sqlx::query("SELECT 1")
+            .execute(&pool)
+            .await
+            .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+        pool.close().await;
+        Ok(())
+    }
 }
 
 #[async_trait]

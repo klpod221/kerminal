@@ -4,6 +4,7 @@
 pub mod mongodb;
 pub mod mysql;
 pub mod postgres;
+pub(crate) mod sql_sync_common;
 pub mod sqlite;
 
 pub use mongodb::MongoDBProvider;

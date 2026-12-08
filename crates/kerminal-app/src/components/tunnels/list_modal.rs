@@ -39,17 +39,32 @@ impl TunnelListModal {
         modal
     }
 
-    fn reload(&mut self, cx: &gpui::App) {
+    fn reload(&mut self, cx: &mut Context<Self>) {
         let (app_state, rt) = {
             let s = app_store(cx).read(cx);
             (s.app_state.clone(), s.tokio_rt.clone())
         };
-        if let Ok(list) = rt.block_on(app_state.tunnel_service.get_all_tunnels_with_status()) {
-            self.tunnels = list;
-        }
-        if let Ok(list) = rt.block_on(app_state.ssh_service.get_ssh_profiles()) {
-            self.profiles = list;
-        }
+        rt.spawn_to_gpui(
+            cx,
+            async move {
+                let tunnels = app_state
+                    .tunnel_service
+                    .get_all_tunnels_with_status()
+                    .await
+                    .ok();
+                let profiles = app_state.ssh_service.get_ssh_profiles().await.ok();
+                (tunnels, profiles)
+            },
+            |this, (tunnels, profiles), cx| {
+                if let Some(list) = tunnels {
+                    this.tunnels = list;
+                }
+                if let Some(list) = profiles {
+                    this.profiles = list;
+                }
+                cx.notify();
+            },
+        );
     }
 
     fn toggle_tunnel(&mut self, id: String, is_running: bool, cx: &mut Context<Self>) {
@@ -110,26 +125,36 @@ impl TunnelListModal {
     }
 
     fn delete_tunnel(&mut self, id: &str, cx: &mut Context<Self>) {
-        let res = {
+        let id = id.to_string();
+        let (app_state, rt) = {
             let s = app_store(cx).read(cx);
-            s.tokio_rt
-                .block_on(s.app_state.tunnel_service.delete_tunnel(id))
+            (s.app_state.clone(), s.tokio_rt.clone())
         };
-        match res {
-            Ok(()) => {
-                self.pending_delete_id = None;
-                self.reload(cx);
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Info, "Tunnel deleted", cx);
-                });
-                cx.notify();
-            }
-            Err(err) => {
-                app_store(cx).update(cx, |s, cx| {
-                    s.push_toast(ToastKind::Error, format!("Delete failed: {err}"), cx);
-                });
-            }
-        }
+        rt.spawn_to_gpui(
+            cx,
+            async move {
+                app_state
+                    .tunnel_service
+                    .delete_tunnel(&id)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            |this, res, cx| match res {
+                Ok(()) => {
+                    this.pending_delete_id = None;
+                    this.reload(cx);
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Info, "Tunnel deleted", cx);
+                    });
+                    cx.notify();
+                }
+                Err(err) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Error, format!("Delete failed: {err}"), cx);
+                    });
+                }
+            },
+        );
     }
 }
 

@@ -25,7 +25,21 @@ pub enum UiEvent {
     SshConnected {
         terminal_id: String,
     },
+    AuthSessionUnlocked,
+    AuthSessionLocked {
+        reason: Option<String>,
+    },
+    SyncDatabaseChanged,
+    SyncProgress,
+    SftpTransferProgress,
+    SftpTransferComplete,
+    SftpTransferError {
+        error: String,
+    },
 }
+
+const MAX_EARLY_BUFFER_BYTES: usize = 512 * 1024;
+const MAX_EARLY_BUFFER_ENTRIES: usize = 64;
 
 /// Bridges `kerminal-core` events and PTY/SSH byte streams directly to `TerminalSession`s
 /// on background worker threads, avoiding raw-byte queueing on the GPUI UI thread.
@@ -94,7 +108,29 @@ impl CoreEventEmitter for NativeEventEmitter {
             CoreEvent::SshConnected { terminal_id } => {
                 let _ = self.ui_tx.try_send(UiEvent::SshConnected { terminal_id });
             }
-            _ => {}
+            CoreEvent::AuthSessionUnlocked { .. } => {
+                let _ = self.ui_tx.try_send(UiEvent::AuthSessionUnlocked);
+            }
+            CoreEvent::AuthSessionLocked { reason } => {
+                let _ = self.ui_tx.try_send(UiEvent::AuthSessionLocked { reason });
+            }
+            CoreEvent::SyncDatabaseChanged { .. } => {
+                let _ = self.ui_tx.try_send(UiEvent::SyncDatabaseChanged);
+            }
+            CoreEvent::SyncProgress { .. } => {
+                let _ = self.ui_tx.try_send(UiEvent::SyncProgress);
+            }
+            CoreEvent::SftpTransferProgress { .. } => {
+                let _ = self.ui_tx.try_send(UiEvent::SftpTransferProgress);
+            }
+            CoreEvent::SftpTransferComplete { .. } => {
+                let _ = self.ui_tx.try_send(UiEvent::SftpTransferComplete);
+            }
+            CoreEvent::SftpTransferError { error, .. } => {
+                let _ = self
+                    .ui_tx
+                    .try_send(UiEvent::SftpTransferError { error });
+            }
         }
     }
 
@@ -104,11 +140,21 @@ impl CoreEventEmitter for NativeEventEmitter {
             return;
         }
 
-        // Buffer early bytes emitted before `register_session` runs.
+        if self.early_buffers.len() >= MAX_EARLY_BUFFER_ENTRIES
+            && !self.early_buffers.contains_key(terminal_id)
+        {
+            return;
+        }
+
+        // Buffer bounded early bytes emitted before `register_session` runs.
         let mut entry = self
             .early_buffers
             .entry(terminal_id.to_owned())
             .or_default();
-        entry.extend_from_slice(data);
+        let remaining = MAX_EARLY_BUFFER_BYTES.saturating_sub(entry.len());
+        if remaining > 0 {
+            let take = remaining.min(data.len());
+            entry.extend_from_slice(&data[..take]);
+        }
     }
 }

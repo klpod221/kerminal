@@ -127,7 +127,7 @@ pub async fn find_default_terminal_profile(
     Ok(row.as_ref().map(parse_terminal_profile))
 }
 
-/// Set a profile as default, clearing all others
+/// Set a profile as default, clearing all others atomically
 pub async fn set_default_terminal_profile(
     provider: &SQLiteProvider,
     id: &str,
@@ -135,18 +135,27 @@ pub async fn set_default_terminal_profile(
     let pool_arc = provider.get_pool()?;
     let pool = pool_arc.read().await;
 
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| DatabaseError::TransactionFailed(e.to_string()))?;
+
     // Clear all defaults first
     sqlx::query("UPDATE terminal_profiles SET is_default = 0 WHERE is_default = 1")
-        .execute(&*pool)
+        .execute(&mut *tx)
         .await
         .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
 
     // Set the new default
     sqlx::query("UPDATE terminal_profiles SET is_default = 1 WHERE id = ?")
         .bind(id)
-        .execute(&*pool)
+        .execute(&mut *tx)
         .await
         .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+
+    tx.commit()
+        .await
+        .map_err(|e| DatabaseError::TransactionFailed(e.to_string()))?;
 
     Ok(())
 }

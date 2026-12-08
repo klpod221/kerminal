@@ -59,7 +59,7 @@ impl WorkspaceStore {
             panel_counter: 0,
             split_counter: 0,
         };
-        store.load_profiles_sync(cx);
+        store.load_profiles_async(cx);
         store
     }
 
@@ -131,17 +131,48 @@ impl WorkspaceStore {
                     (None, Some(r)) => format!("Exited ({r})"),
                     _ => "Exited".to_string(),
                 };
-                if let Some((tab_id, view)) = self
+                if let Some((tab_id, _view)) = self
                     .registry
                     .get_by_backend(&terminal_id)
                     .map(|e| (e.tab_id.clone(), e.view.clone()))
                 {
                     self.update_tab_by_id(&tab_id, |tab| {
-                        tab.status = TabStatus::Disconnected(Some(msg.clone()));
+                        tab.status = TabStatus::Disconnected(Some(msg));
                     });
-                    view.update(cx, |v, cx| v.mark_disconnected(msg, cx));
                     cx.notify();
                 }
+            }
+            UiEvent::AuthSessionLocked { reason } => {
+                if let Some(r) = reason {
+                    log::info!("Auth session locked: {r}");
+                }
+                app_store(cx).update(cx, |s, cx| {
+                    s.auth_gate = crate::state::AuthGateState::Locked;
+                    s.active_modal = crate::state::ActiveModal::None;
+                    s.active_drawer = crate::state::ActiveDrawer::None;
+                    cx.notify();
+                });
+            }
+            UiEvent::AuthSessionUnlocked => {
+                app_store(cx).update(cx, |s, cx| {
+                    s.set_auth_unlocked(cx);
+                });
+            }
+            UiEvent::SyncDatabaseChanged | UiEvent::SyncProgress => {
+                app_store(cx).update(cx, |s, cx| {
+                    s.bump_settings_rev(cx);
+                });
+            }
+            UiEvent::SftpTransferProgress | UiEvent::SftpTransferComplete => {
+                app_store(cx).update(cx, |s, cx| {
+                    s.bump_sftp_rev(cx);
+                });
+            }
+            UiEvent::SftpTransferError { error } => {
+                log::warn!("SFTP transfer error: {error}");
+                app_store(cx).update(cx, |s, cx| {
+                    s.bump_sftp_rev(cx);
+                });
             }
         }
     }
@@ -474,6 +505,7 @@ impl WorkspaceStore {
             .map(|p| p.tabs.iter().map(|t| t.id.clone()).collect())
             .unwrap_or_default();
         for tid in tab_ids {
+            self.broadcast.selected_tab_ids.remove(&tid);
             self.cleanup_tab_backend(&tid, cx);
         }
         self.remove_panel_from_layout(panel_id, cx);

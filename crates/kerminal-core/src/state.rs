@@ -11,7 +11,7 @@ use crate::services::{
     saved_command::SavedCommandService,
     settings::SettingsStore,
     sftp::{sync::SyncService as SFTPSyncService, transfer::TransferManager, SFTPService},
-    ssh::{SSHConnectionPool, SSHKeyService, SSHService},
+    ssh::{SSHKeyService, SSHService},
     sync::SyncService,
     terminal::TerminalManager,
     tunnel::TunnelService,
@@ -24,7 +24,6 @@ pub struct AppState {
     pub auth_service: AuthService,
     pub ssh_service: Arc<SSHService>,
     pub ssh_key_service: Arc<Mutex<SSHKeyService>>,
-    pub ssh_connection_pool: Arc<SSHConnectionPool>,
     pub tunnel_service: TunnelService,
     pub saved_command_service: SavedCommandService,
     pub sync_service: Arc<SyncService>,
@@ -75,7 +74,6 @@ impl AppState {
             database_service_arc.clone(),
         )));
 
-        let ssh_connection_pool = Arc::new(SSHConnectionPool::default());
         let sftp_service = Arc::new(SFTPService::new(
             ssh_service_arc.clone(),
             ssh_key_service.clone(),
@@ -93,7 +91,6 @@ impl AppState {
             auth_service,
             ssh_service: ssh_service_arc,
             ssh_key_service,
-            ssh_connection_pool,
             tunnel_service,
             saved_command_service,
             sync_service,

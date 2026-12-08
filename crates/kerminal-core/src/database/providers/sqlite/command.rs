@@ -213,6 +213,9 @@ pub async fn delete_saved_command(provider: &SQLiteProvider, id: &str) -> Databa
         .await
         .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
 
+    drop(pool);
+    provider.record_tombstone("saved_commands", id).await?;
+
     Ok(())
 }
 
@@ -347,6 +350,9 @@ pub async fn delete_saved_command_group(provider: &SQLiteProvider, id: &str) -> 
         .execute(&*pool)
         .await
         .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+
+    drop(pool);
+    provider.record_tombstone("saved_command_groups", id).await?;
 
     Ok(())
 }

@@ -28,8 +28,16 @@ fn validate_host_or_target(val: &str) -> Result<(), ProxyError> {
 }
 
 fn validate_safe_credential(val: &str) -> Result<(), ProxyError> {
-    if val.chars().any(|c| c == ';' || c == '&' || c == '|' || c == '`' || c == '$' || c == '\n' || c == '\r' || c == '"' || c == '\'') {
-        return Err(ProxyError::InvalidConfig("Proxy credentials contain forbidden shell characters".to_string()));
+    if val.chars().any(|c| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                ';' | '&' | '|' | '`' | '$' | '\n' | '\r' | '"' | '\'' | ',' | '<' | '>' | '(' | ')' | '\\'
+            )
+    }) {
+        return Err(ProxyError::InvalidConfig(
+            "Proxy credentials contain forbidden characters".to_string(),
+        ));
     }
     Ok(())
 }
@@ -54,20 +62,96 @@ pub fn validate_proxy_config(proxy_config: &ProxyConfig) -> Result<(), ProxyErro
     Ok(())
 }
 
-/// Create a proxy command string for russh-config
+/// Build `(binary, args)` for spawning a proxy command without shell interpolation.
+pub fn create_proxy_command_parts(
+    proxy_config: &ProxyConfig,
+    target_host: &str,
+    target_port: u16,
+) -> Result<(String, Vec<String>), ProxyError> {
+    validate_proxy_config(proxy_config)?;
+    validate_host_or_target(target_host)?;
+
+    match proxy_config.proxy_type {
+        ProxyType::Http => {
+            if let (Some(username), Some(password)) =
+                (&proxy_config.username, &proxy_config.password)
+            {
+                Ok((
+                    "socat".to_string(),
+                    vec![
+                        "-".to_string(),
+                        format!(
+                            "PROXY:{}:{}:{},proxyport={},proxyauth={}:{}",
+                            proxy_config.host,
+                            target_host,
+                            target_port,
+                            proxy_config.port,
+                            username,
+                            password
+                        ),
+                    ],
+                ))
+            } else {
+                Ok((
+                    "nc".to_string(),
+                    vec![
+                        "-X".to_string(),
+                        "connect".to_string(),
+                        "-x".to_string(),
+                        format!("{}:{}", proxy_config.host, proxy_config.port),
+                        target_host.to_string(),
+                        target_port.to_string(),
+                    ],
+                ))
+            }
+        }
+        ProxyType::Socks4 => {
+            if proxy_config.username.is_some() || proxy_config.password.is_some() {
+                return Err(ProxyError::InvalidConfig(
+                    "SOCKS4 proxy authentication is not supported by nc".to_string(),
+                ));
+            }
+            Ok((
+                "nc".to_string(),
+                vec![
+                    "-X".to_string(),
+                    "4".to_string(),
+                    "-x".to_string(),
+                    format!("{}:{}", proxy_config.host, proxy_config.port),
+                    target_host.to_string(),
+                    target_port.to_string(),
+                ],
+            ))
+        }
+        ProxyType::Socks5 => {
+            if proxy_config.username.is_some() || proxy_config.password.is_some() {
+                return Err(ProxyError::InvalidConfig(
+                    "SOCKS5 proxy authentication is not supported by nc".to_string(),
+                ));
+            }
+            Ok((
+                "nc".to_string(),
+                vec![
+                    "-X".to_string(),
+                    "5".to_string(),
+                    "-x".to_string(),
+                    format!("{}:{}", proxy_config.host, proxy_config.port),
+                    target_host.to_string(),
+                    target_port.to_string(),
+                ],
+            ))
+        }
+    }
+}
+
+/// Create a proxy command string for display/logging (arguments space-joined).
 pub fn create_proxy_command(
     proxy_config: &ProxyConfig,
     target_host: &str,
     target_port: u16,
 ) -> Result<String, ProxyError> {
-    validate_proxy_config(proxy_config)?;
-    validate_host_or_target(target_host)?;
-
-    match proxy_config.proxy_type {
-        ProxyType::Http => create_http_proxy_command(proxy_config, target_host, target_port),
-        ProxyType::Socks4 => create_socks4_proxy_command(proxy_config, target_host, target_port),
-        ProxyType::Socks5 => create_socks5_proxy_command(proxy_config, target_host, target_port),
-    }
+    let (bin, args) = create_proxy_command_parts(proxy_config, target_host, target_port)?;
+    Ok(format!("{} {}", bin, args.join(" ")))
 }
 
 /// Create a Stream for proxy connection using russh-config
@@ -76,52 +160,38 @@ pub async fn create_proxy_stream(
     target_host: &str,
     target_port: u16,
 ) -> Result<Stream, ProxyError> {
-    let command = create_proxy_command(proxy_config, target_host, target_port)?;
+    let (bin, args) = create_proxy_command_parts(proxy_config, target_host, target_port)?;
+    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
 
-    Stream::proxy_command(&command, &[])
+    Stream::proxy_command(&bin, &arg_refs)
         .await
         .map_err(|e| ProxyError::ConnectionFailed(format!("Proxy command failed: {}", e)))
 }
 
-/// Create HTTP CONNECT proxy command
-fn create_http_proxy_command(
-    proxy_config: &ProxyConfig,
-    target_host: &str,
-    target_port: u16,
-) -> Result<String, ProxyError> {
-    if let (Some(username), Some(password)) = (&proxy_config.username, &proxy_config.password) {
-        Ok(format!(
-            "socat - PROXY:{}:{},proxyport={},proxyauth={}:{}",
-            proxy_config.host, target_host, proxy_config.port, username, password
-        ))
-    } else {
-        Ok(format!(
-            "nc -X connect -x {}:{} {} {}",
-            proxy_config.host, proxy_config.port, target_host, target_port
-        ))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn proxy_rejects_comma_injection_and_formats_http_auth_with_target_port() {
+        let bad = ProxyConfig {
+            proxy_type: ProxyType::Http,
+            host: "127.0.0.1".into(),
+            port: 8080,
+            username: Some("u,exec:id".into()),
+            password: Some("p".into()),
+        };
+        assert!(create_proxy_command_parts(&bad, "example.com", 22).is_err());
+
+        let ok = ProxyConfig {
+            proxy_type: ProxyType::Http,
+            host: "127.0.0.1".into(),
+            port: 8080,
+            username: Some("user".into()),
+            password: Some("pass".into()),
+        };
+        let (bin, args) = create_proxy_command_parts(&ok, "example.com", 2222).unwrap();
+        assert_eq!(bin, "socat");
+        assert!(args[1].contains("PROXY:127.0.0.1:example.com:2222,proxyport=8080,proxyauth=user:pass"));
     }
-}
-
-/// Create SOCKS4 proxy command
-fn create_socks4_proxy_command(
-    proxy_config: &ProxyConfig,
-    target_host: &str,
-    target_port: u16,
-) -> Result<String, ProxyError> {
-    Ok(format!(
-        "nc -X 4 -x {}:{} {} {}",
-        proxy_config.host, proxy_config.port, target_host, target_port
-    ))
-}
-
-/// Create SOCKS5 proxy command
-fn create_socks5_proxy_command(
-    proxy_config: &ProxyConfig,
-    target_host: &str,
-    target_port: u16,
-) -> Result<String, ProxyError> {
-    Ok(format!(
-        "nc -X 5 -x {}:{} {} {}",
-        proxy_config.host, proxy_config.port, target_host, target_port
-    ))
 }

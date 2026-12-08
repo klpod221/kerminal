@@ -41,7 +41,7 @@ impl GridMetrics {
         let col_f = rel_x / cw;
         let col = (col_f.floor() as usize).min(max_col);
         let row = ((rel_y / lh).floor() as usize).min(max_row);
-        let side = if col_f.fract() >= 0.5 {
+        let side = if col_f >= self.cols as f32 || col_f.fract() >= 0.5 {
             Side::Right
         } else {
             Side::Left
@@ -137,6 +137,7 @@ struct Snapshot {
     cursor_col: usize,
     cursor_row: i32,
     cursor_shape: CursorShape,
+    cursor_is_wide: bool,
     is_focused_cursor: bool,
 }
 
@@ -280,15 +281,19 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
             let cursor = content.cursor;
             let selection = content.selection;
 
-            let mut rows_cells: Vec<Vec<(usize, char, Hsla, Hsla, Flags)>> =
-                vec![Vec::new(); num_rows];
+            type CellRow = Vec<(usize, char, Option<Vec<char>>, Hsla, Hsla, Flags)>;
+            let mut rows_cells: Vec<CellRow> = vec![Vec::new(); num_rows];
             let mut sel_rows: Vec<Vec<usize>> = vec![Vec::new(); num_rows];
+            let mut cursor_is_wide = false;
 
             for cell in content.display_iter {
                 let row_idx = cell.point.line.0 + display_offset;
                 let col_idx = cell.point.column.0;
                 if row_idx < 0 || (row_idx as usize) >= num_rows || col_idx >= num_cols {
                     continue;
+                }
+                if cell.point == cursor.point && cell.flags.contains(Flags::WIDE_CHAR) {
+                    cursor_is_wide = true;
                 }
                 if let Some(sel) = selection {
                     if sel.contains(cell.point) {
@@ -324,16 +329,23 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                     ansi_to_hsla(bg_color, &palette)
                 };
 
-                rows_cells[row_idx as usize].push((col_idx, cell.c, fg_hsla, bg_hsla, cell.flags));
+                let zerowidth = cell
+                    .zerowidth()
+                    .filter(|zw| !zw.is_empty())
+                    .map(|zw| zw.to_vec());
+                rows_cells[row_idx as usize].push((
+                    col_idx,
+                    cell.c,
+                    zerowidth,
+                    fg_hsla,
+                    bg_hsla,
+                    cell.flags,
+                ));
             }
 
             let mut rows = Vec::with_capacity(num_rows);
-            for (row_i, mut cells) in rows_cells.into_iter().enumerate() {
-                cells.sort_by_key(|(col, ..)| *col);
-
-                let mut sel_cols = std::mem::take(&mut sel_rows[row_i]);
-                sel_cols.sort_unstable();
-                sel_cols.dedup();
+            for (row_i, cells) in rows_cells.into_iter().enumerate() {
+                let sel_cols = std::mem::take(&mut sel_rows[row_i]);
                 let mut sel_spans: Vec<(usize, usize)> = Vec::new();
                 for col in sel_cols {
                     if let Some((_, prev_end)) = sel_spans.last_mut() {
@@ -347,7 +359,7 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
 
                 // Merge adjacent non-default background spans (spanning 2 columns for wide chars)
                 let mut bg_spans: Vec<(usize, usize, Hsla)> = Vec::new();
-                for &(col, _, _, bg, flags) in &cells {
+                for &(col, _, _, _, bg, flags) in &cells {
                     if bg == default_bg {
                         continue;
                     }
@@ -374,6 +386,8 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                                     style: &mut Option<RunStyle>,
                                     start_col: usize| {
                     if let Some(st) = style.take() {
+                        let trimmed_len = text.trim_end_matches(' ').len();
+                        text.truncate(trimmed_len);
                         if !text.is_empty() {
                             let run = build_text_run(font_family.clone(), st, text.len());
                             runs.push(PositionedRun {
@@ -387,7 +401,10 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                     text.clear();
                 };
 
-                for &(col, ch, fg, _, flags) in &cells {
+                for (col, ch, zerowidth, fg, _, flags) in &cells {
+                    let col = *col;
+                    let ch = *ch;
+                    let flags = *flags;
                     let has_decor = flags.intersects(
                         Flags::UNDERLINE
                             | Flags::DOUBLE_UNDERLINE
@@ -397,15 +414,22 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                             | Flags::STRIKEOUT,
                     );
 
-                    // Skip plain space cells without decoration so each segment anchors cleanly
-                    if (ch == ' ' || ch == '\0') && !has_decor {
+                    // Coalesce undecorated spaces inside an active run without decorations
+                    if (ch == ' ' || ch == '\0') && !has_decor && zerowidth.is_none() {
+                        if let Some(st) = active_style {
+                            if !st.underline && !st.strikeout && col == active_expected_col {
+                                active_text.push(' ');
+                                active_expected_col = col + 1;
+                                continue;
+                            }
+                        }
                         flush_active(&mut runs, &mut active_text, &mut active_style, active_start_col);
                         continue;
                     }
 
                     let cell_char = if ch == '\0' { ' ' } else { ch };
                     let style = RunStyle {
-                        fg,
+                        fg: *fg,
                         bold: flags.contains(Flags::BOLD),
                         italic: flags.contains(Flags::ITALIC),
                         underline: flags.intersects(
@@ -418,11 +442,19 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                         strikeout: flags.contains(Flags::STRIKEOUT),
                     };
 
-                    // Wide chars and PUA/Nerd Font symbols render individually with natural glyph width
-                    if flags.contains(Flags::WIDE_CHAR) || is_pua_or_symbol(cell_char) {
+                    // Wide chars, PUA/Nerd Font symbols, or combining-mark cells render individually
+                    if flags.contains(Flags::WIDE_CHAR)
+                        || is_pua_or_symbol(cell_char)
+                        || zerowidth.is_some()
+                    {
                         flush_active(&mut runs, &mut active_text, &mut active_style, active_start_col);
-                        let mut single = String::with_capacity(4);
+                        let mut single = String::with_capacity(8);
                         single.push(cell_char);
+                        if let Some(zw) = zerowidth {
+                            for &extra in zw {
+                                single.push(extra);
+                            }
+                        }
                         let run = build_text_run(font_family.clone(), style, single.len());
                         runs.push(PositionedRun {
                             start_col: col,
@@ -459,6 +491,7 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                 cursor_col: cursor.point.column.0,
                 cursor_row: cursor.point.line.0 + display_offset,
                 cursor_shape: cursor.shape,
+                cursor_is_wide,
                 is_focused_cursor: self.focus_handle.is_focused(window),
             }
         });
@@ -569,7 +602,12 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
         if snapshot.cursor_row >= 0 && (snapshot.cursor_row as usize) < num_rows {
             let cx_pos = bounds.origin.x + cell_width * (snapshot.cursor_col as f32);
             let cy_pos = bounds.origin.y + line_height * (snapshot.cursor_row as f32);
-            let cursor_rect = Bounds::new(point(cx_pos, cy_pos), size(cell_width, line_height));
+            let cursor_width = if snapshot.cursor_is_wide {
+                cell_width * 2.0
+            } else {
+                cell_width
+            };
+            let cursor_rect = Bounds::new(point(cx_pos, cy_pos), size(cursor_width, line_height));
             *self.cursor_bounds_out.lock() = Some(cursor_rect);
 
             let cursor_color = palette.cursor;
@@ -585,7 +623,7 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                     window.paint_quad(fill(
                         Bounds::new(
                             point(cx_pos, cy_pos + line_height - px(2.0)),
-                            size(cell_width, px(2.0)),
+                            size(cursor_width, px(2.0)),
                         ),
                         cursor_color,
                     ));
@@ -599,5 +637,25 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
         } else {
             *self.cursor_bounds_out.lock() = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pixel_to_cell_right_edge_clamps_to_right_side() {
+        let metrics = GridMetrics {
+            bounds: Bounds::new(point(px(10.0), px(20.0)), size(px(800.0), px(480.0))),
+            cell_width: px(10.0),
+            line_height: px(20.0),
+            cols: 80,
+            rows: 24,
+        };
+        let (row, col, side) = metrics.pixel_to_cell(point(px(810.0), px(25.0)));
+        assert_eq!(row, 0);
+        assert_eq!(col, 79);
+        assert_eq!(side, Side::Right);
     }
 }

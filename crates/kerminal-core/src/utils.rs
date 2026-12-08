@@ -6,4 +6,4 @@ pub mod redaction;
 pub mod runtime;
 pub mod system;
 
-pub use runtime::spawn;
+pub use runtime::{set_runtime_handle, spawn};

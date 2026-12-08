@@ -9,8 +9,13 @@ mod terminal;
 mod tunnel;
 
 use async_trait::async_trait;
-use sqlx::SqlitePool;
+use sqlx::{
+    sqlite::{SqliteConnectOptions, SqliteJournalMode},
+    SqlitePool,
+};
+use std::str::FromStr;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::RwLock;
 
 use crate::database::{
@@ -44,19 +49,45 @@ impl SQLiteProvider {
 #[async_trait]
 impl Database for SQLiteProvider {
     async fn connect(&mut self) -> DatabaseResult<()> {
-        if let Some(parent) = std::path::Path::new(&self.database_path).parent() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                DatabaseError::ConnectionFailed(format!(
-                    "Failed to create database directory: {}",
-                    e
-                ))
-            })?;
+        if self.database_path != ":memory:" {
+            if let Some(parent) = std::path::Path::new(&self.database_path).parent() {
+                if !parent.as_os_str().is_empty() {
+                    tokio::fs::create_dir_all(parent).await.map_err(|e| {
+                        DatabaseError::ConnectionFailed(format!(
+                            "Failed to create database directory: {}",
+                            e
+                        ))
+                    })?;
+                }
+            }
         }
 
-        let connection_string = format!("sqlite://{}?mode=rwc", self.database_path);
-        let pool = SqlitePool::connect(&connection_string)
+        let connection_string = if self.database_path == ":memory:" {
+            "sqlite::memory:".to_string()
+        } else {
+            format!("sqlite://{}?mode=rwc", self.database_path)
+        };
+
+        let options = SqliteConnectOptions::from_str(&connection_string)
+            .map_err(|e| DatabaseError::ConnectionFailed(e.to_string()))?
+            .create_if_missing(true)
+            .foreign_keys(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .busy_timeout(Duration::from_secs(5));
+
+        let pool = SqlitePool::connect_with(options)
             .await
             .map_err(|e| DatabaseError::ConnectionFailed(e.to_string()))?;
+
+        #[cfg(unix)]
+        if self.database_path != ":memory:" {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = tokio::fs::set_permissions(
+                &self.database_path,
+                std::fs::Permissions::from_mode(0o600),
+            )
+            .await;
+        }
 
         self.pool = Some(Arc::new(RwLock::new(pool)));
         self.create_tables().await?;
@@ -427,6 +458,45 @@ impl Database for SQLiteProvider {
             .execute(&*pool)
             .await
             .ok();
+
+        // Add kdf_iterations column migration for master_passwords (legacy rows default to 100k in reader)
+        sqlx::query("ALTER TABLE master_passwords ADD COLUMN kdf_iterations INTEGER")
+            .execute(&*pool)
+            .await
+            .ok();
+
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS sync_tombstones (
+                table_name TEXT NOT NULL,
+                record_id TEXT NOT NULL,
+                deleted_at TEXT NOT NULL,
+                PRIMARY KEY (table_name, record_id)
+            )
+            "#,
+        )
+        .execute(&*pool)
+        .await
+        .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+
+        // Indexes for common queries and sync ordering
+        for idx_sql in [
+            "CREATE INDEX IF NOT EXISTS idx_ssh_profiles_group_id ON ssh_profiles(group_id)",
+            "CREATE INDEX IF NOT EXISTS idx_ssh_profiles_updated_at ON ssh_profiles(updated_at)",
+            "CREATE INDEX IF NOT EXISTS idx_ssh_groups_updated_at ON ssh_groups(updated_at)",
+            "CREATE INDEX IF NOT EXISTS idx_ssh_keys_updated_at ON ssh_keys(updated_at)",
+            "CREATE INDEX IF NOT EXISTS idx_ssh_tunnels_updated_at ON ssh_tunnels(updated_at)",
+            "CREATE INDEX IF NOT EXISTS idx_saved_commands_group_id ON saved_commands(group_id)",
+            "CREATE INDEX IF NOT EXISTS idx_saved_commands_updated_at ON saved_commands(updated_at)",
+            "CREATE INDEX IF NOT EXISTS idx_saved_command_groups_updated_at ON saved_command_groups(updated_at)",
+            "CREATE INDEX IF NOT EXISTS idx_external_databases_updated_at ON external_databases(updated_at)",
+            "CREATE INDEX IF NOT EXISTS idx_sync_tombstones_deleted_at ON sync_tombstones(deleted_at)",
+        ] {
+            sqlx::query(idx_sql)
+                .execute(&*pool)
+                .await
+                .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+        }
 
         Ok(())
     }

@@ -7,10 +7,17 @@ use log::{error, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::RwLock;
+use zeroize::Zeroizing;
 
 use crate::database::{
     config::MasterPasswordConfig,
-    encryption::{device_keys::MasterPasswordEntry, DeviceKeyManager, KeychainManager},
+    encryption::{
+        device_keys::{
+            compute_create_master_password, compute_verify_and_derive, compute_verify_password_hash,
+            MasterPasswordEntry,
+        },
+        DeviceKeyManager, KeychainManager,
+    },
     error::{EncryptionError, EncryptionResult},
     traits::EncryptionService,
 };
@@ -105,24 +112,19 @@ impl MasterPasswordManager {
         self.config.session_timeout_minutes =
             request.auto_lock_timeout.filter(|&timeout| timeout != 0);
 
+        let device_id = self.current_device_id.clone();
+        let password = Zeroizing::new(request.password.clone());
+        let config_clone = self.config.clone();
+
+        let artifacts = tokio::task::spawn_blocking(move || {
+            compute_create_master_password(device_id, password, config_clone)
+        })
+        .await
+        .map_err(|e| EncryptionError::KeyDerivationFailed(format!("Task join error: {e}")))??;
+
         let mut manager = self.device_key_manager.write().await;
-        let entry = manager.create_master_password(&request.password, &self.config)?;
-
-        if request.auto_unlock && request.use_keychain {
-            self.session_start = Some(Utc::now());
-        }
-
-        if request.use_keychain && request.auto_unlock {
-            match self
-                .keychain_manager
-                .store_master_password(&self.current_device_id, &request.password)
-            {
-                Ok(()) => {}
-                Err(e) => {
-                    warn!("Warning: Failed to store password in keychain: {}", e);
-                }
-            }
-        }
+        let entry = manager.install_created_artifacts(artifacts, &request.password, &self.config);
+        self.session_start = Some(Utc::now());
 
         Ok(entry)
     }
@@ -144,16 +146,22 @@ impl MasterPasswordManager {
                 .await;
         }
 
-        let mut manager = self.device_key_manager.write().await;
-        let is_valid = manager.verify_master_password(&request.password, stored_entry)?;
+        let password = Zeroizing::new(request.password);
+        let entry_clone = stored_entry.clone();
+        let derived = tokio::task::spawn_blocking(move || {
+            compute_verify_and_derive(password, entry_clone)
+        })
+        .await
+        .map_err(|e| EncryptionError::KeyDerivationFailed(format!("Task join error: {e}")))??;
 
-        if is_valid {
+        if let Some((device_key, shared_key)) = derived {
+            let mut manager = self.device_key_manager.write().await;
+            manager.install_verified_keys(&stored_entry.device_id, device_key, shared_key);
             self.session_start = Some(Utc::now());
-
-            manager.ensure_shared_device_key(&request.password, stored_entry)?;
+            Ok(true)
+        } else {
+            Ok(false)
         }
-
-        Ok(is_valid)
     }
 
     /// Try auto-unlock with stored password entry from database
@@ -165,22 +173,90 @@ impl MasterPasswordManager {
             return Ok(false);
         }
 
-        let mut manager = self.device_key_manager.write().await;
-        let success = manager.try_auto_unlock_with_password(&self.current_device_id, entry)?;
+        let device_id = self.current_device_id.clone();
+        let entry_clone = entry.clone();
+        let keychain = KeychainManager::new("kerminal".to_string());
 
-        if success {
-            self.session_start = Some(Utc::now());
-
-            match manager.ensure_shared_key_from_keychain(&self.current_device_id, entry) {
-                Ok(()) => {}
-                Err(e) => error!(
-                    "try_auto_unlock_with_entry: Failed to create shared key: {}",
-                    e
-                ),
-            }
-        } else {
-            warn!("Auto-unlock failed");
+        enum AutoUnlockOutcome {
+            WithPassword {
+                device_key: crate::database::encryption::device_keys::DeviceEncryptionKey,
+                shared_key: crate::database::encryption::device_keys::DeviceEncryptionKey,
+            },
+            WithRawKey(crate::database::encryption::device_keys::DeviceEncryptionKey),
+            Failed,
         }
+
+        let outcome = tokio::task::spawn_blocking(move || -> EncryptionResult<AutoUnlockOutcome> {
+            if !keychain.is_available() {
+                return Ok(AutoUnlockOutcome::Failed);
+            }
+
+            if let Ok(Some(pwd)) = keychain.get_master_password(&device_id) {
+                let pwd = Zeroizing::new(pwd);
+                if let Some((device_key, shared_key)) = compute_verify_and_derive(pwd, entry_clone)? {
+                    return Ok(AutoUnlockOutcome::WithPassword {
+                        device_key,
+                        shared_key,
+                    });
+                }
+            }
+
+            match keychain.get_device_key(&device_id) {
+                Ok(Some(mut key_bytes)) => {
+                    if key_bytes.len() == 32 {
+                        let mut key_array = [0u8; 32];
+                        key_array.copy_from_slice(&key_bytes);
+                        zeroize::Zeroize::zeroize(&mut key_bytes);
+                        let device_key =
+                            crate::database::encryption::device_keys::DeviceEncryptionKey {
+                                device_id,
+                                device_name: "Auto-unlocked".to_string(),
+                                encryption_key: key_array,
+                                key_salt: [0u8; 32],
+                                key_version: 1,
+                                created_at: Utc::now(),
+                                last_used_at: Utc::now(),
+                            };
+                        zeroize::Zeroize::zeroize(&mut key_array);
+                        return Ok(AutoUnlockOutcome::WithRawKey(device_key));
+                    }
+                    zeroize::Zeroize::zeroize(&mut key_bytes);
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    error!(
+                        "DeviceKeyManager: Error retrieving device key from keychain: {}",
+                        e
+                    );
+                }
+            }
+
+            Ok(AutoUnlockOutcome::Failed)
+        })
+        .await
+        .map_err(|e| EncryptionError::KeyDerivationFailed(format!("Task join error: {e}")))??;
+
+        let success = match outcome {
+            AutoUnlockOutcome::WithPassword {
+                device_key,
+                shared_key,
+            } => {
+                let mut manager = self.device_key_manager.write().await;
+                manager.install_verified_keys(&self.current_device_id, device_key, shared_key);
+                self.session_start = Some(Utc::now());
+                true
+            }
+            AutoUnlockOutcome::WithRawKey(device_key) => {
+                let mut manager = self.device_key_manager.write().await;
+                manager.insert_device_key(&self.current_device_id, device_key);
+                self.session_start = Some(Utc::now());
+                true
+            }
+            AutoUnlockOutcome::Failed => {
+                warn!("Auto-unlock failed");
+                false
+            }
+        };
 
         Ok(success)
     }
@@ -192,15 +268,27 @@ impl MasterPasswordManager {
         new_password: String,
         stored_entry: &MasterPasswordEntry,
     ) -> EncryptionResult<MasterPasswordEntry> {
+        let old_password = Zeroizing::new(old_password);
+        let new_password = Zeroizing::new(new_password);
         self.validate_password(&new_password)?;
 
+        let verification_hash = stored_entry.verification_hash.clone();
+        let device_id = self.current_device_id.clone();
+        let config_clone = self.config.clone();
+        let new_pw_for_kdf = Zeroizing::new((*new_password).clone());
+
+        let artifacts = tokio::task::spawn_blocking(move || {
+            if !compute_verify_password_hash(&old_password, &verification_hash)? {
+                return Err(EncryptionError::MasterPasswordVerificationFailed);
+            }
+            compute_create_master_password(device_id, new_pw_for_kdf, config_clone)
+        })
+        .await
+        .map_err(|e| EncryptionError::KeyDerivationFailed(format!("Task join error: {e}")))??;
+
         let mut manager = self.device_key_manager.write().await;
-        let new_entry = manager.change_master_password(
-            &old_password,
-            &new_password,
-            stored_entry,
-            &self.config,
-        )?;
+        let new_entry = manager.install_created_artifacts(artifacts, &new_password, &self.config);
+        self.session_start = Some(Utc::now());
 
         Ok(new_entry)
     }
@@ -354,10 +442,13 @@ impl MasterPasswordManager {
     /// Reset master password (removes all encrypted data)
     pub async fn reset_master_password(&mut self) -> EncryptionResult<()> {
         let mut manager = self.device_key_manager.write().await;
-        let loaded_devices = manager.get_loaded_device_ids();
+        let mut device_ids = manager.get_loaded_device_ids();
+        if !device_ids.contains(&self.current_device_id) {
+            device_ids.push(self.current_device_id.clone());
+        }
         manager.clear_all_keys();
 
-        if let Err(e) = self.keychain_manager.clear_all(&loaded_devices) {
+        if let Err(e) = self.keychain_manager.clear_all(&device_ids) {
             warn!("Warning: Failed to clear keychain: {}", e);
         }
 
@@ -366,22 +457,17 @@ impl MasterPasswordManager {
         Ok(())
     }
 
-    /// Verify password cho different device
+    /// Verify password for different device
     async fn verify_device_password(
         &self,
         password: &str,
         stored_entry: &MasterPasswordEntry,
     ) -> EncryptionResult<bool> {
-        let _manager = self.device_key_manager.read().await;
-        use argon2::{Argon2, PasswordHash, PasswordVerifier};
-
-        let parsed_hash = PasswordHash::new(&stored_entry.verification_hash)
-            .map_err(|_| EncryptionError::MasterPasswordVerificationFailed)?;
-
-        let argon2 = Argon2::default();
-        Ok(argon2
-            .verify_password(password.as_bytes(), &parsed_hash)
-            .is_ok())
+        let pwd = Zeroizing::new(password.to_string());
+        let hash = stored_entry.verification_hash.clone();
+        tokio::task::spawn_blocking(move || compute_verify_password_hash(&pwd, &hash))
+            .await
+            .map_err(|e| EncryptionError::KeyDerivationFailed(format!("Task join error: {e}")))?
     }
 
     /// Validate setup request
@@ -411,13 +497,14 @@ impl MasterPasswordManager {
 
     /// Validate password strength
     fn validate_password(&self, password: &str) -> EncryptionResult<()> {
-        if password.len() < 8 {
+        let char_count = password.chars().count();
+        if char_count < 8 {
             return Err(EncryptionError::InvalidKey(
                 "Password must be at least 8 characters".to_string(),
             ));
         }
 
-        if password.len() > 128 {
+        if char_count > 128 {
             return Err(EncryptionError::InvalidKey(
                 "Password must be less than 128 characters".to_string(),
             ));
@@ -455,6 +542,14 @@ impl EncryptionService for MasterPasswordManager {
         data: &[u8],
         device_id: Option<&str>,
     ) -> crate::database::error::DatabaseResult<Vec<u8>> {
+        if self.is_session_expired() {
+            return Err(crate::database::error::DatabaseError::EncryptionError(
+                EncryptionError::UnknownDeviceKey(
+                    "Session expired or locked. Please unlock first.".to_string(),
+                ),
+            ));
+        }
+
         let mut manager = self.device_key_manager.write().await;
 
         if device_id == Some("__shared__") && !manager.has_device_key("__shared__") {
@@ -489,6 +584,14 @@ impl EncryptionService for MasterPasswordManager {
         encrypted_data: &[u8],
         device_id: Option<&str>,
     ) -> crate::database::error::DatabaseResult<Vec<u8>> {
+        if self.is_session_expired() {
+            return Err(crate::database::error::DatabaseError::EncryptionError(
+                EncryptionError::UnknownDeviceKey(
+                    "Session expired or locked. Please unlock first.".to_string(),
+                ),
+            ));
+        }
+
         let mut manager = self.device_key_manager.write().await;
         if let Some(device_id) = device_id {
             if let Ok(data) = manager.decrypt_with_device(encrypted_data, Some(device_id)) {

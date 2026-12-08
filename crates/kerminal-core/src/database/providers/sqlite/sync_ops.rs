@@ -95,20 +95,22 @@ impl SQLiteProvider {
         .await
         .map_err(|e| crate::database::error::DatabaseError::QueryFailed(e.to_string()))?;
 
-        let is_active = sqlx::query_scalar::<_, bool>(
+        let sync_state: Option<(bool, Option<String>)> = sqlx::query_as(
             r#"
-            SELECT is_active FROM sync_settings WHERE id = 'global'
+            SELECT is_active, selected_database_id FROM sync_settings WHERE id = 'global'
         "#,
         )
         .fetch_optional(&*pool)
         .await
-        .map_err(|e| crate::database::error::DatabaseError::QueryFailed(e.to_string()))?
-        .unwrap_or(false);
+        .map_err(|e| crate::database::error::DatabaseError::QueryFailed(e.to_string()))?;
+
+        let (is_active, selected_database_id) = sync_state.unwrap_or((false, None));
 
         let mut configs = Vec::new();
         for row in rows {
             let mut config = self.map_external_database_row(&row)?;
-            config.is_active = is_active; // Apply global sync active status
+            config.is_active =
+                is_active && selected_database_id.as_deref() == Some(config.base.id.as_str());
             configs.push(config);
         }
 
@@ -507,5 +509,63 @@ impl SQLiteProvider {
         .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
 
         Ok(result.rows_affected() as usize)
+    }
+
+    /// Record a local deletion tombstone so sync does not resurrect deleted records.
+    pub async fn record_tombstone(&self, table_name: &str, record_id: &str) -> DatabaseResult<()> {
+        let pool = self.get_pool()?;
+        let pool = pool.read().await;
+
+        sqlx::query(
+            "INSERT OR REPLACE INTO sync_tombstones (table_name, record_id, deleted_at) VALUES (?, ?, ?)",
+        )
+        .bind(table_name)
+        .bind(record_id)
+        .bind(Utc::now().to_rfc3339())
+        .execute(&*pool)
+        .await
+        .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+
+        Ok(())
+    }
+
+    /// Fetch all local deletion tombstones for a table as record_id -> deleted_at.
+    pub async fn get_tombstones(
+        &self,
+        table_name: &str,
+    ) -> DatabaseResult<std::collections::HashMap<String, DateTime<Utc>>> {
+        let pool = self.get_pool()?;
+        let pool = pool.read().await;
+
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT record_id, deleted_at FROM sync_tombstones WHERE table_name = ?",
+        )
+        .bind(table_name)
+        .fetch_all(&*pool)
+        .await
+        .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+
+        let mut map = std::collections::HashMap::with_capacity(rows.len());
+        for (record_id, deleted_at) in rows {
+            if let Ok(dt) = DateTime::parse_from_rfc3339(&deleted_at) {
+                map.insert(record_id, dt.with_timezone(&Utc));
+            }
+        }
+        Ok(map)
+    }
+
+    /// Clear a tombstone (e.g. if a record is explicitly restored or recreated).
+    pub async fn clear_tombstone(&self, table_name: &str, record_id: &str) -> DatabaseResult<()> {
+        let pool = self.get_pool()?;
+        let pool = pool.read().await;
+
+        sqlx::query("DELETE FROM sync_tombstones WHERE table_name = ? AND record_id = ?")
+            .bind(table_name)
+            .bind(record_id)
+            .execute(&*pool)
+            .await
+            .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+
+        Ok(())
     }
 }

@@ -47,10 +47,18 @@ impl MongoDBProvider {
     }
 
     async fn create_sync_collections(&self) -> DatabaseResult<()> {
+        use mongodb::bson::doc;
+        use mongodb::IndexModel;
+
         let db_arc = self.get_database()?;
         let db = db_arc.read().await;
 
-        let collections = vec![
+        let existing = db
+            .list_collection_names(None)
+            .await
+            .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
+
+        let collections = [
             "ssh_profiles",
             "ssh_groups",
             "ssh_keys",
@@ -60,17 +68,38 @@ impl MongoDBProvider {
         ];
 
         for collection_name in collections {
-            let existing = db
-                .list_collection_names(None)
-                .await
-                .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
-
-            if !existing.contains(&collection_name.to_string()) {
+            if !existing.iter().any(|n| n == collection_name) {
                 db.create_collection(collection_name, None)
                     .await
                     .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
             }
+            let coll = db.collection::<Document>(collection_name);
+            let _ = coll
+                .create_index(IndexModel::builder().keys(doc! { "id": 1 }).build(), None)
+                .await;
+            let _ = coll
+                .create_index(
+                    IndexModel::builder().keys(doc! { "updated_at": 1 }).build(),
+                    None,
+                )
+                .await;
         }
+        Ok(())
+    }
+
+    /// Ping the MongoDB server without creating sync collections or indexes
+    pub async fn ping_without_ddl(&self) -> DatabaseResult<()> {
+        let mut client_options = ClientOptions::parse(&self.connection_string)
+            .await
+            .map_err(|e| DatabaseError::ConnectionFailed(e.to_string()))?;
+        client_options.app_name = Some("Kerminal".to_string());
+        let client = Client::with_options(client_options)
+            .map_err(|e| DatabaseError::ConnectionFailed(e.to_string()))?;
+        let database = client.database(&self.database_name);
+        database
+            .list_collection_names(None)
+            .await
+            .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
         Ok(())
     }
 }

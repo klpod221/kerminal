@@ -121,17 +121,27 @@ impl AuthSessionManager {
 
         let session_check_task = crate::utils::spawn(async move {
             let mut check_interval = interval(Duration::from_secs(30));
+            // Only react on unlocked -> locked transitions (avoid re-locking/emitting every tick).
+            let mut was_unlocked = false;
 
             loop {
                 check_interval.tick().await;
 
-                let db_guard = db_service.lock().await;
+                let check = {
+                    let db_guard = db_service.lock().await;
+                    db_guard.is_session_valid().await
+                };
 
-                match db_guard.is_session_valid().await {
+                match check {
                     Ok(is_valid) => {
-                        if !is_valid {
-                            // Lock session first
-                            db_guard.lock_session().await;
+                        if is_valid {
+                            was_unlocked = true;
+                        } else if was_unlocked {
+                            was_unlocked = false;
+                            {
+                                let db_guard = db_service.lock().await;
+                                db_guard.lock_session().await;
+                            }
 
                             let event = AuthEvent::SessionLocked {
                                 timestamp: Utc::now(),

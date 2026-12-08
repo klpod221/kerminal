@@ -30,6 +30,7 @@ pub struct TunnelService {
 /// Handle for an active tunnel
 #[derive(Debug)]
 struct TunnelHandle {
+    run_id: uuid::Uuid,
     cancel_token: CancellationToken,
     status: Arc<RwLock<TunnelStatus>>,
     error_message: Arc<RwLock<Option<String>>>,
@@ -52,14 +53,12 @@ impl russh::client::Handler for SSHClientHandler {
         &mut self,
         server_public_key: &key::PublicKey,
     ) -> Result<bool, Self::Error> {
-        if !self.known_hosts_path.exists() {
-            return Ok(false);
-        }
-        
-        match russh_keys::check_known_hosts_path(&self.host, self.port, server_public_key, &self.known_hosts_path) {
-            Ok(true) => Ok(true),
-            _ => Ok(false),
-        }
+        Ok(crate::core::ssh_auth::is_known_host_key(
+            &self.host,
+            self.port,
+            server_public_key,
+            &self.known_hosts_path,
+        ))
     }
 
     async fn server_channel_open_forwarded_tcpip(
@@ -74,15 +73,12 @@ impl russh::client::Handler for SSHClientHandler {
         let targets = self.forward_targets.read().await;
         if let Some((target_host, target_port)) = targets.get(&connected_port).cloned() {
             crate::utils::spawn(async move {
-                if let Ok(local_stream) = tokio::net::TcpStream::connect((target_host.as_str(), target_port)).await {
-                    let (mut local_read, mut local_write) = local_stream.into_split();
-                    let channel_stream = channel.into_stream();
-                    let (mut ch_read, mut ch_write) = tokio::io::split(channel_stream);
-
-                    let _ = tokio::select! {
-                        _ = tokio::io::copy(&mut local_read, &mut ch_write) => {},
-                        _ = tokio::io::copy(&mut ch_read, &mut local_write) => {},
-                    };
+                if let Ok(mut local_stream) =
+                    tokio::net::TcpStream::connect((target_host.as_str(), target_port)).await
+                {
+                    let mut channel_stream = channel.into_stream();
+                    let _ = tokio::io::copy_bidirectional(&mut local_stream, &mut channel_stream)
+                        .await;
                 }
             });
         }
@@ -138,14 +134,27 @@ impl TunnelService {
         db_service.get_ssh_tunnels().await
     }
 
-    /// Get all SSH tunnels with their current status
+    /// Get all SSH tunnels with their current status (single DB query, no N+1)
     pub async fn get_all_tunnels_with_status(&self) -> DatabaseResult<Vec<TunnelWithStatus>> {
         let tunnels = self.get_all_tunnels().await?;
-        let mut tunnels_with_status = Vec::new();
+        let active_tunnels = self.active_tunnels.read().await;
+        let mut tunnels_with_status = Vec::with_capacity(tunnels.len());
 
         for tunnel in tunnels {
-            let tunnel_with_status = self.get_tunnel_with_status(&tunnel.base.id).await?;
-            tunnels_with_status.push(tunnel_with_status);
+            let (status, error_message) = if let Some(handle) = active_tunnels.get(&tunnel.base.id)
+            {
+                (
+                    handle.status.read().await.clone(),
+                    handle.error_message.read().await.clone(),
+                )
+            } else {
+                (TunnelStatus::Stopped, None)
+            };
+            tunnels_with_status.push(TunnelWithStatus {
+                tunnel,
+                status,
+                error_message,
+            });
         }
 
         Ok(tunnels_with_status)
@@ -202,61 +211,53 @@ impl TunnelService {
         db_service.delete_ssh_tunnel(id).await
     }
 
-    /// Start SSH tunnel
+    /// Start SSH tunnel (checks and reserves handle atomically to prevent duplicate starts)
     pub async fn start_tunnel(&self, tunnel_id: String, known_hosts_path: std::path::PathBuf) -> Result<(), String> {
-        // Check if tunnel is already running (not in error state)
-        {
-            let active_tunnels = self.active_tunnels.read().await;
-            if let Some(handle) = active_tunnels.get(&tunnel_id) {
-                let status = handle.status.read().await;
-                match *status {
-                    TunnelStatus::Running | TunnelStatus::Starting => {
-                        return Err("Tunnel is already running".to_string());
-                    }
-                    TunnelStatus::Error | TunnelStatus::Stopped => {
-                        // Allow restart from error or stopped state
-                        drop(status);
-                    }
-                }
-            }
-        }
-
-        // Remove existing handle if in error/stopped state
-        {
-            let mut active_tunnels = self.active_tunnels.write().await;
-            active_tunnels.remove(&tunnel_id);
-        }
-
-        let tunnel = {
-            let db_service = self.database_service.lock().await;
-            db_service
-                .get_ssh_tunnel(&tunnel_id)
-                .await
-                .map_err(|e| format!("Failed to get tunnel: {}", e))?
-        };
-
-        let profile = {
-            let db_service = self.database_service.lock().await;
-            db_service
-                .get_ssh_profile(&tunnel.profile_id)
-                .await
-                .map_err(|e| format!("Failed to get SSH profile: {}", e))?
-        };
-
+        let run_id = uuid::Uuid::new_v4();
         let cancel_token = CancellationToken::new();
         let status = Arc::new(RwLock::new(TunnelStatus::Starting));
         let error_message = Arc::new(RwLock::new(None));
 
-        let handle = TunnelHandle {
-            cancel_token: cancel_token.clone(),
-            status: status.clone(),
-            error_message: error_message.clone(),
-        };
-
         {
             let mut active_tunnels = self.active_tunnels.write().await;
-            active_tunnels.insert(tunnel_id.clone(), handle);
+            if let Some(handle) = active_tunnels.get(&tunnel_id) {
+                let cur_status = handle.status.read().await;
+                if matches!(*cur_status, TunnelStatus::Running | TunnelStatus::Starting) {
+                    return Err("Tunnel is already running".to_string());
+                }
+            }
+            active_tunnels.insert(
+                tunnel_id.clone(),
+                TunnelHandle {
+                    run_id,
+                    cancel_token: cancel_token.clone(),
+                    status: status.clone(),
+                    error_message: error_message.clone(),
+                },
+            );
         }
+
+        let tunnel = match {
+            let db_service = self.database_service.lock().await;
+            db_service.get_ssh_tunnel(&tunnel_id).await
+        } {
+            Ok(t) => t,
+            Err(e) => {
+                self.remove_if_run_id(&tunnel_id, run_id).await;
+                return Err(format!("Failed to get tunnel: {}", e));
+            }
+        };
+
+        let profile = match {
+            let db_service = self.database_service.lock().await;
+            db_service.get_ssh_profile(&tunnel.profile_id).await
+        } {
+            Ok(p) => p,
+            Err(e) => {
+                self.remove_if_run_id(&tunnel_id, run_id).await;
+                return Err(format!("Failed to get SSH profile: {}", e));
+            }
+        };
 
         let tunnel_clone = tunnel.clone();
         let profile_clone = profile.clone();
@@ -283,7 +284,6 @@ impl TunnelService {
                 Err(e) => {
                     error!("Tunnel {} failed: {}", tunnel_id_clone, e);
 
-                    // Ensure error status is set
                     {
                         let mut error_msg = error_message.write().await;
                         if error_msg.is_none() {
@@ -295,21 +295,55 @@ impl TunnelService {
                         let mut status_guard = status.write().await;
                         *status_guard = TunnelStatus::Error;
                     }
-
-                    // Keep in active tunnels with error status so UI can show the error
-                    // User needs to manually stop/restart the tunnel
                 }
                 Ok(_) => {
-                    // Tunnel stopped normally (e.g., cancelled by user)
-                    // Remove from active tunnels
-                    tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+                    // Only remove if this exact run_id is still the registered handle (prevents
+                    // removing a newly restarted tunnel's handle).
                     let mut active_tunnels = active_tunnels_arc.write().await;
-                    active_tunnels.remove(&tunnel_id_clone);
+                    if active_tunnels
+                        .get(&tunnel_id_clone)
+                        .is_some_and(|h| h.run_id == run_id)
+                    {
+                        active_tunnels.remove(&tunnel_id_clone);
+                    }
                 }
             }
         });
 
         Ok(())
+    }
+
+    async fn remove_if_run_id(&self, tunnel_id: &str, run_id: uuid::Uuid) {
+        let mut active_tunnels = self.active_tunnels.write().await;
+        if active_tunnels
+            .get(tunnel_id)
+            .is_some_and(|h| h.run_id == run_id)
+        {
+            active_tunnels.remove(tunnel_id);
+        }
+    }
+
+    /// Gracefully stop all active tunnels and disconnect cached SSH sessions (used on app exit).
+    pub async fn shutdown_all(&self) {
+        let handles: Vec<TunnelHandle> = {
+            let mut active = self.active_tunnels.write().await;
+            active.drain().map(|(_, h)| h).collect()
+        };
+        for handle in handles {
+            handle.cancel_token.cancel();
+            *handle.status.write().await = TunnelStatus::Stopped;
+        }
+        let sessions: Vec<Arc<Mutex<Handle<SSHClientHandler>>>> = {
+            let mut sess = self.ssh_sessions.write().await;
+            sess.drain().map(|(_, s)| s).collect()
+        };
+        self.forward_targets.write().await.clear();
+        for s in sessions {
+            let guard = s.lock().await;
+            let _ = guard
+                .disconnect(russh::Disconnect::ByApplication, "", "en")
+                .await;
+        }
     }
 
     /// Stop SSH tunnel
@@ -353,9 +387,7 @@ impl TunnelService {
         };
 
         // Create a fallback path for auto-start tunnels
-        let fallback_known_hosts = dirs::config_dir()
-            .map(|d| d.join("kerminal").join("known_hosts"))
-            .unwrap_or_else(|| std::path::PathBuf::from("known_hosts"));
+        let fallback_known_hosts = crate::core::ssh_host_key::get_default_known_hosts_path();
 
         for tunnel in tunnels {
             if let Err(e) = self.start_tunnel(tunnel.base.id.clone(), fallback_known_hosts.clone()).await {
@@ -480,11 +512,28 @@ impl TunnelService {
             }
         }
 
-        let targets = Arc::new(RwLock::new(HashMap::new()));
-        {
+        let targets = {
             let mut ft_guard = forward_targets_map.write().await;
-            ft_guard.insert(session_key.clone(), targets.clone());
-        }
+            ft_guard
+                .entry(session_key.clone())
+                .or_insert_with(|| Arc::new(RwLock::new(HashMap::new())))
+                .clone()
+        };
+
+        let resolved_key = if let AuthData::KeyReference { key_id } = &profile.auth_data {
+            let key = {
+                let db = database_service.lock().await;
+                db.get_ssh_key(key_id)
+                    .await
+                    .map_err(|e| anyhow::anyhow!("Failed to get SSH key: {}", e))?
+            };
+            Some(crate::models::ssh::key::ResolvedSSHKey {
+                private_key: key.private_key,
+                passphrase: key.passphrase,
+            })
+        } else {
+            None
+        };
 
         let config = Arc::new(Config::default());
         let handler = SSHClientHandler {
@@ -496,49 +545,14 @@ impl TunnelService {
         let mut session =
             russh::client::connect(config, (&profile.host as &str, profile.port), handler).await?;
 
-        let authenticated = match &profile.auth_data {
-            AuthData::Password { password } => {
-                match session
-                    .authenticate_password(&profile.username, password)
-                    .await
-                {
-                    Ok(auth_result) => auth_result,
-                    Err(e) => {
-                        return Err(anyhow::anyhow!("Password authentication failed: {}", e));
-                    }
-                }
-            }
-            AuthData::KeyReference { key_id } => {
-                let key = {
-                    let db = database_service.lock().await;
-                    db.get_ssh_key(key_id).await.map_err(|e| anyhow::anyhow!("Failed to get SSH key: {}", e))?
-                };
-                let secret_key = if std::path::Path::new(&key.private_key).exists() {
-                    russh_keys::load_secret_key(&key.private_key, key.passphrase.as_deref())
-                        .map_err(|e| anyhow::anyhow!("Failed to load secret key file: {}", e))?
-                } else {
-                    russh_keys::decode_secret_key(&key.private_key, key.passphrase.as_deref())
-                        .map_err(|e| anyhow::anyhow!("Failed to parse secret key: {}", e))?
-                };
-                session
-                    .authenticate_publickey(&profile.username, Arc::new(secret_key))
-                    .await
-                    .map_err(|e| anyhow::anyhow!("Public key auth error: {}", e))?
-            }
-            AuthData::Certificate { private_key, .. } => {
-                let secret_key = if std::path::Path::new(private_key).exists() {
-                    russh_keys::load_secret_key(private_key, None)
-                        .map_err(|e| anyhow::anyhow!("Failed to load certificate key file: {}", e))?
-                } else {
-                    russh_keys::decode_secret_key(private_key, None)
-                        .map_err(|e| anyhow::anyhow!("Failed to parse certificate key: {}", e))?
-                };
-                session
-                    .authenticate_publickey(&profile.username, Arc::new(secret_key))
-                    .await
-                    .map_err(|e| anyhow::anyhow!("Certificate auth error: {}", e))?
-            }
-        };
+        let authenticated = crate::core::ssh_auth::authenticate_with_auth_data(
+            &mut session,
+            &profile.username,
+            &profile.auth_data,
+            resolved_key.as_ref(),
+        )
+        .await
+        .map_err(anyhow::Error::msg)?;
 
         if !authenticated {
             return Err(anyhow::anyhow!(
@@ -574,17 +588,36 @@ impl TunnelService {
                 result = listener.accept() => {
                     match result {
                         Ok((stream, _)) => {
-                            let channel = {
-                                let session_guard = session.lock().await;
-                                session_guard.channel_open_direct_tcpip(
-                                    &remote_host,
-                                    remote_port as u32,
-                                    &local_host,
-                                    local_port as u32,
-                                ).await?
-                            };
-
-                            crate::utils::spawn(Self::proxy_connection(stream, session.clone(), channel, cancel_token.clone()));
+                            let session = session.clone();
+                            let remote_host = remote_host.clone();
+                            let local_host = local_host.clone();
+                            let cancel = cancel_token.clone();
+                            // Spawn per-connection task before opening SSH channel so a single
+                            // refused/slow target connection never stalls or kills the listener.
+                            crate::utils::spawn(async move {
+                                let channel = {
+                                    let session_guard = session.lock().await;
+                                    session_guard
+                                        .channel_open_direct_tcpip(
+                                            &remote_host,
+                                            remote_port as u32,
+                                            &local_host,
+                                            local_port as u32,
+                                        )
+                                        .await
+                                };
+                                match channel {
+                                    Ok(ch) => {
+                                        let _ = Self::proxy_stream_to_channel(stream, ch, cancel).await;
+                                    }
+                                    Err(e) => {
+                                        error!(
+                                            "Local forward failed to open channel to {}:{}: {}",
+                                            remote_host, remote_port, e
+                                        );
+                                    }
+                                }
+                            });
                         }
                         Err(e) => {
                             error!("Failed to accept connection: {}", e);
@@ -607,12 +640,10 @@ impl TunnelService {
         targets: Arc<RwLock<HashMap<u32, (String, u16)>>>,
         cancel_token: CancellationToken,
     ) -> Result<()> {
-        // For remote forwarding, bind address should be empty string or "0.0.0.0"
-        // to allow SSH server to bind on appropriate interface
-        let bind_address = if remote_host == "localhost" || remote_host == "127.0.0.1" {
+        let bind_address = if remote_host == "localhost" {
             "127.0.0.1"
         } else {
-            "" // Empty string lets SSH server decide
+            remote_host.as_str()
         };
 
         let forwarded_port = {
@@ -690,10 +721,12 @@ impl TunnelService {
                             }
                             Ok(Err(e)) => {
                                 error!("❌ SSH session health check failed: {}", e);
+                                targets.write().await.remove(&(actual_port as u32));
                                 return Err(anyhow::anyhow!("SSH session unhealthy: {}", e));
                             }
                             Err(_) => {
                                 error!("❌ SSH session health check timed out");
+                                targets.write().await.remove(&(actual_port as u32));
                                 return Err(anyhow::anyhow!("SSH session timeout"));
                             }
                         }
@@ -735,67 +768,25 @@ impl TunnelService {
         Ok(())
     }
 
-    /// Proxy connection between local and remote
-    async fn proxy_connection(
+    /// Bidirectional proxy between a local TCP stream and an SSH channel (supports TCP half-close).
+    async fn proxy_stream_to_channel(
         mut local_stream: tokio::net::TcpStream,
-        _session: Arc<Mutex<Handle<SSHClientHandler>>>,
-        mut channel: russh::Channel<russh::client::Msg>,
+        channel: russh::Channel<russh::client::Msg>,
         cancel_token: CancellationToken,
     ) -> Result<()> {
-        use russh::ChannelMsg;
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-        let (mut local_reader, mut local_writer) = local_stream.split();
-        let mut buffer = [0u8; 8192];
-
-        loop {
-            tokio::select! {
-                _ = cancel_token.cancelled() => {
-                    break;
-                }
-                result = local_reader.read(&mut buffer) => {
-                    match result {
-                        Ok(0) => break, // EOF
-                        Ok(n) => {
-                            if let Err(e) = channel.data(&buffer[..n]).await {
-                                error!("Failed to send data to remote: {}", e);
-                                break;
-                            }
-                        }
-                        Err(e) => {
-                            error!("Failed to read from local stream: {}", e);
-                            break;
-                        }
-                    }
-                }
-                msg = channel.wait() => {
-                    match msg {
-                        Some(ChannelMsg::Data { ref data }) => {
-                            if let Err(e) = local_writer.write_all(data).await {
-                                error!("Failed to write to local stream: {}", e);
-                                break;
-                            }
-                            if let Err(e) = local_writer.flush().await {
-                                error!("Failed to flush local stream: {}", e);
-                                break;
-                            }
-                        }
-                        Some(ChannelMsg::Eof) | None => {
-                            break;
-                        }
-                        _ => {}
-                    }
+        let mut channel_stream = channel.into_stream();
+        tokio::select! {
+            _ = cancel_token.cancelled() => {}
+            res = tokio::io::copy_bidirectional(&mut local_stream, &mut channel_stream) => {
+                if let Err(e) = res {
+                    error!("Tunnel proxy stream ended with error: {}", e);
                 }
             }
         }
-
-        let _ = channel.eof().await;
-        let _ = channel.close().await;
-
         Ok(())
     }
 
-    /// Handle SOCKS proxy connection
+    /// Handle SOCKS5 proxy connection with bounded handshake reads and timeout.
     async fn handle_socks_connection(
         mut local_stream: tokio::net::TcpStream,
         session: Arc<Mutex<Handle<SSHClientHandler>>>,
@@ -804,54 +795,60 @@ impl TunnelService {
         use std::net::{Ipv4Addr, Ipv6Addr};
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-        let mut buffer = [0u8; 512];
+        let handshake_timeout = tokio::time::Duration::from_secs(10);
 
-        let n = local_stream.read(&mut buffer).await?;
-        if n < 3 || buffer[0] != 0x05 {
-            return Err(anyhow::anyhow!("Invalid SOCKS5 greeting"));
-        }
+        let (target_host, target_port) = tokio::select! {
+            _ = cancel_token.cancelled() => return Ok(()),
+            res = tokio::time::timeout(handshake_timeout, async {
+                let mut hdr = [0u8; 2];
+                local_stream.read_exact(&mut hdr).await?;
+                if hdr[0] != 0x05 || hdr[1] == 0 {
+                    return Err(anyhow::anyhow!("Invalid SOCKS5 greeting"));
+                }
+                let mut methods = vec![0u8; hdr[1] as usize];
+                local_stream.read_exact(&mut methods).await?;
+                if !methods.contains(&0x00) {
+                    let _ = local_stream.write_all(&[0x05, 0xFF]).await;
+                    return Err(anyhow::anyhow!("Client does not support NO_AUTH"));
+                }
+                local_stream.write_all(&[0x05, 0x00]).await?;
 
-        local_stream.write_all(&[0x05, 0x00]).await?;
+                let mut req_hdr = [0u8; 4];
+                local_stream.read_exact(&mut req_hdr).await?;
+                if req_hdr[0] != 0x05 || req_hdr[1] != 0x01 {
+                    return Err(anyhow::anyhow!("Invalid SOCKS5 request"));
+                }
 
-        let n = local_stream.read(&mut buffer).await?;
-        if n < 4 || buffer[0] != 0x05 || buffer[1] != 0x01 {
-            return Err(anyhow::anyhow!("Invalid SOCKS5 request"));
-        }
-
-        let (target_host, target_port) = match buffer[3] {
-            0x01 => {
-                if n < 10 {
-                    return Err(anyhow::anyhow!("Invalid IPv4 request"));
+                match req_hdr[3] {
+                    0x01 => {
+                        let mut addr = [0u8; 6];
+                        local_stream.read_exact(&mut addr).await?;
+                        let ip = Ipv4Addr::new(addr[0], addr[1], addr[2], addr[3]);
+                        let port = u16::from_be_bytes([addr[4], addr[5]]);
+                        Ok((ip.to_string(), port))
+                    }
+                    0x03 => {
+                        let mut len_buf = [0u8; 1];
+                        local_stream.read_exact(&mut len_buf).await?;
+                        let domain_len = len_buf[0] as usize;
+                        let mut buf = vec![0u8; domain_len + 2];
+                        local_stream.read_exact(&mut buf).await?;
+                        let domain = String::from_utf8_lossy(&buf[..domain_len]).to_string();
+                        let port = u16::from_be_bytes([buf[domain_len], buf[domain_len + 1]]);
+                        Ok((domain, port))
+                    }
+                    0x04 => {
+                        let mut addr = [0u8; 18];
+                        local_stream.read_exact(&mut addr).await?;
+                        let mut ipv6_bytes = [0u8; 16];
+                        ipv6_bytes.copy_from_slice(&addr[..16]);
+                        let ip = Ipv6Addr::from(ipv6_bytes);
+                        let port = u16::from_be_bytes([addr[16], addr[17]]);
+                        Ok((ip.to_string(), port))
+                    }
+                    _ => Err(anyhow::anyhow!("Unsupported address type")),
                 }
-                let ip = Ipv4Addr::new(buffer[4], buffer[5], buffer[6], buffer[7]);
-                let port = u16::from_be_bytes([buffer[8], buffer[9]]);
-                (ip.to_string(), port)
-            }
-            0x03 => {
-                if n < 7 {
-                    return Err(anyhow::anyhow!("Invalid domain name request"));
-                }
-                let domain_len = buffer[4] as usize;
-                if n < 7 + domain_len {
-                    return Err(anyhow::anyhow!("Incomplete domain name request"));
-                }
-                let domain = String::from_utf8_lossy(&buffer[5..5 + domain_len]).to_string();
-                let port = u16::from_be_bytes([buffer[5 + domain_len], buffer[6 + domain_len]]);
-                (domain, port)
-            }
-            0x04 => {
-                if n < 22 {
-                    return Err(anyhow::anyhow!("Invalid IPv6 request"));
-                }
-                let mut ipv6_bytes = [0u8; 16];
-                ipv6_bytes.copy_from_slice(&buffer[4..20]);
-                let ip = Ipv6Addr::from(ipv6_bytes);
-                let port = u16::from_be_bytes([buffer[20], buffer[21]]);
-                (ip.to_string(), port)
-            }
-            _ => {
-                return Err(anyhow::anyhow!("Unsupported address type"));
-            }
+            }) => res.map_err(|_| anyhow::anyhow!("SOCKS5 handshake timed out"))??,
         };
 
         let channel_result = {
@@ -863,85 +860,16 @@ impl TunnelService {
 
         match channel_result {
             Ok(channel) => {
-                let response = [
-                    0x05, 0x00, 0x00, 0x01, // SOCKS5, success, reserved, IPv4
-                    0x00, 0x00, 0x00, 0x00, // Bind IP (0.0.0.0)
-                    0x00, 0x00, // Bind port (0)
-                ];
+                let response = [0x05, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
                 local_stream.write_all(&response).await?;
-
-                Self::proxy_socks_connection(local_stream, session, channel, cancel_token).await?;
+                Self::proxy_stream_to_channel(local_stream, channel, cancel_token).await?;
             }
             Err(e) => {
                 error!("Failed to establish SSH channel: {}", e);
-                let response = [
-                    0x05, 0x05, 0x00, 0x01, // SOCKS5, connection refused, reserved, IPv4
-                    0x00, 0x00, 0x00, 0x00, // Bind IP (0.0.0.0)
-                    0x00, 0x00, // Bind port (0)
-                ];
+                let response = [0x05, 0x05, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
                 let _ = local_stream.write_all(&response).await;
             }
         }
-
-        Ok(())
-    }
-
-    /// Proxy SOCKS connection between local stream and SSH channel
-    async fn proxy_socks_connection(
-        mut local_stream: tokio::net::TcpStream,
-        _session: Arc<Mutex<Handle<SSHClientHandler>>>,
-        mut channel: russh::Channel<russh::client::Msg>,
-        cancel_token: CancellationToken,
-    ) -> Result<()> {
-        use russh::ChannelMsg;
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-        let (mut local_reader, mut local_writer) = local_stream.split();
-        let mut buffer = [0u8; 8192];
-
-        loop {
-            tokio::select! {
-                _ = cancel_token.cancelled() => {
-                    break;
-                }
-                result = local_reader.read(&mut buffer) => {
-                    match result {
-                        Ok(0) => break, // EOF
-                        Ok(n) => {
-                            if let Err(e) = channel.data(&buffer[..n]).await {
-                                error!("Failed to send data to remote via SOCKS: {}", e);
-                                break;
-                            }
-                        }
-                        Err(e) => {
-                            error!("Failed to read from local SOCKS stream: {}", e);
-                            break;
-                        }
-                    }
-                }
-                msg = channel.wait() => {
-                    match msg {
-                        Some(ChannelMsg::Data { ref data }) => {
-                            if let Err(e) = local_writer.write_all(data).await {
-                                error!("Failed to write to local SOCKS stream: {}", e);
-                                break;
-                            }
-                            if let Err(e) = local_writer.flush().await {
-                                error!("Failed to flush local SOCKS stream: {}", e);
-                                break;
-                            }
-                        }
-                        Some(ChannelMsg::Eof) | None => {
-                            break;
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
-
-        let _ = channel.eof().await;
-        let _ = channel.close().await;
 
         Ok(())
     }

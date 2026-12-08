@@ -88,6 +88,7 @@ pub struct SftpBrowserView {
     pub(super) local_show_hidden: bool,
     pub(super) local_loading: bool,
     pub(super) local_error: Option<String>,
+    pub(super) local_load_gen: u64,
 
     // Remote pane
     pub(super) remote_path: String,
@@ -99,6 +100,9 @@ pub struct SftpBrowserView {
     pub(super) remote_show_hidden: bool,
     pub(super) remote_loading: bool,
     pub(super) remote_error: Option<String>,
+    pub(super) remote_load_gen: u64,
+    pub(super) last_ssh_rev: u64,
+    pub(super) last_sftp_rev: u64,
 
     // Transfers & overlay
     pub(super) transfers: Vec<TransferProgress>,
@@ -114,12 +118,22 @@ impl SftpBrowserView {
 
         let store = app_store(cx);
         cx.observe(&store, |this, store, cx| {
-            let pending = store.update(cx, |s, _| s.pending_sftp_profile_id.take());
+            let (pending, ssh_rev, sftp_rev) = store.update(cx, |s, _| {
+                (s.pending_sftp_profile_id.take(), s.ssh_rev, s.sftp_rev)
+            });
             if let Some(pid) = pending {
                 this.selected_profile_id = Some(pid.clone());
                 this.connect_profile(pid, cx);
             }
-            this.reload_profiles(cx);
+            if ssh_rev != this.last_ssh_rev {
+                this.last_ssh_rev = ssh_rev;
+                this.reload_profiles(cx);
+            }
+            if sftp_rev != this.last_sftp_rev {
+                this.last_sftp_rev = sftp_rev;
+                this.refresh_transfers_once(cx);
+                this.start_transfer_polling(cx);
+            }
         })
         .detach();
 
@@ -187,6 +201,7 @@ impl SftpBrowserView {
             local_show_hidden: false,
             local_loading: false,
             local_error: None,
+            local_load_gen: 0,
             remote_path: "/".to_string(),
             remote_entries: Vec::new(),
             remote_selected: HashSet::new(),
@@ -196,6 +211,9 @@ impl SftpBrowserView {
             remote_show_hidden: false,
             remote_loading: false,
             remote_error: None,
+            remote_load_gen: 0,
+            last_ssh_rev: store.read(cx).ssh_rev,
+            last_sftp_rev: store.read(cx).sftp_rev,
             transfers: Vec::new(),
             show_transfers: false,
             polling_transfers: false,

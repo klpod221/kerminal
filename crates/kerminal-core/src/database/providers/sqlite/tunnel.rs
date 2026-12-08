@@ -204,5 +204,8 @@ pub async fn delete_ssh_tunnel(provider: &SQLiteProvider, id: &str) -> DatabaseR
         .await
         .map_err(|e| DatabaseError::QueryFailed(e.to_string()))?;
 
+    drop(pool);
+    provider.record_tombstone("ssh_tunnels", id).await?;
+
     Ok(())
 }

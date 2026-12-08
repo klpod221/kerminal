@@ -124,7 +124,7 @@ impl TerminalProfileModal {
             return;
         }
 
-        let res = if let Some(id) = &self.editing_id {
+        if let Some(id) = &self.editing_id {
             let req = UpdateTerminalProfileRequest {
                 name: Some(name),
                 shell: Some(shell),
@@ -134,7 +134,7 @@ impl TerminalProfileModal {
                 color: Some(self.color.clone()),
                 command: Some(command),
             };
-            workspace_store(cx).update(cx, |w, cx| w.update_profile(id, req, cx))
+            workspace_store(cx).update(cx, |w, cx| w.update_profile(id, req, cx));
         } else {
             let req = CreateTerminalProfileRequest {
                 name,
@@ -145,17 +145,8 @@ impl TerminalProfileModal {
                 color: Some(self.color.clone()),
                 command: (!command.is_empty()).then_some(command),
             };
-            workspace_store(cx).update(cx, |w, cx| w.create_profile(req, cx))
-        };
-
-        if let Err(err) = res {
-            app_store(cx).update(cx, |s, cx| {
-                s.push_toast(ToastKind::Error, format!("Failed to save profile: {err}"), cx);
-            });
-            return;
+            workspace_store(cx).update(cx, |w, cx| w.create_profile(req, cx));
         }
-
-        app_store(cx).update(cx, |s, cx| s.close_modal(cx));
     }
 }
 
