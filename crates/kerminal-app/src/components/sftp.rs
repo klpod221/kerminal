@@ -7,15 +7,13 @@ mod pane;
 mod transfers;
 pub mod types;
 
-use crate::state::{app_store, ToastKind};
+use crate::state::app_store;
 use crate::theme::ui_tokens::*;
-use crate::ui::{
-    icon, select_field, Badge, Button, CodeEditor, SelectOption, TextInput, TextInputAction,
-};
+use crate::ui::{icon, Badge, Button, CodeEditor, TextInput, TextInputAction};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, ParentElement, Render, Styled, Window,
+    div, px, relative, rgb, rgba, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Window,
 };
 use kerminal_core::models::sftp::search::SearchResult;
 use kerminal_core::models::sftp::sync::{DiffEntry, SyncDirection};
@@ -23,7 +21,7 @@ use kerminal_core::models::sftp::transfer::TransferProgress;
 use kerminal_core::models::ssh::SSHProfile;
 use kerminal_core::services::sftp::FileRevision;
 use std::collections::HashSet;
-use types::{default_local_dir, BrowserEntry, PaneSide, SortField, SortOrder};
+use types::{default_local_dir, BrowserEntry, PaneEndpoint, PaneSide, SortField, SortOrder};
 
 #[derive(Clone)]
 pub(super) enum SftpOverlay {
@@ -42,6 +40,7 @@ pub(super) enum SftpOverlay {
         paths: Vec<String>,
     },
     Chmod {
+        side: PaneSide,
         path: String,
         mode_input: Entity<TextInput>,
     },
@@ -57,11 +56,14 @@ pub(super) enum SftpOverlay {
         conflict_error: Option<String>,
     },
     SearchRemote {
+        side: PaneSide,
         query_input: Entity<TextInput>,
         results: Vec<SearchResult>,
         searching: bool,
     },
     CompareSync {
+        local_side: PaneSide,
+        remote_side: PaneSide,
         diffs: Vec<DiffEntry>,
         direction: SyncDirection,
         comparing: bool,
@@ -69,38 +71,115 @@ pub(super) enum SftpOverlay {
     },
 }
 
+pub(super) struct PaneState {
+    pub(super) endpoint: PaneEndpoint,
+    pub(super) connecting: bool,
+    pub(super) path: String,
+    pub(super) home_path: String,
+    pub(super) path_history: Vec<String>,
+    pub(super) entries: Vec<BrowserEntry>,
+    pub(super) selected: HashSet<String>,
+    pub(super) path_input: Entity<TextInput>,
+    pub(super) filter_input: Entity<TextInput>,
+    pub(super) host_search_input: Entity<TextInput>,
+    pub(super) host_picker_open: bool,
+    pub(super) history_open: bool,
+    pub(super) show_filter: bool,
+    pub(super) sort: (SortField, SortOrder),
+    pub(super) show_hidden: bool,
+    pub(super) loading: bool,
+    pub(super) error: Option<String>,
+    pub(super) load_gen: u64,
+}
+
+impl PaneState {
+    fn new(side: PaneSide, initial_local: String, cx: &mut Context<SftpBrowserView>) -> Self {
+        let ent_p = cx.entity().clone();
+        let path_input = cx.new(|cx| {
+            let mut t = TextInput::new("Path...", cx)
+                .compact()
+                .with_on_event(move |action, _, cx| {
+                    if let TextInputAction::Submit(path) = action {
+                        ent_p.update(cx, |this, cx| this.load_pane_dir(side, path, cx));
+                    }
+                });
+            t.set_value(initial_local.clone(), cx);
+            t
+        });
+
+        let ent_f = cx.entity().clone();
+        let filter_input = cx.new(|cx| {
+            TextInput::new("Filter files...", cx)
+                .compact()
+                .with_left_icon("search")
+                .with_on_event(move |action, _, cx| match action {
+                    TextInputAction::Changed => {
+                        ent_f.update(cx, |_, cx| cx.notify());
+                    }
+                    TextInputAction::Escape => {
+                        ent_f.update(cx, |this, cx| {
+                            this.pane_mut(side).show_filter = false;
+                            cx.notify();
+                        });
+                    }
+                    _ => {}
+                })
+        });
+
+        let ent_h = cx.entity().clone();
+        let host_search_input = cx.new(|cx| {
+            TextInput::new("Search hosts...", cx)
+                .compact()
+                .with_left_icon("search")
+                .with_on_event(move |action, _, cx| match action {
+                    TextInputAction::Changed => {
+                        ent_h.update(cx, |this, cx| {
+                            this.pane_mut(side).host_picker_open = true;
+                            this.pane_mut(side).history_open = false;
+                            cx.notify();
+                        });
+                    }
+                    TextInputAction::Escape => {
+                        ent_h.update(cx, |this, cx| {
+                            this.pane_mut(side).host_picker_open = false;
+                            cx.notify();
+                        });
+                    }
+                    _ => {}
+                })
+        });
+
+        Self {
+            endpoint: PaneEndpoint::Local,
+            connecting: false,
+            path: initial_local.clone(),
+            home_path: initial_local,
+            path_history: Vec::new(),
+            entries: Vec::new(),
+            selected: HashSet::new(),
+            path_input,
+            filter_input,
+            host_search_input,
+            host_picker_open: false,
+            history_open: false,
+            show_filter: false,
+            sort: (SortField::Name, SortOrder::Asc),
+            show_hidden: false,
+            loading: false,
+            error: None,
+            load_gen: 0,
+        }
+    }
+}
+
 pub struct SftpBrowserView {
     focus_handle: FocusHandle,
-    // Connection state
     pub(super) profiles: Vec<SSHProfile>,
-    pub(super) selected_profile_id: Option<String>,
-    pub(super) session_id: Option<String>,
-    pub(super) connected_profile_name: Option<String>,
-    pub(super) connecting: bool,
-
-    // Local pane
-    pub(super) local_path: String,
-    pub(super) local_entries: Vec<BrowserEntry>,
-    pub(super) local_selected: HashSet<String>,
-    pub(super) local_path_input: Entity<TextInput>,
-    pub(super) local_filter_input: Entity<TextInput>,
-    pub(super) local_sort: (SortField, SortOrder),
-    pub(super) local_show_hidden: bool,
-    pub(super) local_loading: bool,
-    pub(super) local_error: Option<String>,
-    pub(super) local_load_gen: u64,
-
-    // Remote pane
-    pub(super) remote_path: String,
-    pub(super) remote_entries: Vec<BrowserEntry>,
-    pub(super) remote_selected: HashSet<String>,
-    pub(super) remote_path_input: Entity<TextInput>,
-    pub(super) remote_filter_input: Entity<TextInput>,
-    pub(super) remote_sort: (SortField, SortOrder),
-    pub(super) remote_show_hidden: bool,
-    pub(super) remote_loading: bool,
-    pub(super) remote_error: Option<String>,
-    pub(super) remote_load_gen: u64,
+    pub(super) panes: [PaneState; 2],
+    pub(super) active_side: PaneSide,
+    pub(super) split_ratio: f32,
+    pub(super) resizing_split: Option<f32>,
+    pub(super) container_width: f32,
     pub(super) last_ssh_rev: u64,
     pub(super) last_sftp_rev: u64,
 
@@ -108,22 +187,62 @@ pub struct SftpBrowserView {
     pub(super) transfers: Vec<TransferProgress>,
     pub(super) show_transfers: bool,
     pub(super) polling_transfers: bool,
+    pub(super) transfers_height: f32,
+    pub(super) resizing_transfers: Option<f32>,
     pub(super) overlay: SftpOverlay,
 }
 
 impl SftpBrowserView {
+    pub(super) fn pane(&self, side: PaneSide) -> &PaneState {
+        &self.panes[side.index()]
+    }
+
+    pub(super) fn pane_mut(&mut self, side: PaneSide) -> &mut PaneState {
+        &mut self.panes[side.index()]
+    }
+
+    pub(super) fn is_session_shared(&self, side: PaneSide, session_id: &str) -> bool {
+        self.pane(side.opposite()).endpoint.session_id() == Some(session_id)
+    }
+
+    pub(super) fn local_remote_pair(&self) -> Option<(PaneSide, PaneSide)> {
+        match (&self.panes[0].endpoint, &self.panes[1].endpoint) {
+            (PaneEndpoint::Local, PaneEndpoint::Remote { .. }) => {
+                Some((PaneSide::Left, PaneSide::Right))
+            }
+            (PaneEndpoint::Remote { .. }, PaneEndpoint::Local) => {
+                Some((PaneSide::Right, PaneSide::Left))
+            }
+            _ => None,
+        }
+    }
+
     pub fn new(cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
         let initial_local = default_local_dir();
 
         let store = app_store(cx);
         cx.observe(&store, |this, store, cx| {
-            let (pending, ssh_rev, sftp_rev) = store.update(cx, |s, _| {
-                (s.pending_sftp_profile_id.take(), s.ssh_rev, s.sftp_rev)
+            let (pending, pending_pane, ssh_rev, sftp_rev) = store.update(cx, |s, _| {
+                (
+                    s.pending_sftp_profile_id.take(),
+                    s.pending_sftp_pane_connect.take(),
+                    s.ssh_rev,
+                    s.sftp_rev,
+                )
             });
             if let Some(pid) = pending {
-                this.selected_profile_id = Some(pid.clone());
-                this.connect_profile(pid, cx);
+                this.active_side = PaneSide::Right;
+                this.connect_pane_profile(PaneSide::Right, pid, cx);
+            }
+            if let Some((side_idx, pid)) = pending_pane {
+                let side = if side_idx == 0 {
+                    PaneSide::Left
+                } else {
+                    PaneSide::Right
+                };
+                this.active_side = side;
+                this.connect_pane_profile(side, pid, cx);
             }
             if ssh_rev != this.last_ssh_rev {
                 this.last_ssh_rev = ssh_rev;
@@ -137,127 +256,52 @@ impl SftpBrowserView {
         })
         .detach();
 
-        let ent_lp = cx.entity().clone();
-        let local_path_input = cx.new(|cx| {
-            let mut t = TextInput::new("Local path...", cx)
-                .compact()
-                .with_on_event(move |action, _, cx| {
-                    if let TextInputAction::Submit(path) = action {
-                        ent_lp.update(cx, |this, cx| this.load_local_dir(path, cx));
-                    }
-                });
-            t.set_value(initial_local.clone(), cx);
-            t
-        });
-
-        let ent_lf = cx.entity().clone();
-        let local_filter_input = cx.new(|cx| {
-            TextInput::new("", cx)
-                .compact()
-                .with_left_icon("search")
-                .with_on_event(move |action, _, cx| {
-                    if matches!(action, TextInputAction::Changed) {
-                        ent_lf.update(cx, |_, cx| cx.notify());
-                    }
-                })
-        });
-
-        let ent_rp = cx.entity().clone();
-        let remote_path_input = cx.new(|cx| {
-            TextInput::new("Remote path...", cx)
-                .compact()
-                .with_on_event(move |action, _, cx| {
-                    if let TextInputAction::Submit(path) = action {
-                        ent_rp.update(cx, |this, cx| this.load_remote_dir(path, cx));
-                    }
-                })
-        });
-
-        let ent_rf = cx.entity().clone();
-        let remote_filter_input = cx.new(|cx| {
-            TextInput::new("", cx)
-                .compact()
-                .with_left_icon("search")
-                .with_on_event(move |action, _, cx| {
-                    if matches!(action, TextInputAction::Changed) {
-                        ent_rf.update(cx, |_, cx| cx.notify());
-                    }
-                })
-        });
+        let left = PaneState::new(PaneSide::Left, initial_local.clone(), cx);
+        let right = PaneState::new(PaneSide::Right, initial_local.clone(), cx);
 
         let mut view = Self {
             focus_handle,
             profiles: Vec::new(),
-            selected_profile_id: None,
-            session_id: None,
-            connected_profile_name: None,
-            connecting: false,
-            local_path: initial_local.clone(),
-            local_entries: Vec::new(),
-            local_selected: HashSet::new(),
-            local_path_input,
-            local_filter_input,
-            local_sort: (SortField::Name, SortOrder::Asc),
-            local_show_hidden: false,
-            local_loading: false,
-            local_error: None,
-            local_load_gen: 0,
-            remote_path: "/".to_string(),
-            remote_entries: Vec::new(),
-            remote_selected: HashSet::new(),
-            remote_path_input,
-            remote_filter_input,
-            remote_sort: (SortField::Name, SortOrder::Asc),
-            remote_show_hidden: false,
-            remote_loading: false,
-            remote_error: None,
-            remote_load_gen: 0,
+            panes: [left, right],
+            active_side: PaneSide::Left,
+            split_ratio: 0.5,
+            resizing_split: None,
+            container_width: 1100.0,
             last_ssh_rev: store.read(cx).ssh_rev,
             last_sftp_rev: store.read(cx).sftp_rev,
             transfers: Vec::new(),
             show_transfers: false,
             polling_transfers: false,
+            transfers_height: 210.0,
+            resizing_transfers: None,
             overlay: SftpOverlay::None,
         };
 
         view.reload_profiles(cx);
-        view.load_local_dir(initial_local, cx);
+        view.load_pane_dir(PaneSide::Left, initial_local.clone(), cx);
 
         let pending = store.update(cx, |s, _| s.pending_sftp_profile_id.take());
         if let Some(pid) = pending {
-            view.selected_profile_id = Some(pid.clone());
-            view.connect_profile(pid, cx);
+            view.active_side = PaneSide::Right;
+            view.connect_pane_profile(PaneSide::Right, pid, cx);
+        } else {
+            view.load_pane_dir(PaneSide::Right, initial_local, cx);
         }
 
         view
     }
 
-    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let connected = self.session_id.is_some();
+    fn render_workspace_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity().clone();
-        let active_transfers = self
-            .transfers
-            .iter()
-            .filter(|t| t.is_active())
-            .count();
-        let local_sel_count = self.local_selected.len();
-        let remote_sel_count = self.remote_selected.len();
+        let left_label = self.panes[0].endpoint.display_label();
+        let right_label = self.panes[1].endpoint.display_label();
+        let active_transfers = self.transfers.iter().filter(|t| t.is_active()).count();
 
-        let profile_options: Vec<SelectOption> = self
-            .profiles
-            .iter()
-            .map(|p| {
-                SelectOption::new(
-                    p.base.id.clone(),
-                    format!("{} ({}@{})", p.display_name(), p.username, p.host),
-                )
-            })
-            .collect();
-        let ent_prof_sel = entity.clone();
+        let ent_tx = entity.clone();
+        let ent_refresh = entity;
 
         div()
-            .relative()
-            .h(px(44.0))
+            .h(px(34.0))
             .w_full()
             .px_3()
             .bg(rgb(BG_SECONDARY))
@@ -273,163 +317,50 @@ impl SftpBrowserView {
                     .items_center()
                     .gap_2()
                     .min_w_0()
-                    .child(icon("hard-drive", 15.0, rgb(BLUE_400)))
+                    .child(icon("arrow-up-down", 13.0, rgb(BLUE_400)))
                     .child(
                         div()
                             .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(TEXT_PRIMARY))
-                            .child("SFTP"),
+                            .child("Transfers"),
                     )
                     .child(
                         div()
-                            .w(px(1.0))
-                            .h(px(16.0))
-                            .bg(rgb(BORDER_GRAY_800)),
+                            .text_xs()
+                            .text_color(rgb(TEXT_DIM))
+                            .truncate()
+                            .child(format!("{left_label} ↔ {right_label}")),
                     )
-                    .child(
-                        div().w(px(220.0)).child(select_field(
-                            "sftp-profile-select",
-                            profile_options,
-                            self.selected_profile_id.clone(),
-                            if self.profiles.is_empty() {
-                                "No SSH profiles"
-                            } else {
-                                "Select SSH Profile"
-                            },
-                            Some("server"),
-                            true,
-                            move |val, _, cx| {
-                                ent_prof_sel.update(cx, |this, cx| {
-                                    this.selected_profile_id = Some(val);
-                                    cx.notify();
-                                });
-                            },
-                        )),
-                    )
-                    .when(!connected, |el| {
-                        let ent = entity.clone();
-                        let label = if self.connecting {
-                            "Connecting..."
-                        } else {
-                            "Connect"
-                        };
-                        el.child(
-                            Button::new("sftp-connect-btn", label)
-                                .primary()
-                                .icon("plug")
-                                .on_click(move |_, cx| {
-                                    ent.update(cx, |this, cx| {
-                                        if this.connecting {
-                                            return;
-                                        }
-                                        if let Some(pid) = this.selected_profile_id.clone() {
-                                            this.connect_profile(pid, cx);
-                                        } else {
-                                            app_store(cx).update(cx, |s, cx| {
-                                                s.push_toast(
-                                                    ToastKind::Warning,
-                                                    "Select an SSH profile first",
-                                                    cx,
-                                                );
-                                            });
-                                        }
-                                    });
-                                }),
-                        )
-                    })
-                    .when(connected, |el| {
-                        let ent = entity.clone();
-                        el.child(Badge::new("Connected").success()).child(
-                            Button::new("sftp-disconnect-btn", "Disconnect")
-                                .danger()
-                                .icon("unplug")
-                                .on_click(move |_, cx| {
-                                    ent.update(cx, |this, cx| this.disconnect(cx));
-                                }),
-                        )
+                    .when(active_transfers > 0, |el| {
+                        el.child(Badge::new(format!("{active_transfers} active")).accent())
                     }),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_1p5()
-                    .when(connected && local_sel_count > 0, |el| {
-                        let ent = entity.clone();
-                        el.child(
-                            Button::new(
-                                "sftp-upload-sel",
-                                format!("Upload ({local_sel_count})"),
-                            )
-                            .primary()
-                            .icon("upload")
-                            .on_click(move |_, cx| {
-                                ent.update(cx, |this, cx| {
-                                    let paths: Vec<String> =
-                                        this.local_selected.iter().cloned().collect();
-                                    this.upload_paths(paths, cx);
-                                });
-                            }),
-                        )
-                    })
-                    .when(connected && remote_sel_count > 0, |el| {
-                        let ent = entity.clone();
-                        el.child(
-                            Button::new(
-                                "sftp-download-sel",
-                                format!("Download ({remote_sel_count})"),
-                            )
-                            .primary()
-                            .icon("download")
-                            .on_click(move |_, cx| {
-                                ent.update(cx, |this, cx| {
-                                    let paths: Vec<String> =
-                                        this.remote_selected.iter().cloned().collect();
-                                    this.download_paths(paths, cx);
-                                });
-                            }),
-                        )
-                    })
-                    .when(connected, |el| {
-                        let ent_s = entity.clone();
-                        let ent_c = entity.clone();
-                        el.child(
-                            Button::new("sftp-search-btn", "Search")
-                                .icon("search")
-                                .on_click(move |_, cx| {
-                                    ent_s.update(cx, |this, cx| this.open_search_dialog(cx));
-                                }),
-                        )
-                        .child(
-                            Button::new("sftp-compare-btn", "Compare")
-                                .icon("git-compare")
-                                .on_click(move |_, cx| {
-                                    ent_c.update(cx, |this, cx| {
-                                        this.open_compare_dialog(cx);
-                                    });
-                                }),
-                        )
-                    })
-                    .child({
-                        let ent = entity.clone();
-                        let lbl = if active_transfers > 0 {
-                            format!("Transfers ({active_transfers})")
-                        } else {
-                            "Transfers".to_string()
-                        };
-                        Button::new("sftp-transfers-toggle", lbl)
-                            .icon("arrow-up-down")
+                    .gap_1()
+                    .child(
+                        Button::icon_only("sftp-transfers-toggle", "arrow-up-down")
                             .active(self.show_transfers)
                             .on_click(move |_, cx| {
-                                ent.update(cx, |this, cx| {
+                                ent_tx.update(cx, |this, cx| {
                                     this.show_transfers = !this.show_transfers;
                                     if this.show_transfers {
                                         this.refresh_transfers_once(cx);
                                     }
                                     cx.notify();
                                 });
-                            })
-                    }),
+                            }),
+                    )
+                    .child(
+                        Button::icon_only("sftp-refresh-both", "refresh-cw").on_click(
+                            move |_, cx| {
+                                ent_refresh.update(cx, |this, cx| this.reload_both_panes(cx));
+                            },
+                        ),
+                    ),
             )
     }
 }
@@ -441,7 +372,20 @@ impl Focusable for SftpBrowserView {
 }
 
 impl Render for SftpBrowserView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let vw = f32::from(window.viewport_size().width);
+        if vw > 200.0 {
+            self.container_width = vw;
+        }
+
+        let entity = cx.entity().clone();
+        let ent_move = entity.clone();
+        let ent_up = entity.clone();
+        let ent_div_down = entity.clone();
+
+        let left_ratio = self.split_ratio;
+        let is_resizing_split = self.resizing_split.is_some();
+
         div()
             .relative()
             .flex_1()
@@ -451,16 +395,90 @@ impl Render for SftpBrowserView {
             .flex_col()
             .bg(rgb(BG_PRIMARY))
             .track_focus(&self.focus_handle)
-            .child(self.render_toolbar(cx))
+            .on_mouse_move(move |event, _, cx| {
+                ent_move.update(cx, |this, cx| {
+                    if let Some(last_x) = this.resizing_split {
+                        let cur_x = f32::from(event.position.x);
+                        let dx = cur_x - last_x;
+                        if dx.abs() > 0.5 {
+                            let width = this.container_width.max(400.0);
+                            this.split_ratio = (this.split_ratio + dx / width).clamp(0.25, 0.75);
+                            this.resizing_split = Some(cur_x);
+                            cx.notify();
+                        }
+                    } else if let Some(last_y) = this.resizing_transfers {
+                        let cur_y = f32::from(event.position.y);
+                        let dy = last_y - cur_y;
+                        if dy.abs() > 0.5 {
+                            this.transfers_height = (this.transfers_height + dy).clamp(110.0, 480.0);
+                            this.resizing_transfers = Some(cur_y);
+                            cx.notify();
+                        }
+                    }
+                });
+            })
+            .on_mouse_up(MouseButton::Left, move |_, _, cx| {
+                ent_up.update(cx, |this, cx| {
+                    if this.resizing_split.is_some() || this.resizing_transfers.is_some() {
+                        this.resizing_split = None;
+                        this.resizing_transfers = None;
+                        cx.notify();
+                    }
+                });
+            })
+            .child(self.render_workspace_header(cx))
             .child(
                 div()
                     .flex_1()
                     .min_h_0()
+                    .p_1p5()
                     .flex()
                     .flex_row()
-                    .child(self.render_pane(PaneSide::Local, cx))
-                    .child(div().w(px(1.0)).h_full().bg(rgb(BORDER_GRAY_800)))
-                    .child(self.render_pane(PaneSide::Remote, cx)),
+                    .gap_0()
+                    .child(
+                        div()
+                            .h_full()
+                            .min_w_0()
+                            .flex_basis(relative(left_ratio))
+                            .flex_shrink_0()
+                            .flex()
+                            .child(self.render_pane(PaneSide::Left, cx)),
+                    )
+                    .child(
+                        div()
+                            .id("sftp-split-divider")
+                            .w(px(6.0))
+                            .h_full()
+                            .flex_shrink_0()
+                            .cursor_col_resize()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .hover(|s| s.bg(rgba(BLUE_500_20)))
+                            .when(is_resizing_split, |el| el.bg(rgba(BLUE_500_20)))
+                            .child(
+                                div()
+                                    .w(px(1.0))
+                                    .h_full()
+                                    .bg(rgb(BORDER_GRAY_800)),
+                            )
+                            .on_mouse_down(MouseButton::Left, move |event, _, cx| {
+                                let x = f32::from(event.position.x);
+                                ent_div_down.update(cx, |this, cx| {
+                                    this.resizing_split = Some(x);
+                                    cx.notify();
+                                });
+                                cx.stop_propagation();
+                            }),
+                    )
+                    .child(
+                        div()
+                            .h_full()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .child(self.render_pane(PaneSide::Right, cx)),
+                    ),
             )
             .when(self.show_transfers, |el| {
                 el.child(self.render_transfers_panel(cx))

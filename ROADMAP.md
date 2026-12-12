@@ -1,0 +1,79 @@
+# Kerminal Roadmap
+
+This document outlines the planned direction and upcoming improvements for **Kerminal**. Our goal is to build a fast, lightweight, and secure native terminal emulator and SSH manager in Pure Rust and GPUI.
+
+> [!NOTE]
+> Priorities and target versions are flexible and may evolve based on community feedback and real-world usage.
+
+---
+
+## Recently Shipped (`v3.0.x`)
+
+- [x] Redesigned dual-pane SFTP workspace with symmetric independent endpoints (`Local↔Local`, `Local↔Remote`, `Remote↔Remote`), per-pane searchable host picker, path history, compact action bar, and resizable panes/transfer drawer
+- [x] Pure Rust + GPUI native desktop rewrite organized as a 4-crate Cargo workspace (`kerminal-core`, `kerminal-ui`, `kerminal-term`, `kerminal-app`)
+- [x] Inline image protocol support (Sixel, Kitty Graphics, and iTerm2)
+- [x] Native self-updater with signed update metadata and Markdown release notes
+- [x] Modern Windows ConPTY bundling and frame-paced terminal redraws
+- [x] Dual-pane SFTP browser with a built-in code editor and revision conflict checks
+- [x] Multi-device encrypted sync (MySQL, PostgreSQL, MongoDB) with AES-256-GCM, Argon2, and OS keychain integration
+
+---
+
+## Phase 1 — Stability, Safety & Core Polish (`v3.1`)
+
+Focused on reliability, security hardening, and day-to-day polish without increasing complexity.
+
+- [ ] **Hybrid release build profile**: Use `opt-level = "z"` globally while keeping `opt-level = 3` for terminal, renderer, and cryptographic hot paths to shrink binary size without sacrificing FPS
+- [ ] **Reliable child process-tree cleanup**: Reap spawned subshells cleanly on tab close and app exit using `process-wrap` (Job Objects on Windows, process groups on Unix)
+- [ ] **SSH stack upgrade & `known_hosts` hardening**: Upgrade `russh` to a newer release and harden `known_hosts` storage with atomic writes, file locking, and `@revoked` key checks
+- [ ] **Terminal input safety**: Add a bounded OSC input filter before the VTE parser and a Safe Multiline Paste preview dialog
+- [ ] **Close-tab & quit confirmation gates**: Prompt before closing tabs with active running sessions or exiting with unsaved SFTP editor buffers
+- [ ] **macOS native polish**: Native macOS menu bar, Dock Quit routing through the quit confirmation gate, and reliable window restoration from minimized state
+- [ ] **Silent background update checks**: Check for updates quietly on startup and show a subtle update indicator in the TopBar
+- [ ] **Automated testing & structured logging**: Expand unit/integration test coverage across `kerminal-core` and `kerminal-term`, and adopt structured rotating file logging with `tracing`
+- [ ] **CI architecture guard (`xtask`)**: Automated crate dependency-boundary checks and native startup smoke tests in CI
+
+---
+
+## Phase 2 — Power-User Terminal & SSH Experience (`v3.2`)
+
+Leveling up keyboard ergonomics, SSH resilience, and desktop integration.
+
+- [ ] **Kitty Keyboard Protocol**: Full CSI u / Kitty keyboard flags support for modern TUIs (Neovim, Helix, Tmux, fish)
+- [ ] **SSH connection pooling & auto-reconnect**: Reuse SSH connections for auxiliary operations (SFTP, remote history, probes) and automatically reconnect dropped sessions
+- [ ] **Shell Integration (OSC 133)**: Prompt jumping and Copy Last Output
+- [ ] **Pane Zoom, Vi Copy Mode & Quick Select**: Keyboard-driven navigation and instant copying of visible URLs, paths, and tokens
+- [ ] **Multi-window & Colored Tab Groups**: Color-coded tab groups (e.g., `prod`, `staging`, `dev`) and zero-disconnect tab detach/merge across independent windows
+- [ ] **Asciicast recording & Keyword highlighting**: Record terminal sessions to `.cast` files and highlight configurable keywords (e.g., `ERROR`, `WARN`, IPs) in terminal output
+- [ ] **Desktop integration**: Single-instance activation, System Tray support, and OS notifications for completed file transfers or long-running commands
+- [ ] **Appearance & theming**: Light / Dark / System mode, `.itermcolors` theme import, and configurable window opacity / backdrop blur
+
+---
+
+## Phase 3 — AI Workflows, Protocols & Remote Operations (`v3.3+`)
+
+Extending Kerminal for modern AI-assisted workflows and everyday server operations.
+
+- [ ] **Dual-mode MCP Server (`kerminal-mcp`)**: Support both headless `stdio` and local Streamable HTTP so external AI coding agents can safely interact with PTY, SSH, and SFTP sessions
+- [ ] **Built-in AI Agent Panel**: Dock Claude Code, Codex, or custom CLI agents alongside the active terminal with bound session context
+- [ ] **Telnet & Serial port support**: Native Telnet and Serial console sessions with a dedicated serial control toolbar for network and embedded workflows
+- [ ] **ZMODEM (`rz` / `sz`)**: Upload and download files directly inside SSH sessions
+- [ ] **Lightweight SSH Server Monitor**: Compact sidebar/drawer panel for CPU, memory, disk usage, and running processes
+- [ ] **Optional Git-backed encrypted config sync**: Complement existing MySQL, PostgreSQL, and MongoDB sync providers
+
+---
+
+## Design Principles & Non-Goals
+
+To keep Kerminal fast, compact, and maintainable, we intentionally avoid:
+
+- Embedded WebViews or browser-based UI layers
+- Heavyweight remote desktop stacks (such as embedded RDP with video codec pipelines)
+- Large custom plugin/marketplace runtimes when standard protocols like MCP already cover integration needs cleanly
+- Unnecessary vendoring or long-lived forks of upstream crates unless required to unblock a critical bug
+
+---
+
+## Feedback & Contributing
+
+Have a feature request, bug report, or feedback on these priorities? Please open an issue on [GitHub Issues](https://github.com/klpod221/kerminal/issues).

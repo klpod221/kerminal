@@ -47,12 +47,16 @@ impl SshHostKeyModal {
                     Ok(Ok(_)) => {
                         let retry_prof = pending.retry_profile.clone();
                         let retry_cfg = pending.retry_config_host.clone();
+                        let retry_sftp = pending.retry_sftp_connect.clone();
                         store.update(cx, |s, cx| {
                             s.push_toast(
                                 ToastKind::Success,
                                 format!("Trusted host key for {}:{}", pending.host, pending.port),
                                 cx,
                             );
+                            if retry_sftp.is_some() {
+                                s.pending_sftp_pane_connect = retry_sftp;
+                            }
                             s.close_modal(cx);
                         });
                         if let Some(prof) = retry_prof {

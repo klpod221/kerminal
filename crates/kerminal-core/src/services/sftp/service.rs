@@ -396,4 +396,80 @@ impl SFTPService {
 
         Ok(())
     }
+
+    /// Stream a file directly between two active SFTP sessions in 32KB chunks.
+    pub async fn copy_between_sessions(
+        &self,
+        src_session_id: String,
+        src_path: String,
+        dst_session_id: String,
+        dst_path: String,
+    ) -> Result<(), SftpError> {
+        let src_conn = self.get_connection(&src_session_id).await?;
+        let dst_conn = self.get_connection(&dst_session_id).await?;
+
+        let src_handle = src_conn
+            .sftp
+            .open(&src_path, OpenFlags::READ, FileAttributes::empty())
+            .await
+            .map_err(|e| SftpError::from_russh_sftp(e, Some(&src_path)))?
+            .handle;
+
+        let size = match src_conn.sftp.fstat(&src_handle).await {
+            Ok(attrs) => attrs.attrs.size.unwrap_or(0),
+            Err(e) => {
+                let _ = src_conn.sftp.close(&src_handle).await;
+                return Err(SftpError::from_russh_sftp(e, Some(&src_path)));
+            }
+        };
+
+        let dst_handle = match dst_conn
+            .sftp
+            .open(
+                &dst_path,
+                OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE,
+                FileAttributes::empty(),
+            )
+            .await
+        {
+            Ok(h) => h.handle,
+            Err(e) => {
+                let _ = src_conn.sftp.close(&src_handle).await;
+                return Err(SftpError::from_russh_sftp(e, Some(&dst_path)));
+            }
+        };
+
+        let mut offset = 0u64;
+        let mut copy_err = None;
+
+        while offset < size {
+            let to_read = (size - offset).min(32768) as u32;
+            match src_conn.sftp.read(&src_handle, offset, to_read).await {
+                Ok(chunk) => {
+                    if chunk.data.is_empty() {
+                        break;
+                    }
+                    let chunk_len = chunk.data.len() as u64;
+                    if let Err(e) = dst_conn.sftp.write(&dst_handle, offset, chunk.data).await {
+                        copy_err = Some(SftpError::from_russh_sftp(e, Some(&dst_path)));
+                        break;
+                    }
+                    offset += chunk_len;
+                }
+                Err(e) => {
+                    copy_err = Some(SftpError::from_russh_sftp(e, Some(&src_path)));
+                    break;
+                }
+            }
+        }
+
+        let _ = src_conn.sftp.close(&src_handle).await;
+        let _ = dst_conn.sftp.close(&dst_handle).await;
+
+        if let Some(err) = copy_err {
+            return Err(err);
+        }
+
+        Ok(())
+    }
 }

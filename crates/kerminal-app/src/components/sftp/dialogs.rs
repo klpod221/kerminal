@@ -150,7 +150,12 @@ impl SftpBrowserView {
                     .into_any_element()
             }
 
-            SftpOverlay::Chmod { path, mode_input } => {
+            SftpOverlay::Chmod {
+                side,
+                path,
+                mode_input,
+            } => {
+                let side = *side;
                 let path_c = path.clone();
                 let input_c = mode_input.clone();
                 let ent_ok = entity.clone();
@@ -187,7 +192,7 @@ impl SftpBrowserView {
                             .on_click(move |_, cx| {
                                 let m = input_c.read(cx).value().to_string();
                                 let p = path_c.clone();
-                                ent_ok.update(cx, |this, cx| this.chmod_entry(p, m, cx));
+                                ent_ok.update(cx, |this, cx| this.chmod_entry(side, p, m, cx));
                             }),
                     );
                 Modal::new("Change Permissions", px(400.0), px(260.0), body)
@@ -225,9 +230,12 @@ impl SftpBrowserView {
                 } else {
                     title.clone()
                 };
-                let side_badge = match side {
-                    super::types::PaneSide::Local => Badge::new("Local"),
-                    super::types::PaneSide::Remote => Badge::new("Remote").accent(),
+                let side_badge = match &self.pane(*side).endpoint {
+                    super::types::PaneEndpoint::Local => Badge::new("Local"),
+                    super::types::PaneEndpoint::Remote { profile_name, .. } => {
+                        Badge::new(profile_name.clone()).accent()
+                    }
+                    super::types::PaneEndpoint::Disconnected => Badge::new("Disconnected"),
                 };
 
                 let body = div()
@@ -377,10 +385,12 @@ impl SftpBrowserView {
             }
 
             SftpOverlay::SearchRemote {
+                side,
                 query_input,
                 results,
                 searching,
             } => {
+                let side = *side;
                 let q_in = query_input.clone();
                 let ent_go = entity.clone();
                 let ent_close = entity.clone();
@@ -405,7 +415,7 @@ impl SftpBrowserView {
                                 .icon("search")
                                 .on_click(move |_, cx| {
                                     let q = q_in.read(cx).value().to_string();
-                                    ent_go.update(cx, |this, cx| this.run_remote_search(q, cx));
+                                    ent_go.update(cx, |this, cx| this.run_remote_search(side, q, cx));
                                 }),
                             ),
                     )
@@ -474,6 +484,8 @@ impl SftpBrowserView {
             }
 
             SftpOverlay::CompareSync {
+                local_side: _,
+                remote_side: _,
                 diffs,
                 direction,
                 comparing,

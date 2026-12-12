@@ -6,10 +6,81 @@ use chrono::{DateTime, Local, Utc};
 use kerminal_core::models::sftp::file_entry::{FileEntry, FileType};
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PaneSide {
+    Left,
+    Right,
+}
+
+impl PaneSide {
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::Left => 0,
+            Self::Right => 1,
+        }
+    }
+
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PaneEndpoint {
     Local,
-    Remote,
+    Remote {
+        profile_id: String,
+        profile_name: String,
+        session_id: String,
+    },
+    Disconnected,
+}
+
+impl PaneEndpoint {
+    pub fn is_local(&self) -> bool {
+        matches!(self, Self::Local)
+    }
+
+    pub fn is_remote(&self) -> bool {
+        matches!(self, Self::Remote { .. })
+    }
+
+    pub fn is_connected(&self) -> bool {
+        !matches!(self, Self::Disconnected)
+    }
+
+    pub fn session_id(&self) -> Option<&str> {
+        match self {
+            Self::Remote { session_id, .. } => Some(session_id.as_str()),
+            _ => None,
+        }
+    }
+
+    pub fn display_label(&self) -> String {
+        match self {
+            Self::Local => "Local".to_string(),
+            Self::Remote { profile_name, .. } => profile_name.clone(),
+            Self::Disconnected => "Select host...".to_string(),
+        }
+    }
+
+    pub fn protocol_prefix(&self) -> &'static str {
+        match self {
+            Self::Local => "file://",
+            Self::Remote { .. } => "sftp://",
+            Self::Disconnected => "",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,9 +353,7 @@ pub fn format_eta(seconds: Option<u64>) -> String {
 }
 
 pub fn format_timestamp(dt: DateTime<Utc>) -> String {
-    dt.with_timezone(&Local)
-        .format("%Y-%m-%d %H:%M")
-        .to_string()
+    dt.with_timezone(&Local).format("%m-%d %H:%M").to_string()
 }
 
 pub fn icon_for_entry(entry: &BrowserEntry) -> (&'static str, u32) {

@@ -90,6 +90,7 @@ pub struct PendingSshHostKey {
     pub inspection: SshHostKeyInspection,
     pub retry_profile: Option<SSHProfile>,
     pub retry_config_host: Option<(SSHConfigHost, Option<String>)>,
+    pub retry_sftp_connect: Option<(usize, String)>,
 }
 
 /// Persistent UI & terminal settings backed by `kerminal_core::services::settings::SettingsStore`.
@@ -223,6 +224,7 @@ pub struct AppStore {
     pub resolving_conflict: Option<ConflictResolution>,
     pub pending_ssh_config_host: Option<SSHConfigHost>,
     pub pending_sftp_profile_id: Option<String>,
+    pub pending_sftp_pane_connect: Option<(usize, String)>,
     pub active_terminal_id: Option<String>,
     pub pending_dangerous_command: Option<PendingDangerousCommand>,
     pub pending_ssh_host_key: Option<PendingSshHostKey>,
@@ -264,6 +266,7 @@ impl AppStore {
             resolving_conflict: None,
             pending_ssh_config_host: None,
             pending_sftp_profile_id: None,
+            pending_sftp_pane_connect: None,
             active_terminal_id: None,
             pending_dangerous_command: None,
             pending_ssh_host_key: None,

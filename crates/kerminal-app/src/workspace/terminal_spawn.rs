@@ -547,6 +547,7 @@ impl WorkspaceStore {
                                             inspection,
                                             retry_profile,
                                             retry_config_host,
+                                            retry_sftp_connect: None,
                                         },
                                         cx,
                                     );

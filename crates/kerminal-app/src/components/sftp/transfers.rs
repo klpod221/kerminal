@@ -8,8 +8,8 @@ use crate::theme::ui_tokens::*;
 use crate::ui::{empty_state, icon, Badge, Button};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled,
+    div, px, rgb, rgba, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled,
 };
 use kerminal_core::models::sftp::transfer::{TransferDirection, TransferStatus};
 use std::path::Path;
@@ -389,14 +389,36 @@ impl SftpBrowserView {
                 .into_any_element()
         };
 
+        let ent_resize = cx.entity().clone();
+        let is_resizing = self.resizing_transfers.is_some();
+
         div()
-            .h(px(200.0))
+            .h(px(self.transfers_height))
             .w_full()
             .bg(rgb(BG_PRIMARY))
-            .border_t_1()
-            .border_color(rgb(BORDER_GRAY_800))
             .flex()
             .flex_col()
+            .child(
+                div()
+                    .id("sftp-transfers-resize")
+                    .h(px(5.0))
+                    .w_full()
+                    .flex_shrink_0()
+                    .cursor_row_resize()
+                    .flex()
+                    .items_center()
+                    .hover(|s| s.bg(rgba(BLUE_500_20)))
+                    .when(is_resizing, |el| el.bg(rgba(BLUE_500_20)))
+                    .child(div().w_full().h(px(1.0)).bg(rgb(BORDER_GRAY_800)))
+                    .on_mouse_down(MouseButton::Left, move |event, _, cx| {
+                        let y = f32::from(event.position.y);
+                        ent_resize.update(cx, |this, cx| {
+                            this.resizing_transfers = Some(y);
+                            cx.notify();
+                        });
+                        cx.stop_propagation();
+                    }),
+            )
             .child(header)
             .child(list)
     }

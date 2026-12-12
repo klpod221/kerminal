@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::types::{
-    join_remote_path, list_local_directory, BrowserEntry, PaneSide,
+    default_local_dir, join_remote_path, list_local_directory, parent_local_path,
+    parent_remote_path, BrowserEntry, PaneEndpoint, PaneSide,
 };
 use super::{SftpBrowserView, SftpOverlay};
 use crate::state::{app_store, ToastKind};
@@ -24,7 +25,6 @@ pub(super) enum TransferAction {
     Cancel,
     ClearCompleted,
 }
-
 
 mod file_ops;
 mod navigation;
