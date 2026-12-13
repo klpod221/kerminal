@@ -6,11 +6,10 @@ use crate::error::AppError;
 use crate::models::ssh::key::ResolvedSSHKey;
 use crate::models::ssh::{AuthData, SSHProfile};
 use crate::models::terminal::{TerminalConfig, TerminalState};
-use async_trait::async_trait;
 use log::warn;
 use russh::client::{DisconnectReason, Handle, Handler, Session};
 use russh::{client::Msg, Channel, ChannelId, Disconnect};
-use russh_keys::key::PublicKey;
+use russh::keys::PublicKey;
 use std::sync::Arc;
 use tokio::sync::{mpsc, Mutex};
 
@@ -57,7 +56,6 @@ impl ClientHandler {
     }
 }
 
-#[async_trait]
 impl Handler for ClientHandler {
     type Error = russh::Error;
 

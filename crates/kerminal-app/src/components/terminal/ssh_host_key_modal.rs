@@ -5,6 +5,7 @@ use crate::state::{app_store, ToastKind};
 use crate::theme::ui_tokens::*;
 use crate::ui::{icon, Badge, Button, Modal};
 use crate::workspace::workspace_store;
+use gpui::prelude::FluentBuilder;
 use gpui::{
     div, px, rgb, rgba, Context, FontWeight, IntoElement, ParentElement, Render, Styled, Window,
 };
@@ -91,8 +92,13 @@ impl Render for SshHostKeyModal {
             return div().into_any_element();
         };
 
-        let is_changed = pending.inspection.status == SshHostKeyStatus::Changed;
-        let (status_label, warn_color) = if is_changed {
+        let status = pending.inspection.status;
+        let is_revoked = status == SshHostKeyStatus::Revoked;
+        let is_changed = status == SshHostKeyStatus::Changed;
+        let is_danger = is_revoked || is_changed;
+        let (status_label, warn_color) = if is_revoked {
+            ("REVOKED HOST KEY", 0xf87171)
+        } else if is_changed {
             ("HOST KEY CHANGED", 0xf87171)
         } else {
             ("UNKNOWN HOST KEY", 0xfbbf24)
@@ -107,8 +113,8 @@ impl Render for SshHostKeyModal {
                 div()
                     .rounded_lg()
                     .border_1()
-                    .border_color(rgba(if is_changed { 0xef444466 } else { 0xf59e0b66 }))
-                    .bg(rgba(if is_changed { 0xef444420 } else { 0xf59e0b18 }))
+                    .border_color(rgba(if is_danger { 0xef444466 } else { 0xf59e0b66 }))
+                    .bg(rgba(if is_danger { 0xef444420 } else { 0xf59e0b18 }))
                     .p_3()
                     .flex()
                     .items_center()
@@ -164,7 +170,20 @@ impl Render for SshHostKeyModal {
                                     .child(pending.inspection.fingerprint.clone()),
                             ),
                     ),
-            );
+            )
+            .when(is_revoked, |el| {
+                el.child(
+                    div()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(rgba(0xef444466))
+                        .bg(rgba(0xef444418))
+                        .p_2p5()
+                        .text_xs()
+                        .text_color(rgb(0xfca5a5))
+                        .child("This host key is explicitly marked @revoked in known_hosts and cannot be trusted."),
+                )
+            });
 
         let entity = cx.entity().clone();
         let footer = div()
@@ -174,25 +193,30 @@ impl Render for SshHostKeyModal {
             .gap_2()
             .w_full()
             .child(
-                Button::new("ssh-key-reject", "Reject")
-                    .on_click(|_, cx| {
-                        app_store(cx).update(cx, |s, cx| s.close_modal(cx));
-                    }),
-            )
-            .child(
                 Button::new(
-                    "ssh-key-trust",
-                    if self.trusting {
-                        "Trusting..."
-                    } else {
-                        "Trust Host Key"
-                    },
+                    "ssh-key-reject",
+                    if is_revoked { "Close" } else { "Reject" },
                 )
-                .primary()
-                .on_click(move |_, cx| {
-                    entity.update(cx, |this, cx| this.handle_trust(cx));
+                .on_click(|_, cx| {
+                    app_store(cx).update(cx, |s, cx| s.close_modal(cx));
                 }),
-            );
+            )
+            .when(!is_revoked, |el| {
+                el.child(
+                    Button::new(
+                        "ssh-key-trust",
+                        if self.trusting {
+                            "Trusting..."
+                        } else {
+                            "Trust Host Key"
+                        },
+                    )
+                    .primary()
+                    .on_click(move |_, cx| {
+                        entity.update(cx, |this, cx| this.handle_trust(cx));
+                    }),
+                )
+            });
 
         Modal::new("SSH Host Key Verification", px(500.0), px(500.0), body)
             .icon("key")

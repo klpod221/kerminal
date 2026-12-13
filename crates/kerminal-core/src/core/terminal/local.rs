@@ -303,13 +303,60 @@ impl LocalTerminal {
     }
 }
 
+fn reap_process_tree(child: &mut Box<dyn Child + Send + Sync>) {
+    let pid = child.process_id();
+
+    #[cfg(unix)]
+    {
+        if let Some(pid) = pid.filter(|&p| p > 1) {
+            let pgid = -(pid as libc::pid_t);
+            // Send SIGTERM to the PTY session's process group first for graceful cleanup.
+            unsafe {
+                libc::kill(pgid, libc::SIGTERM);
+            }
+            for _ in 0..5 {
+                if let Ok(Some(_)) = child.try_wait() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            unsafe {
+                libc::kill(pgid, libc::SIGKILL);
+            }
+        }
+        let _ = child.kill();
+        let _ = child.try_wait();
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = child.kill();
+        if let Some(pid) = pid {
+            if matches!(child.try_wait(), Ok(None)) {
+                let _ = std::process::Command::new("taskkill")
+                    .args(["/PID", &pid.to_string(), "/T", "/F"])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .status();
+            }
+        }
+        let _ = child.try_wait();
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = child.kill();
+        let _ = child.try_wait();
+    }
+}
+
 impl Drop for LocalTerminal {
     fn drop(&mut self) {
         self.writer_tx = None;
         if let Some((pty_master, mut child)) = self.pty_pair.take() {
             drop(pty_master);
-            let _ = child.kill();
-            let _ = child.try_wait();
+            reap_process_tree(&mut child);
         }
     }
 }

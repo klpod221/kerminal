@@ -7,7 +7,9 @@ use crate::components::auth::{
 use crate::components::saved_commands::{
     SavedCommandDrawer, SavedCommandGroupModal, SavedCommandModal,
 };
-use crate::components::security::DangerousCommandModal;
+use crate::components::security::{
+    CloseTabConfirmModal, DangerousCommandModal, MultilinePasteModal,
+};
 use crate::components::settings::SettingsModal;
 use crate::components::sftp::SftpBrowserView;
 use crate::components::shell::{render_top_bar, CommandPaletteModal};
@@ -200,6 +202,16 @@ impl AppShell {
                         desired_modal,
                         AnyView::from(cx.new(ConflictResolutionModal::new)),
                     )),
+                    ActiveModal::MultilinePaste => {
+                        let entity = cx.new(MultilinePasteModal::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_modal, AnyView::from(entity)))
+                    }
+                    ActiveModal::CloseTabConfirm => {
+                        let entity = cx.new(CloseTabConfirmModal::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_modal, AnyView::from(entity)))
+                    }
                 };
             }
 

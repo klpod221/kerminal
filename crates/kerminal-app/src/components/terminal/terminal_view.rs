@@ -195,7 +195,24 @@ impl TerminalView {
         }
 
         self.session.scroll_to_bottom();
-        let payload = if self.session.mode().contains(TermMode::BRACKETED_PASTE) {
+        let bracketed_paste = self.session.mode().contains(TermMode::BRACKETED_PASTE);
+        if text.contains('\n') || text.contains('\r') {
+            let targets = workspace_store(cx)
+                .read(cx)
+                .resolve_broadcast_targets(&self.terminal_id);
+            app_store(cx).update(cx, |s, cx| {
+                s.open_multiline_paste_modal(
+                    crate::state::PendingMultilinePaste {
+                        text,
+                        bracketed_paste,
+                        targets,
+                    },
+                    cx,
+                );
+            });
+            return;
+        }
+        let payload = if bracketed_paste {
             format!("\x1b[200~{text}\x1b[201~")
         } else {
             text

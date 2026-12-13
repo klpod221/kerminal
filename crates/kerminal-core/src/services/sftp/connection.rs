@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use russh::client;
 use russh_sftp::client::RawSftpSession;
@@ -34,13 +33,12 @@ impl SFTPClientHandler {
     }
 }
 
-#[async_trait]
 impl client::Handler for SFTPClientHandler {
     type Error = russh::Error;
 
     async fn check_server_key(
         &mut self,
-        server_public_key: &russh_keys::key::PublicKey,
+        server_public_key: &russh::keys::PublicKey,
     ) -> Result<bool, Self::Error> {
         Ok(crate::core::ssh_auth::is_known_host_key(
             &self.host,

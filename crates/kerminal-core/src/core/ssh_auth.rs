@@ -6,7 +6,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use russh::client::{Handle, Handler};
-use russh_keys::key::{KeyPair, PublicKey};
+use russh::keys::{
+    check_known_hosts_path, decode_secret_key, load_openssh_certificate, load_secret_key,
+    PrivateKey, PrivateKeyWithHashAlg, PublicKey,
+};
 
 use crate::models::ssh::key::ResolvedSSHKey;
 use crate::models::ssh::profile::AuthData;
@@ -23,7 +26,7 @@ pub fn is_known_host_key(
     }
 
     matches!(
-        russh_keys::check_known_hosts_path(host, port, server_public_key, known_hosts_path),
+        check_known_hosts_path(host, port, server_public_key, known_hosts_path),
         Ok(true)
     )
 }
@@ -32,12 +35,12 @@ pub fn is_known_host_key(
 pub fn load_secret_key_from_str_or_path(
     key_or_path: &str,
     passphrase: Option<&str>,
-) -> Result<KeyPair, String> {
+) -> Result<PrivateKey, String> {
     if Path::new(key_or_path).exists() {
-        russh_keys::load_secret_key(key_or_path, passphrase)
+        load_secret_key(key_or_path, passphrase)
             .map_err(|e| format!("Failed to load SSH key: {e}"))
     } else {
-        russh_keys::decode_secret_key(key_or_path, passphrase)
+        decode_secret_key(key_or_path, passphrase)
             .map_err(|e| format!("Failed to parse SSH key: {e}"))
     }
 }
@@ -53,7 +56,7 @@ async fn authenticate_certificate<H: Handler>(
     let key = load_secret_key_from_str_or_path(private_key, passphrase)?;
 
     let cert = if Path::new(certificate).exists() {
-        russh_keys::load_openssh_certificate(certificate)
+        load_openssh_certificate(certificate)
             .map_err(|e| format!("Failed to load SSH certificate: {e}"))?
     } else {
         let mut tmp = tempfile::NamedTempFile::new()
@@ -61,13 +64,14 @@ async fn authenticate_certificate<H: Handler>(
         tmp.write_all(certificate.as_bytes())
             .and_then(|_| tmp.flush())
             .map_err(|e| format!("Failed to write inline SSH certificate: {e}"))?;
-        russh_keys::load_openssh_certificate(tmp.path())
+        load_openssh_certificate(tmp.path())
             .map_err(|e| format!("Failed to parse SSH certificate: {e}"))?
     };
 
     session
         .authenticate_openssh_cert(username, Arc::new(key), cert)
         .await
+        .map(|res| res.success())
         .map_err(|e| format!("Certificate authentication error: {e}"))
 }
 
@@ -82,6 +86,7 @@ pub async fn authenticate_with_auth_data<H: Handler>(
         AuthData::Password { password } => session
             .authenticate_password(username, password)
             .await
+            .map(|res| res.success())
             .map_err(|e| format!("Password authentication error: {e}")),
         AuthData::KeyReference { key_id } => {
             let key_data = resolved_key.ok_or_else(|| {
@@ -91,9 +96,19 @@ pub async fn authenticate_with_auth_data<H: Handler>(
                 &key_data.private_key,
                 key_data.passphrase.as_deref(),
             )?;
-            session
-                .authenticate_publickey(username, Arc::new(key))
+            let hash_alg = session
+                .best_supported_rsa_hash()
                 .await
+                .ok()
+                .flatten()
+                .flatten();
+            session
+                .authenticate_publickey(
+                    username,
+                    PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg),
+                )
+                .await
+                .map(|res| res.success())
                 .map_err(|e| format!("SSH key authentication error: {e}"))
         }
         AuthData::Certificate {

@@ -283,6 +283,43 @@ impl WorkspaceStore {
         cx.notify();
     }
 
+    pub fn request_close_tab(&mut self, panel_id: &str, tab_id: &str, cx: &mut Context<Self>) {
+        let confirm_enabled = app_store(cx).read(cx).confirm_close_tab;
+        let tab_info = self
+            .layout
+            .as_ref()
+            .and_then(|l| l.find_panel(panel_id))
+            .and_then(|p| p.tabs.iter().find(|t| t.id == tab_id))
+            .map(|t| {
+                let is_ssh = t.ssh_profile_id.is_some() || t.ssh_config_host.is_some();
+                (t.title.clone(), is_ssh, t.status.clone())
+            });
+
+        if confirm_enabled {
+            if let Some((title, is_ssh, status)) = tab_info {
+                if matches!(
+                    status,
+                    crate::workspace::layout::TabStatus::Connected
+                        | crate::workspace::layout::TabStatus::Connecting
+                ) {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.open_close_tab_confirm_modal(
+                            crate::state::PendingCloseTab {
+                                panel_id: panel_id.to_string(),
+                                tab_id: tab_id.to_string(),
+                                title,
+                                is_ssh,
+                            },
+                            cx,
+                        );
+                    });
+                    return;
+                }
+            }
+        }
+        self.close_tab(panel_id, tab_id, cx);
+    }
+
     pub fn close_active_tab(&mut self, cx: &mut Context<Self>) {
         let Some(panel_id) = self.active_panel_id.clone() else {
             return;
@@ -293,7 +330,7 @@ impl WorkspaceStore {
             .and_then(|l| l.find_panel(&panel_id))
             .and_then(|p| p.active_tab_id.clone());
         if let Some(tab_id) = active_tab {
-            self.close_tab(&panel_id, &tab_id, cx);
+            self.request_close_tab(&panel_id, &tab_id, cx);
         }
     }
 

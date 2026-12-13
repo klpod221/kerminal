@@ -6,6 +6,7 @@
 mod assets;
 mod bridge;
 mod components;
+mod logging;
 mod security;
 mod shortcuts;
 mod state;
@@ -18,9 +19,26 @@ use crate::bridge::runtime::TokioRuntime;
 use crate::components::shell::AppShell;
 use crate::state::{AppStore, AppStoreHandle};
 use crate::workspace::{workspace_store, WorkspaceStore, WorkspaceStoreHandle};
-use gpui::{px, size, App, AppContext, Application, Bounds, WindowBounds, WindowOptions};
+use gpui::{
+    actions, px, size, App, AppContext, Application, Bounds, Menu, MenuItem, WindowBounds,
+    WindowOptions,
+};
 use kerminal_core::state::AppState;
 use std::sync::Arc;
+
+actions!(kerminal, [Quit]);
+
+fn shutdown_services(cx: &mut App, state: &Arc<AppState>, rt: &Arc<TokioRuntime>) {
+    let ws = workspace_store(cx);
+    ws.update(cx, |w, cx| w.close_all_terminals(cx));
+    let st = state.clone();
+    let rt = rt.clone();
+    rt.block_on(async move {
+        st.tunnel_service.shutdown_all().await;
+        st.sftp_transfer_manager.shutdown();
+        let _ = st.sync_service.shutdown().await;
+    });
+}
 
 fn main() {
     // WSLg Weston exposes xdg_wm_base v1 while gpui 0.2.2 Wayland requires v2..=5;
@@ -34,7 +52,7 @@ fn main() {
         }
     }
 
-    env_logger::init();
+    let _log_guard = logging::init();
 
     let tokio_rt = Arc::new(TokioRuntime::new().expect("Failed to initialize Tokio runtime"));
     kerminal_core::utils::set_runtime_handle(tokio_rt.handle());
@@ -65,15 +83,7 @@ fn main() {
             let shutdown_rt = rt_for_app.clone();
             cx.on_window_closed(move |cx| {
                 if cx.windows().is_empty() {
-                    let ws = workspace_store(cx);
-                    ws.update(cx, |w, cx| w.close_all_terminals(cx));
-                    let st = shutdown_state.clone();
-                    let rt = shutdown_rt.clone();
-                    rt.block_on(async move {
-                        st.tunnel_service.shutdown_all().await;
-                        st.sftp_transfer_manager.shutdown();
-                        let _ = st.sync_service.shutdown().await;
-                    });
+                    shutdown_services(cx, &shutdown_state, &shutdown_rt);
                     cx.spawn(async move |cx| {
                         let _ = cx.update(|cx| cx.quit());
                     })
@@ -81,6 +91,18 @@ fn main() {
                 }
             })
             .detach();
+
+            let quit_state = app_state_for_app.clone();
+            let quit_rt = rt_for_app.clone();
+            cx.on_action(move |_: &Quit, cx: &mut App| {
+                shutdown_services(cx, &quit_state, &quit_rt);
+                cx.quit();
+            });
+
+            cx.set_menus(vec![Menu {
+                name: "Kerminal".into(),
+                items: vec![MenuItem::action("Quit Kerminal", Quit)],
+            }]);
 
             let store = cx.new(|_| {
                 AppStore::new(

@@ -14,7 +14,7 @@ use crate::services::ssh::SSHService;
 use crate::services::terminal::TerminalManager;
 use chrono::DateTime;
 use russh::client::{Handler, Session};
-use russh_keys::key::PublicKey;
+use russh::keys::PublicKey;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -334,7 +334,7 @@ impl HistoryManager {
                             e
                         ))
                     })?;
-                if !authenticated {
+                if !authenticated.success() {
                     let _ = session
                         .disconnect(russh::Disconnect::ByApplication, "", "en")
                         .await;
@@ -486,7 +486,6 @@ impl RemoteCommandHandler {
     }
 }
 
-#[async_trait::async_trait]
 impl Handler for RemoteCommandHandler {
     type Error = russh::Error;
 

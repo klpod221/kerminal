@@ -331,6 +331,7 @@ impl SftpBrowserView {
                                 truncated,
                                 saving: false,
                                 conflict_error: None,
+                                confirm_discard: false,
                             };
                             cx.notify();
                         }
@@ -386,6 +387,7 @@ impl SftpBrowserView {
                                 truncated: resp.truncated,
                                 saving: false,
                                 conflict_error: None,
+                                confirm_discard: false,
                             };
                             cx.notify();
                         }
@@ -464,9 +466,16 @@ impl SftpBrowserView {
                         return;
                     };
                     let _ = this.update(cx, |this, cx| {
-                        if let SftpOverlay::FileEditor { saving, editor, .. } = &mut this.overlay {
+                        if let SftpOverlay::FileEditor {
+                            saving,
+                            editor,
+                            confirm_discard,
+                            ..
+                        } = &mut this.overlay
+                        {
                             *saving = false;
                             if res.is_ok() {
+                                *confirm_discard = false;
                                 editor.update(cx, |ed, cx| ed.mark_saved(cx));
                             }
                         }
@@ -520,6 +529,7 @@ impl SftpBrowserView {
                                     saving,
                                     revision,
                                     conflict_error,
+                                    confirm_discard,
                                     editor,
                                     ..
                                 } = &mut this.overlay
@@ -527,6 +537,7 @@ impl SftpBrowserView {
                                     *saving = false;
                                     *revision = Some(resp.new_revision);
                                     *conflict_error = None;
+                                    *confirm_discard = false;
                                     editor.update(cx, |ed, cx| ed.mark_saved(cx));
                                 }
                                 app_store(cx).update(cx, |s, cx| {

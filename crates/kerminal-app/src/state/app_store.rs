@@ -73,6 +73,23 @@ pub enum ActiveModal {
     SavedCommandGroupEditor,
     ExternalDatabaseEditor,
     ConflictResolution,
+    MultilinePaste,
+    CloseTabConfirm,
+}
+
+#[derive(Debug, Clone)]
+pub struct PendingMultilinePaste {
+    pub text: String,
+    pub bracketed_paste: bool,
+    pub targets: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PendingCloseTab {
+    pub panel_id: String,
+    pub tab_id: String,
+    pub title: String,
+    pub is_ssh: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -228,6 +245,9 @@ pub struct AppStore {
     pub active_terminal_id: Option<String>,
     pub pending_dangerous_command: Option<PendingDangerousCommand>,
     pub pending_ssh_host_key: Option<PendingSshHostKey>,
+    pub pending_multiline_paste: Option<PendingMultilinePaste>,
+    pub pending_close_tab: Option<PendingCloseTab>,
+    pub confirm_close_tab: bool,
     pub latest_update: Option<UpdateInfo>,
     pub toasts: Vec<ToastMessage>,
     next_toast_id: u64,
@@ -244,6 +264,10 @@ impl AppStore {
     ) -> Self {
         let settings = SettingsState::load(&app_state.settings_store);
         let shortcuts = ShortcutRegistry::load(&app_state.settings_store);
+        let confirm_close_tab = app_state
+            .settings_store
+            .get::<bool>("confirm-close-tab")
+            .unwrap_or(true);
         Self {
             app_state,
             tokio_rt,
@@ -270,6 +294,9 @@ impl AppStore {
             active_terminal_id: None,
             pending_dangerous_command: None,
             pending_ssh_host_key: None,
+            pending_multiline_paste: None,
+            pending_close_tab: None,
+            confirm_close_tab,
             latest_update: None,
             toasts: Vec::new(),
             next_toast_id: 1,
@@ -573,6 +600,65 @@ impl AppStore {
     ) {
         self.pending_ssh_host_key = Some(pending);
         self.active_modal = ActiveModal::SshHostKey;
+        cx.notify();
+    }
+
+    pub fn open_multiline_paste_modal(
+        &mut self,
+        pending: PendingMultilinePaste,
+        cx: &mut Context<Self>,
+    ) {
+        self.pending_multiline_paste = Some(pending);
+        self.active_modal = ActiveModal::MultilinePaste;
+        cx.notify();
+    }
+
+    pub fn cancel_multiline_paste(&mut self, cx: &mut Context<Self>) {
+        self.pending_multiline_paste = None;
+        self.active_modal = ActiveModal::None;
+        cx.notify();
+    }
+
+    pub fn confirm_multiline_paste(&mut self, cx: &mut Context<Self>) {
+        if let Some(pending) = self.pending_multiline_paste.take() {
+            let payload = if pending.bracketed_paste {
+                format!("\x1b[200~{}\x1b[201~", pending.text)
+            } else {
+                pending.text
+            };
+            let targets = pending.targets;
+            let manager = self.app_state.terminal_manager.clone();
+            self.tokio_rt.spawn(async move {
+                for tid in targets {
+                    let _ = manager
+                        .write_to_terminal(WriteTerminalRequest {
+                            terminal_id: tid,
+                            data: payload.clone(),
+                        })
+                        .await;
+                }
+            });
+        }
+        self.active_modal = ActiveModal::None;
+        cx.notify();
+    }
+
+    pub fn open_close_tab_confirm_modal(
+        &mut self,
+        pending: PendingCloseTab,
+        cx: &mut Context<Self>,
+    ) {
+        self.pending_close_tab = Some(pending);
+        self.active_modal = ActiveModal::CloseTabConfirm;
+        cx.notify();
+    }
+
+    pub fn set_confirm_close_tab(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.confirm_close_tab = enabled;
+        let _ = self
+            .app_state
+            .settings_store
+            .set("confirm-close-tab", &enabled);
         cx.notify();
     }
 

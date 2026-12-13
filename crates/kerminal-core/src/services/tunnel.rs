@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use anyhow::Result;
-use async_trait::async_trait;
 use log::{error, info};
 use russh::client::{Config, Handle};
-use russh_keys::key;
+use russh::keys::PublicKey;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::net::TcpListener;
@@ -45,13 +44,12 @@ pub struct SSHClientHandler {
     forward_targets: Arc<RwLock<HashMap<u32, (String, u16)>>>,
 }
 
-#[async_trait]
 impl russh::client::Handler for SSHClientHandler {
     type Error = russh::Error;
 
     async fn check_server_key(
         &mut self,
-        server_public_key: &key::PublicKey,
+        server_public_key: &PublicKey,
     ) -> Result<bool, Self::Error> {
         Ok(crate::core::ssh_auth::is_known_host_key(
             &self.host,

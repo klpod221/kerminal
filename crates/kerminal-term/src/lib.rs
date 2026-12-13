@@ -7,4 +7,5 @@ pub mod images;
 pub mod input;
 pub mod links;
 pub mod mouse;
+pub mod osc_filter;
 pub mod session;

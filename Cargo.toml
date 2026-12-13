@@ -5,11 +5,12 @@ members = [
     "crates/kerminal-ui",
     "crates/kerminal-term",
     "crates/kerminal-app",
+    "xtask",
 ]
 default-members = ["crates/kerminal-app"]
 
 [workspace.package]
-version = "3.0.4"
+version = "3.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 authors = ["klpod221 <klpod221@gmail.com>"]
@@ -27,7 +28,33 @@ async-channel = "2"
 log = "0.4"
 
 [profile.release]
-opt-level = 3
+opt-level = "z"
 lto = "thin"
-codegen-units = 1
-strip = true
+strip = "symbols"
+
+[profile.release.package.kerminal-term]
+opt-level = 3
+
+[profile.release.package.alacritty_terminal]
+opt-level = 3
+
+[profile.release.package.gpui]
+opt-level = 3
+
+[profile.release.package.aes-gcm]
+opt-level = 3
+
+[profile.release.package.argon2]
+opt-level = 3
+
+[profile.release.package.pbkdf2]
+opt-level = 3
+
+[profile.release.package.sha2]
+opt-level = 3
+
+[profile.release.package.flate2]
+opt-level = 3
+
+[profile.release.package.image]
+opt-level = 3

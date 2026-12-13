@@ -51,8 +51,7 @@ impl SftpBrowserView {
                     .footer(footer)
                     .on_close(move |_, cx| {
                         ent_close.update(cx, |this, cx| {
-                            this.overlay = SftpOverlay::None;
-                            cx.notify();
+                            this.request_close_overlay(cx);
                         });
                     })
                     .into_any_element()
@@ -98,8 +97,7 @@ impl SftpBrowserView {
                     .footer(footer)
                     .on_close(move |_, cx| {
                         ent_close.update(cx, |this, cx| {
-                            this.overlay = SftpOverlay::None;
-                            cx.notify();
+                            this.request_close_overlay(cx);
                         });
                     })
                     .into_any_element()
@@ -143,8 +141,7 @@ impl SftpBrowserView {
                     .footer(footer)
                     .on_close(move |_, cx| {
                         ent_close.update(cx, |this, cx| {
-                            this.overlay = SftpOverlay::None;
-                            cx.notify();
+                            this.request_close_overlay(cx);
                         });
                     })
                     .into_any_element()
@@ -200,8 +197,7 @@ impl SftpBrowserView {
                     .footer(footer)
                     .on_close(move |_, cx| {
                         ent_close.update(cx, |this, cx| {
-                            this.overlay = SftpOverlay::None;
-                            cx.notify();
+                            this.request_close_overlay(cx);
                         });
                     })
                     .into_any_element()
@@ -216,6 +212,7 @@ impl SftpBrowserView {
                 truncated,
                 saving,
                 conflict_error,
+                confirm_discard,
                 ..
             } => {
                 let ent_close = entity.clone();
@@ -224,7 +221,10 @@ impl SftpBrowserView {
                 let ent_reload = entity.clone();
                 let ent_reload_c = entity.clone();
                 let ent_force = entity.clone();
+                let ent_keep = entity.clone();
+                let ent_discard = entity.clone();
                 let is_dirty = editor.read(cx).is_dirty();
+                let confirm_discard_val = *confirm_discard;
                 let modal_title = if is_dirty {
                     format!("{title} •")
                 } else {
@@ -262,6 +262,50 @@ impl SftpBrowserView {
                                     .child(path.clone()),
                             ),
                     )
+                    .when(confirm_discard_val, |el| {
+                        el.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(alert_box(
+                                    AlertKind::Warning,
+                                    "You have unsaved changes. Discard changes and close?",
+                                ))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_end()
+                                        .gap_2()
+                                        .child(
+                                            Button::new("sftp-ed-keep-editing", "Keep Editing")
+                                                .on_click(move |_, cx| {
+                                                    ent_keep.update(cx, |this, cx| {
+                                                        if let SftpOverlay::FileEditor {
+                                                            confirm_discard,
+                                                            ..
+                                                        } = &mut this.overlay
+                                                        {
+                                                            *confirm_discard = false;
+                                                        }
+                                                        cx.notify();
+                                                    });
+                                                }),
+                                        )
+                                        .child(
+                                            Button::new("sftp-ed-discard-close", "Discard & Close")
+                                                .danger()
+                                                .on_click(move |_, cx| {
+                                                    ent_discard.update(cx, |this, cx| {
+                                                        this.overlay = SftpOverlay::None;
+                                                        cx.notify();
+                                                    });
+                                                }),
+                                        ),
+                                ),
+                        )
+                    })
                     .when(*truncated, |el| {
                         el.child(alert_box(
                             AlertKind::Warning,
@@ -350,8 +394,7 @@ impl SftpBrowserView {
                             )
                             .child(Button::new("sftp-ed-close", "Close").on_click(move |_, cx| {
                                 ent_btn.update(cx, |this, cx| {
-                                    this.overlay = SftpOverlay::None;
-                                    cx.notify();
+                                    this.request_close_overlay(cx);
                                 });
                             }))
                             .when(!*is_binary && !*truncated, |el| {
@@ -377,8 +420,7 @@ impl SftpBrowserView {
                     .footer(footer)
                     .on_close(move |_, cx| {
                         ent_close.update(cx, |this, cx| {
-                            this.overlay = SftpOverlay::None;
-                            cx.notify();
+                            this.request_close_overlay(cx);
                         });
                     })
                     .into_any_element()
@@ -476,8 +518,7 @@ impl SftpBrowserView {
                     .footer(footer)
                     .on_close(move |_, cx| {
                         ent_close.update(cx, |this, cx| {
-                            this.overlay = SftpOverlay::None;
-                            cx.notify();
+                            this.request_close_overlay(cx);
                         });
                     })
                     .into_any_element()
@@ -630,8 +671,7 @@ impl SftpBrowserView {
                     .footer(footer)
                     .on_close(move |_, cx| {
                         ent_close.update(cx, |this, cx| {
-                            this.overlay = SftpOverlay::None;
-                            cx.notify();
+                            this.request_close_overlay(cx);
                         });
                     })
                     .into_any_element()

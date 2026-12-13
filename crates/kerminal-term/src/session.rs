@@ -125,6 +125,7 @@ struct ShapedRunCache {
 pub struct TerminalSession {
     term: Arc<FairMutex<Term<EventProxy>>>,
     processor: Mutex<Processor>,
+    osc_filter: Mutex<crate::osc_filter::OscInputFilter>,
     image_scanner: Mutex<ImageStreamScanner>,
     kitty_decoder: Mutex<KittyDecoder>,
     images: Mutex<InlineImageStore>,
@@ -161,6 +162,7 @@ impl TerminalSession {
         Arc::new(Self {
             term: Arc::new(FairMutex::new(term)),
             processor: Mutex::new(Processor::new()),
+            osc_filter: Mutex::new(crate::osc_filter::OscInputFilter::new()),
             image_scanner: Mutex::new(ImageStreamScanner::new()),
             kitty_decoder: Mutex::new(KittyDecoder::default()),
             images: Mutex::new(InlineImageStore::default()),
@@ -395,7 +397,10 @@ impl TerminalSession {
             for action in actions {
                 match action {
                     DecodedAction::Text(bytes) => {
-                        self.advance_and_track_scroll(&mut term, &mut processor, &bytes);
+                        let filtered = self.osc_filter.lock().advance(&bytes);
+                        if !filtered.is_empty() {
+                            self.advance_and_track_scroll(&mut term, &mut processor, &filtered);
+                        }
                     }
                     DecodedAction::Inline(img, kitty_id) => {
                         self.place_and_advance(&mut term, &mut processor, img, kitty_id);

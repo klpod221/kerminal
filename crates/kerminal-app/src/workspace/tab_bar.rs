@@ -233,7 +233,7 @@ pub fn render_tab_bar(
                             cx.stop_propagation();
                         })
                         .on_mouse_down(MouseButton::Middle, move |_, _, cx| {
-                            ws_mid.update(cx, |w, cx| w.close_tab(&pid_mid, &tid_mid, cx));
+                            ws_mid.update(cx, |w, cx| w.request_close_tab(&pid_mid, &tid_mid, cx));
                             cx.stop_propagation();
                         })
                         .on_mouse_down(MouseButton::Right, move |event, _, cx| {
@@ -312,7 +312,7 @@ pub fn render_tab_bar(
                                 .child(icon("x", 11.0, rgb(TEXT_DIM)))
                                 .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                     ws_close.update(cx, |w, cx| {
-                                        w.close_tab(&pid_close, &tid_close, cx)
+                                        w.request_close_tab(&pid_close, &tid_close, cx)
                                     });
                                     cx.stop_propagation();
                                 }),

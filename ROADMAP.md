@@ -23,15 +23,15 @@ This document outlines the planned direction and upcoming improvements for **Ker
 
 Focused on reliability, security hardening, and day-to-day polish without increasing complexity.
 
-- [ ] **Hybrid release build profile**: Use `opt-level = "z"` globally while keeping `opt-level = 3` for terminal, renderer, and cryptographic hot paths to shrink binary size without sacrificing FPS
-- [ ] **Reliable child process-tree cleanup**: Reap spawned subshells cleanly on tab close and app exit using `process-wrap` (Job Objects on Windows, process groups on Unix)
-- [ ] **SSH stack upgrade & `known_hosts` hardening**: Upgrade `russh` to a newer release and harden `known_hosts` storage with atomic writes, file locking, and `@revoked` key checks
-- [ ] **Terminal input safety**: Add a bounded OSC input filter before the VTE parser and a Safe Multiline Paste preview dialog
-- [ ] **Close-tab & quit confirmation gates**: Prompt before closing tabs with active running sessions or exiting with unsaved SFTP editor buffers
-- [ ] **macOS native polish**: Native macOS menu bar, Dock Quit routing through the quit confirmation gate, and reliable window restoration from minimized state
-- [ ] **Silent background update checks**: Check for updates quietly on startup and show a subtle update indicator in the TopBar
-- [ ] **Automated testing & structured logging**: Expand unit/integration test coverage across `kerminal-core` and `kerminal-term`, and adopt structured rotating file logging with `tracing`
-- [ ] **CI architecture guard (`xtask`)**: Automated crate dependency-boundary checks and native startup smoke tests in CI
+- [x] **Hybrid release build profile**: Use `opt-level = "z"` globally while keeping `opt-level = 3` for terminal, renderer, and cryptographic hot paths to shrink binary size without sacrificing FPS
+- [x] **Reliable child process-tree cleanup**: Reap spawned subshells cleanly on tab close and app exit (process groups on Unix, `taskkill /T /F` fallback on Windows)
+- [x] **SSH stack upgrade & `known_hosts` hardening**: Upgrade `russh` to `0.54` (removing deprecated `russh-keys`) and harden `known_hosts` storage with atomic writes, file locking, symlink rejection, and `@revoked` key checks
+- [x] **Terminal input safety**: Add a bounded OSC input filter before the VTE parser and a Safe Multiline Paste preview dialog
+- [x] **Close-tab & quit confirmation gates**: Prompt before closing tabs with active running sessions and before discarding unsaved SFTP editor buffers
+- [x] **macOS native polish**: Native macOS menu bar and clean Quit action shutdown routing *(Dock reopen requires GPUI 0.3+)*
+- [x] **Silent background update checks**: Check for updates quietly on startup and show a subtle update indicator in the TopBar
+- [x] **Automated testing & structured logging**: Expand unit/integration test coverage across `kerminal-core` and `kerminal-term`, and adopt structured rotating file logging with `tracing`
+- [x] **CI architecture guard (`xtask`)**: Automated crate dependency-boundary checks and CI workflow (`.github/workflows/ci.yml`)
 
 ---
 

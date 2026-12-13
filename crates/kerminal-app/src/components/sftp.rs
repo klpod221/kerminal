@@ -54,6 +54,7 @@ pub(super) enum SftpOverlay {
         truncated: bool,
         saving: bool,
         conflict_error: Option<String>,
+        confirm_discard: bool,
     },
     SearchRemote {
         side: PaneSide,
@@ -203,6 +204,30 @@ impl SftpBrowserView {
 
     pub(super) fn is_session_shared(&self, side: PaneSide, session_id: &str) -> bool {
         self.pane(side.opposite()).endpoint.session_id() == Some(session_id)
+    }
+
+    pub(super) fn request_close_overlay(&mut self, cx: &mut Context<Self>) {
+        let needs_confirm = matches!(
+            &self.overlay,
+            SftpOverlay::FileEditor {
+                editor,
+                is_binary: false,
+                truncated: false,
+                confirm_discard: false,
+                ..
+            } if editor.read(cx).is_dirty()
+        );
+        if needs_confirm {
+            if let SftpOverlay::FileEditor {
+                confirm_discard, ..
+            } = &mut self.overlay
+            {
+                *confirm_discard = true;
+            }
+        } else {
+            self.overlay = SftpOverlay::None;
+        }
+        cx.notify();
     }
 
     pub(super) fn local_remote_pair(&self) -> Option<(PaneSide, PaneSide)> {
