@@ -459,11 +459,12 @@ impl Render for PanelManagerView {
             }
         }
 
-        let (layout, active_panel_id, broadcast_enabled) = {
+        let (layout, active_panel_id, zoomed_panel_id, broadcast_enabled) = {
             let w = ws.read(cx);
             (
                 w.layout.clone(),
                 w.active_panel_id.clone(),
+                w.zoomed_panel_id.clone(),
                 w.broadcast.is_enabled,
             )
         };
@@ -477,14 +478,30 @@ impl Render for PanelManagerView {
                     .retain(|id, _| active_splits.contains(id));
 
                 let count = tree.panel_count();
-                self.render_layout(
-                    &tree,
-                    active_panel_id.as_deref(),
-                    count,
-                    broadcast_enabled,
-                    has_active_drag,
-                    cx,
-                )
+                if let Some(z_panel) = zoomed_panel_id
+                    .as_deref()
+                    .filter(|_| count > 1)
+                    .and_then(|z_id| tree.find_panel(z_id))
+                {
+                    self.render_panel(
+                        z_panel,
+                        active_panel_id.as_deref() == Some(z_panel.id.as_str()),
+                        count,
+                        broadcast_enabled,
+                        has_active_drag,
+                        cx,
+                    )
+                    .into_any_element()
+                } else {
+                    self.render_layout(
+                        &tree,
+                        active_panel_id.as_deref(),
+                        count,
+                        broadcast_enabled,
+                        has_active_drag,
+                        cx,
+                    )
+                }
             }
             None => {
                 let actions = div()

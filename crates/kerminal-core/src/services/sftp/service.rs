@@ -53,8 +53,11 @@ impl SFTPService {
     ) -> Result<String, SftpError> {
         let session_key = format!("sftp:{}", profile_id);
 
-        if self.connection_manager.get(&session_key).await.is_ok() {
-            return Ok(session_key);
+        if let Ok(existing) = self.connection_manager.get(&session_key).await {
+            if existing.is_alive() {
+                return Ok(session_key);
+            }
+            let _ = self.connection_manager.remove(&session_key).await;
         }
 
         let profile = self

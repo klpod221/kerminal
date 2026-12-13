@@ -244,6 +244,92 @@ impl TerminalView {
                     cx.stop_propagation();
                     return;
                 }
+                "up" => {
+                    self.session.jump_to_prev_prompt();
+                    cx.stop_propagation();
+                    return;
+                }
+                "down" => {
+                    self.session.jump_to_next_prompt();
+                    cx.stop_propagation();
+                    return;
+                }
+                "l" | "L" => {
+                    if let Some(output) = self.session.last_command_output() {
+                        cx.write_to_clipboard(ClipboardItem::new_string(output));
+                        app_store(cx).update(cx, |s, cx| {
+                            s.push_toast(ToastKind::Success, "Copied last command output", cx);
+                        });
+                    } else {
+                        app_store(cx).update(cx, |s, cx| {
+                            s.push_toast(ToastKind::Info, "No completed command output found", cx);
+                        });
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
+                "z" | "Z" => {
+                    workspace_store(cx).update(cx, |w, cx| w.toggle_zoom_active_panel(cx));
+                    cx.stop_propagation();
+                    return;
+                }
+                "r" | "R" => {
+                    if self.session.is_recording() {
+                        if let Some(path) = self.session.stop_recording() {
+                            app_store(cx).update(cx, |s, cx| {
+                                s.push_toast(
+                                    ToastKind::Success,
+                                    format!("Saved recording: {}", path.display()),
+                                    cx,
+                                );
+                            });
+                        }
+                    } else {
+                        let ts = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+                        let path = dirs::data_dir()
+                            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
+                            .join("com.klpod221.kerminal")
+                            .join("recordings")
+                            .join(format!("kerminal-{ts}.cast"));
+                        match self.session.start_recording(path.clone()) {
+                            Ok(()) => {
+                                app_store(cx).update(cx, |s, cx| {
+                                    s.push_toast(
+                                        ToastKind::Info,
+                                        format!("Recording to {}", path.display()),
+                                        cx,
+                                    );
+                                });
+                            }
+                            Err(e) => {
+                                app_store(cx).update(cx, |s, cx| {
+                                    s.push_toast(
+                                        ToastKind::Error,
+                                        format!("Failed to start recording: {e}"),
+                                        cx,
+                                    );
+                                });
+                            }
+                        }
+                    }
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
+                "space" => {
+                    let matches = self.session.quick_select_matches(26);
+                    if matches.is_empty() {
+                        app_store(cx).update(cx, |s, cx| {
+                            s.push_toast(ToastKind::Info, "No Quick Select items visible", cx);
+                        });
+                    } else {
+                        app_store(cx).update(cx, |s, cx| {
+                            s.open_quick_select_modal(matches, cx);
+                        });
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
                 _ => {}
             }
         }
@@ -614,12 +700,31 @@ impl Render for TerminalView {
             CursorStyle::IBeam
         };
 
+        let is_recording = self.session.is_recording();
+
         div()
             .relative()
             .flex()
             .flex_col()
             .size_full()
             .bg(palette.background)
+            .when(is_recording, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top(px(8.0))
+                        .right(px(12.0))
+                        .px_2()
+                        .py_0p5()
+                        .rounded_full()
+                        .bg(gpui::rgba(0xef444433))
+                        .border_1()
+                        .border_color(gpui::rgba(0xef444488))
+                        .text_xs()
+                        .text_color(rgb(0xf87171))
+                        .child("● REC"),
+                )
+            })
             .when(!preedit_badge.is_empty(), |el| {
                 el.child(
                     div()

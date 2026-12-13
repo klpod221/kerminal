@@ -75,6 +75,7 @@ pub enum ActiveModal {
     ConflictResolution,
     MultilinePaste,
     CloseTabConfirm,
+    QuickSelect,
 }
 
 #[derive(Debug, Clone)]
@@ -247,6 +248,7 @@ pub struct AppStore {
     pub pending_ssh_host_key: Option<PendingSshHostKey>,
     pub pending_multiline_paste: Option<PendingMultilinePaste>,
     pub pending_close_tab: Option<PendingCloseTab>,
+    pub pending_quick_select: Vec<String>,
     pub confirm_close_tab: bool,
     pub latest_update: Option<UpdateInfo>,
     pub toasts: Vec<ToastMessage>,
@@ -296,6 +298,7 @@ impl AppStore {
             pending_ssh_host_key: None,
             pending_multiline_paste: None,
             pending_close_tab: None,
+            pending_quick_select: Vec::new(),
             confirm_close_tab,
             latest_update: None,
             toasts: Vec::new(),
@@ -651,6 +654,31 @@ impl AppStore {
         self.pending_close_tab = Some(pending);
         self.active_modal = ActiveModal::CloseTabConfirm;
         cx.notify();
+    }
+
+    pub fn open_quick_select_modal(&mut self, matches: Vec<String>, cx: &mut Context<Self>) {
+        self.pending_quick_select = matches;
+        self.active_modal = ActiveModal::QuickSelect;
+        cx.notify();
+    }
+
+    pub fn add_custom_theme(&mut self, theme: CustomTheme, cx: &mut Context<Self>) {
+        let name = theme.name.clone();
+        if let Some(existing) = self
+            .settings
+            .custom_themes
+            .iter_mut()
+            .find(|t| t.name == name)
+        {
+            *existing = theme;
+        } else {
+            self.settings.custom_themes.push(theme);
+        }
+        let _ = self
+            .app_state
+            .settings_store
+            .set("custom-themes", &self.settings.custom_themes);
+        self.select_theme(name, cx);
     }
 
     pub fn set_confirm_close_tab(&mut self, enabled: bool, cx: &mut Context<Self>) {

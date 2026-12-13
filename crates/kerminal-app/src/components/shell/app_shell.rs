@@ -18,7 +18,7 @@ use crate::components::ssh::{
     SshProfileModal,
 };
 use crate::components::sync::{ConflictResolutionModal, ExternalDatabaseModal};
-use crate::components::terminal::{HistorySearchModal, SshHostKeyModal};
+use crate::components::terminal::{HistorySearchModal, QuickSelectModal, SshHostKeyModal};
 use crate::components::terminal_profiles::{TerminalProfileDrawer, TerminalProfileModal};
 use crate::components::tunnels::{TunnelListModal, TunnelModal};
 use crate::state::{app_store, ActiveDrawer, ActiveModal, ActiveView, AuthGateState};
@@ -209,6 +209,11 @@ impl AppShell {
                     }
                     ActiveModal::CloseTabConfirm => {
                         let entity = cx.new(CloseTabConfirmModal::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_modal, AnyView::from(entity)))
+                    }
+                    ActiveModal::QuickSelect => {
+                        let entity = cx.new(QuickSelectModal::new);
                         next_focus = Some(entity.read(cx).focus_handle(cx));
                         Some((desired_modal, AnyView::from(entity)))
                     }

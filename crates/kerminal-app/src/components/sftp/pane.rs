@@ -113,8 +113,14 @@ impl SftpBrowserView {
         let path_row = self.render_path_row(side, cx);
         let action_row =
             self.render_action_row(side, total_count, selected_count, opposite_connected, cx);
-        let table_header =
-            self.render_sort_header(side, sort_field, sort_order, all_selected, &visible_entries, cx);
+        let table_header = self.render_sort_header(
+            side,
+            sort_field,
+            sort_order,
+            all_selected,
+            &visible_entries,
+            cx,
+        );
 
         let show_parent_row = is_connected && pane.path != "/";
 
@@ -189,7 +195,12 @@ impl SftpBrowserView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(empty_state("triangle-alert", "Failed to load directory", err, None))
+                .child(empty_state(
+                    "triangle-alert",
+                    "Failed to load directory",
+                    err,
+                    None,
+                ))
                 .into_any_element()
         } else if loading && visible_entries.is_empty() {
             div()
@@ -229,9 +240,12 @@ impl SftpBrowserView {
                 .when(show_parent_row, |el| {
                     el.child(self.render_parent_row(side, cx))
                 })
-                .children(visible_entries.iter().enumerate().map(|(idx, entry)| {
-                    self.render_entry_row(side, idx, entry, cx)
-                }))
+                .children(
+                    visible_entries
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, entry)| self.render_entry_row(side, idx, entry, cx)),
+                )
                 .when(visible_entries.is_empty(), |el| {
                     el.child(
                         div()
@@ -364,12 +378,9 @@ impl SftpBrowserView {
                     .map(|p| format!("{}@{}:{}", p.username, p.host, p.port));
                 ("server", SUCCESS_TEXT, profile_name.clone(), sub)
             }
-            PaneEndpoint::Disconnected => (
-                "server",
-                TEXT_MUTED,
-                "Select host...".to_string(),
-                None,
-            ),
+            PaneEndpoint::Disconnected => {
+                ("server", TEXT_MUTED, "Select host...".to_string(), None)
+            }
         };
 
         let ent_sel = entity.clone();
@@ -386,7 +397,9 @@ impl SftpBrowserView {
             .gap_1p5()
             .child(
                 div()
-                    .id(SharedString::from(format!("sftp-{prefix}-endpoint-selector")))
+                    .id(SharedString::from(format!(
+                        "sftp-{prefix}-endpoint-selector"
+                    )))
                     .flex_1()
                     .min_w_0()
                     .h(px(26.0))
@@ -482,41 +495,37 @@ impl SftpBrowserView {
             .flex()
             .items_center()
             .gap_1p5()
+            .when(!proto.is_empty(), |el| {
+                el.child(
+                    div()
+                        .pl_0p5()
+                        .text_xs()
+                        .text_color(rgb(TEXT_DIM))
+                        .flex_shrink_0()
+                        .child(proto),
+                )
+            })
             .child(
                 div()
+                    .flex()
                     .flex_1()
                     .min_w_0()
-                    .h(px(26.0))
-                    .px_1p5()
-                    .rounded_md()
-                    .bg(rgb(BG_SECONDARY))
-                    .border_1()
-                    .border_color(rgb(BORDER_GRAY_800))
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .when(!proto.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(TEXT_DIM))
-                                .flex_shrink_0()
-                                .child(proto),
-                        )
-                    })
-                    .child(div().flex_1().min_w_0().child(pane.path_input.clone())),
+                    .child(pane.path_input.clone()),
             )
             .child(
-                Button::icon_only(SharedString::from(format!("sftp-{prefix}-go")), "arrow-right")
-                    .on_click(move |_, cx| {
-                        if !is_connected {
-                            return;
-                        }
-                        ent_go.update(cx, |this, cx| {
-                            let target = this.pane(side).path_input.read(cx).value().to_string();
-                            this.load_pane_dir(side, target, cx);
-                        });
-                    }),
+                Button::icon_only(
+                    SharedString::from(format!("sftp-{prefix}-go")),
+                    "arrow-right",
+                )
+                .on_click(move |_, cx| {
+                    if !is_connected {
+                        return;
+                    }
+                    ent_go.update(cx, |this, cx| {
+                        let target = this.pane(side).path_input.read(cx).value().to_string();
+                        this.load_pane_dir(side, target, cx);
+                    });
+                }),
             )
             .child(
                 Button::icon_only(SharedString::from(format!("sftp-{prefix}-home")), "folder")
@@ -626,13 +635,7 @@ impl SftpBrowserView {
                             });
                         }),
                     )
-                    .child(
-                        div()
-                            .mx_1()
-                            .w(px(1.0))
-                            .h(px(14.0))
-                            .bg(rgb(BORDER_GRAY_800)),
-                    )
+                    .child(div().mx_1().w(px(1.0)).h(px(14.0)).bg(rgb(BORDER_GRAY_800)))
                     .child(
                         Button::icon_only(
                             SharedString::from(format!("sftp-{prefix}-mkdir")),
@@ -653,8 +656,7 @@ impl SftpBrowserView {
                             .justify_center()
                             .when(!can_delete, |el| el.opacity(0.45))
                             .when(can_delete, |el| {
-                                el.cursor_pointer()
-                                    .hover(|s| s.bg(rgba(DANGER_BG_HOVER)))
+                                el.cursor_pointer().hover(|s| s.bg(rgba(DANGER_BG_HOVER)))
                             })
                             .child(icon(
                                 "trash-2",
@@ -680,13 +682,7 @@ impl SftpBrowserView {
                                 cx.stop_propagation();
                             }),
                     )
-                    .child(
-                        div()
-                            .mx_1()
-                            .w(px(1.0))
-                            .h(px(14.0))
-                            .bg(rgb(BORDER_GRAY_800)),
-                    )
+                    .child(div().mx_1().w(px(1.0)).h(px(14.0)).bg(rgb(BORDER_GRAY_800)))
                     .child(
                         div().when(!can_transfer, |el| el.opacity(0.4)).child(
                             Button::icon_only(
@@ -826,11 +822,7 @@ impl SftpBrowserView {
             )
     }
 
-    fn render_host_picker_dropdown(
-        &self,
-        side: PaneSide,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_host_picker_dropdown(&self, side: PaneSide, cx: &mut Context<Self>) -> AnyElement {
         let entity = cx.entity().clone();
         let prefix = side.prefix();
         let query = self
@@ -886,7 +878,9 @@ impl SftpBrowserView {
             )
             .child(
                 div()
-                    .id(SharedString::from(format!("sftp-{prefix}-host-dropdown-list")))
+                    .id(SharedString::from(format!(
+                        "sftp-{prefix}-host-dropdown-list"
+                    )))
                     .flex_1()
                     .min_h_0()
                     .max_h(px(280.0))
@@ -896,143 +890,143 @@ impl SftpBrowserView {
                     .flex_col()
                     .gap_0p5()
                     .child(
-                div()
-                    .id(SharedString::from(format!("sftp-{prefix}-hp-local")))
-                    .px_2()
-                    .py_1p5()
-                    .rounded_sm()
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .bg(if is_local_active {
-                        rgba(BLUE_500_20)
-                    } else {
-                        rgba(0x00000000)
-                    })
-                    .hover(|s| s.bg(rgb(SURFACE_HOVER)))
-                    .child(
                         div()
+                            .id(SharedString::from(format!("sftp-{prefix}-hp-local")))
+                            .px_2()
+                            .py_1p5()
+                            .rounded_sm()
+                            .cursor_pointer()
                             .flex()
                             .items_center()
+                            .justify_between()
                             .gap_2()
-                            .child(icon("laptop", 13.0, rgb(BLUE_400)))
+                            .bg(if is_local_active {
+                                rgba(BLUE_500_20)
+                            } else {
+                                rgba(0x00000000)
+                            })
+                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
                             .child(
                                 div()
-                                    .text_xs()
-                                    .text_color(rgb(TEXT_PRIMARY))
-                                    .child("Local"),
-                            ),
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(icon("laptop", 13.0, rgb(BLUE_400)))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .child("Local"),
+                                    ),
+                            )
+                            .when(is_local_active, |el| {
+                                el.child(icon("check", 12.0, rgb(BLUE_400)))
+                            })
+                            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                ent_local.update(cx, |this, cx| {
+                                    this.switch_pane_to_local(side, cx);
+                                });
+                                cx.stop_propagation();
+                            }),
                     )
-                    .when(is_local_active, |el| {
-                        el.child(icon("check", 12.0, rgb(BLUE_400)))
+                    .child(div().my_0p5().h(px(1.0)).bg(rgb(BORDER_GRAY_800)))
+                    .when(filtered_profiles.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .px_2()
+                                .py_2()
+                                .text_xs()
+                                .text_color(rgb(TEXT_MUTED))
+                                .child("No matching SSH hosts"),
+                        )
                     })
-                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                        ent_local.update(cx, |this, cx| {
-                            this.switch_pane_to_local(side, cx);
-                        });
-                        cx.stop_propagation();
-                    }),
-            )
-            .child(div().my_0p5().h(px(1.0)).bg(rgb(BORDER_GRAY_800)))
-            .when(filtered_profiles.is_empty(), |el| {
-                el.child(
-                    div()
-                        .px_2()
-                        .py_2()
-                        .text_xs()
-                        .text_color(rgb(TEXT_MUTED))
-                        .child("No matching SSH hosts"),
-                )
-            })
-            .children(filtered_profiles.into_iter().enumerate().map(|(idx, p)| {
-                let pid = p.base.id.clone();
-                let name = p.display_name();
-                let subtitle = format!("{}@{}:{}", p.username, p.host, p.port);
-                let is_selected = matches!(
-                    &self.pane(side).endpoint,
-                    PaneEndpoint::Remote { profile_id, .. } if profile_id == &pid
-                );
-                let ent_p = entity.clone();
-                div()
-                    .id(SharedString::from(format!("sftp-{prefix}-hp-{idx}")))
-                    .px_2()
-                    .py_1p5()
-                    .rounded_sm()
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .bg(if is_selected {
-                        rgba(BLUE_500_20)
-                    } else {
-                        rgba(0x00000000)
-                    })
-                    .hover(|s| s.bg(rgb(SURFACE_HOVER)))
-                    .child(
+                    .children(filtered_profiles.into_iter().enumerate().map(|(idx, p)| {
+                        let pid = p.base.id.clone();
+                        let name = p.display_name();
+                        let subtitle = format!("{}@{}:{}", p.username, p.host, p.port);
+                        let is_selected = matches!(
+                            &self.pane(side).endpoint,
+                            PaneEndpoint::Remote { profile_id, .. } if profile_id == &pid
+                        );
+                        let ent_p = entity.clone();
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .id(SharedString::from(format!("sftp-{prefix}-hp-{idx}")))
+                            .px_2()
+                            .py_1p5()
+                            .rounded_sm()
+                            .cursor_pointer()
                             .flex()
                             .items_center()
+                            .justify_between()
                             .gap_2()
-                            .child(icon("server", 13.0, rgb(SUCCESS_TEXT)))
+                            .bg(if is_selected {
+                                rgba(BLUE_500_20)
+                            } else {
+                                rgba(0x00000000)
+                            })
+                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
                                     .flex()
-                                    .flex_col()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(icon("server", 13.0, rgb(SUCCESS_TEXT)))
                                     .child(
                                         div()
-                                            .text_xs()
-                                            .text_color(rgb(TEXT_PRIMARY))
-                                            .truncate()
-                                            .child(name),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(TEXT_DIM))
-                                            .truncate()
-                                            .child(subtitle),
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(rgb(TEXT_PRIMARY))
+                                                    .truncate()
+                                                    .child(name),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(rgb(TEXT_DIM))
+                                                    .truncate()
+                                                    .child(subtitle),
+                                            ),
                                     ),
-                            ),
-                    )
-                    .when(is_selected, |el| {
-                        el.child(icon("check", 12.0, rgb(BLUE_400)))
-                    })
-                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                        let pid = pid.clone();
-                        ent_p.update(cx, |this, cx| {
-                            this.connect_pane_profile(side, pid, cx);
-                        });
-                        cx.stop_propagation();
-                    })
-            }))
-            .child(div().my_0p5().h(px(1.0)).bg(rgb(BORDER_GRAY_800)))
-            .child(
-                div()
-                    .id(SharedString::from(format!("sftp-{prefix}-hp-close")))
-                    .px_2()
-                    .py_1()
-                    .rounded_sm()
-                    .cursor_pointer()
-                    .text_xs()
-                    .text_color(rgb(TEXT_DIM))
-                    .text_center()
-                    .hover(|s| s.bg(rgb(SURFACE_HOVER)).text_color(rgb(TEXT_PRIMARY)))
-                    .child("Close")
-                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                        ent_close.update(cx, |this, cx| {
-                            this.pane_mut(side).host_picker_open = false;
-                            cx.notify();
-                        });
-                        cx.stop_propagation();
-                    }),
-            )
+                            )
+                            .when(is_selected, |el| {
+                                el.child(icon("check", 12.0, rgb(BLUE_400)))
+                            })
+                            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                let pid = pid.clone();
+                                ent_p.update(cx, |this, cx| {
+                                    this.connect_pane_profile(side, pid, cx);
+                                });
+                                cx.stop_propagation();
+                            })
+                    }))
+                    .child(div().my_0p5().h(px(1.0)).bg(rgb(BORDER_GRAY_800)))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("sftp-{prefix}-hp-close")))
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .text_xs()
+                            .text_color(rgb(TEXT_DIM))
+                            .text_center()
+                            .hover(|s| s.bg(rgb(SURFACE_HOVER)).text_color(rgb(TEXT_PRIMARY)))
+                            .child("Close")
+                            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                ent_close.update(cx, |this, cx| {
+                                    this.pane_mut(side).host_picker_open = false;
+                                    cx.notify();
+                                });
+                                cx.stop_propagation();
+                            }),
+                    ),
             )
             .into_any_element()
     }
@@ -1043,7 +1037,9 @@ impl SftpBrowserView {
         let history = self.pane(side).path_history.clone();
 
         div()
-            .id(SharedString::from(format!("sftp-{prefix}-history-dropdown")))
+            .id(SharedString::from(format!(
+                "sftp-{prefix}-history-dropdown"
+            )))
             .occlude()
             .absolute()
             .top(px(70.0))
@@ -1108,52 +1104,50 @@ impl SftpBrowserView {
         let ent_all = cx.entity().clone();
         let visible_paths: Vec<String> = visible_entries.iter().map(|e| e.path.clone()).collect();
 
-        let col_btn = |id_suffix: &'static str,
-                       label: &'static str,
-                       field: SortField,
-                       width: Option<f32>| {
-            let ent = cx.entity().clone();
-            let is_active = active_field == field;
-            let arrow = if is_active {
-                if order == SortOrder::Asc {
-                    " ↑"
+        let col_btn =
+            |id_suffix: &'static str, label: &'static str, field: SortField, width: Option<f32>| {
+                let ent = cx.entity().clone();
+                let is_active = active_field == field;
+                let arrow = if is_active {
+                    if order == SortOrder::Asc {
+                        " ↑"
+                    } else {
+                        " ↓"
+                    }
                 } else {
-                    " ↓"
-                }
-            } else {
-                ""
-            };
-            let el = div()
-                .id(SharedString::from(format!(
-                    "sftp-{prefix}-sort-{id_suffix}"
-                )))
-                .cursor_pointer()
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(if is_active {
-                    rgb(TEXT_PRIMARY)
-                } else {
-                    rgb(TEXT_DIM)
-                })
-                .hover(|s| s.text_color(rgb(TEXT_PRIMARY)))
-                .child(format!("{label}{arrow}"))
-                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                    ent.update(cx, |this, cx| {
-                        let slot = &mut this.pane_mut(side).sort;
-                        if slot.0 == field {
-                            slot.1 = slot.1.toggle();
-                        } else {
-                            *slot = (field, SortOrder::Asc);
-                        }
-                        cx.notify();
+                    ""
+                };
+                let el = div()
+                    .id(SharedString::from(format!(
+                        "sftp-{prefix}-sort-{id_suffix}"
+                    )))
+                    .cursor_pointer()
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if is_active {
+                        rgb(TEXT_PRIMARY)
+                    } else {
+                        rgb(TEXT_DIM)
+                    })
+                    .hover(|s| s.text_color(rgb(TEXT_PRIMARY)))
+                    .child(format!("{label}{arrow}"))
+                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                        ent.update(cx, |this, cx| {
+                            let slot = &mut this.pane_mut(side).sort;
+                            if slot.0 == field {
+                                slot.1 = slot.1.toggle();
+                            } else {
+                                *slot = (field, SortOrder::Asc);
+                            }
+                            cx.notify();
+                        });
                     });
-                });
 
-            match width {
-                Some(w) => el.w(px(w)).text_right().into_any_element(),
-                None => el.flex_1().min_w_0().into_any_element(),
-            }
-        };
+                match width {
+                    Some(w) => el.w(px(w)).text_right().into_any_element(),
+                    None => el.flex_1().min_w_0().into_any_element(),
+                }
+            };
 
         div()
             .h(px(26.0))
@@ -1230,9 +1224,30 @@ impl SftpBrowserView {
                             .child(".."),
                     ),
             )
-            .child(div().w(px(86.0)).text_right().text_xs().text_color(rgb(TEXT_DIM)).child("—"))
-            .child(div().w(px(72.0)).text_right().text_xs().text_color(rgb(TEXT_DIM)).child("—"))
-            .child(div().w(px(92.0)).text_right().text_xs().text_color(rgb(TEXT_DIM)).child("—"))
+            .child(
+                div()
+                    .w(px(86.0))
+                    .text_right()
+                    .text_xs()
+                    .text_color(rgb(TEXT_DIM))
+                    .child("—"),
+            )
+            .child(
+                div()
+                    .w(px(72.0))
+                    .text_right()
+                    .text_xs()
+                    .text_color(rgb(TEXT_DIM))
+                    .child("—"),
+            )
+            .child(
+                div()
+                    .w(px(92.0))
+                    .text_right()
+                    .text_xs()
+                    .text_color(rgb(TEXT_DIM))
+                    .child("—"),
+            )
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                 ent.update(cx, |this, cx| this.navigate_up(side, cx));
             })
@@ -1549,7 +1564,12 @@ impl SftpBrowserView {
         cx.notify();
     }
 
-    pub(super) fn open_rename(&mut self, side: PaneSide, entry: BrowserEntry, cx: &mut Context<Self>) {
+    pub(super) fn open_rename(
+        &mut self,
+        side: PaneSide,
+        entry: BrowserEntry,
+        cx: &mut Context<Self>,
+    ) {
         let old_path = entry.path.clone();
         let old_for_cb = old_path.clone();
         let ent = cx.entity().clone();
@@ -1591,8 +1611,8 @@ impl SftpBrowserView {
         let ent = cx.entity().clone();
         let initial_mode = format!("{:o}", entry.permissions & 0o777);
         let mode_input = cx.new(|cx| {
-            let mut t = TextInput::new("e.g. 755", cx).with_on_event(move |action, _, cx| {
-                match action {
+            let mut t =
+                TextInput::new("e.g. 755", cx).with_on_event(move |action, _, cx| match action {
                     TextInputAction::Submit(m) => {
                         let p = path_for_cb.clone();
                         ent.update(cx, |this, cx| this.chmod_entry(side, p, m, cx));
@@ -1604,8 +1624,7 @@ impl SftpBrowserView {
                         });
                     }
                     _ => {}
-                }
-            });
+                });
             t.set_value(initial_mode, cx);
             t
         });

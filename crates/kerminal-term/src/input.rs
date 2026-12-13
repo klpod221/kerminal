@@ -20,6 +20,19 @@ pub fn keystroke_to_escape(keystroke: &Keystroke, mode: TermMode) -> Option<Stri
 
     let mod_param = xterm_modifier_param(mods.shift, mods.alt, mods.control);
     let app_cursor = mode.contains(TermMode::APP_CURSOR);
+    let kitty_flags = mode.intersects(
+        TermMode::DISAMBIGUATE_ESC_CODES
+            | TermMode::REPORT_ALL_KEYS_AS_ESC
+            | TermMode::REPORT_ALTERNATE_KEYS
+            | TermMode::REPORT_ASSOCIATED_TEXT,
+    );
+    let report_all = mode.contains(TermMode::REPORT_ALL_KEYS_AS_ESC);
+
+    if kitty_flags {
+        if let Some(seq) = encode_kitty_key(key, mods.shift, mods.alt, mods.control, mod_param, report_all) {
+            return Some(seq);
+        }
+    }
 
     // Special named keys
     match key {
@@ -148,10 +161,115 @@ fn ss3_or_csi(letter: char, mod_param: u8) -> String {
     }
 }
 
+fn encode_kitty_key(
+    key: &str,
+    shift: bool,
+    alt: bool,
+    control: bool,
+    mod_param: u8,
+    report_all: bool,
+) -> Option<String> {
+    let has_mod = mod_param > 1;
+    let codepoint = match key {
+        "enter" if has_mod || report_all => 13u32,
+        "tab" if has_mod || report_all => 9u32,
+        "backspace" if has_mod || report_all => 127u32,
+        "escape" => 27u32,
+        "space" if control || alt => 32u32,
+        _ => {
+            if control || alt {
+                let ch = single_ascii_char(key)?;
+                let base = ch.to_ascii_lowercase();
+                base as u32
+            } else {
+                return None;
+            }
+        }
+    };
+
+    if has_mod {
+        Some(format!("\x1b[{codepoint};{mod_param}u"))
+    } else if shift || alt || control {
+        Some(format!("\x1b[{codepoint};{mod_param}u"))
+    } else {
+        Some(format!("\x1b[{codepoint}u"))
+    }
+}
+
 fn tilde_key(code: u8, mod_param: u8) -> String {
     if mod_param > 1 {
         format!("\x1b[{code};{mod_param}~")
     } else {
         format!("\x1b[{code}~")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::Modifiers;
+
+    fn ks(key: &str, shift: bool, alt: bool, control: bool) -> Keystroke {
+        Keystroke {
+            modifiers: Modifiers {
+                shift,
+                alt,
+                control,
+                platform: false,
+                function: false,
+            },
+            key: key.to_string(),
+            key_char: None,
+        }
+    }
+
+    #[test]
+    fn legacy_mode_keeps_vt_sequences() {
+        assert_eq!(
+            keystroke_to_escape(&ks("enter", true, false, false), TermMode::NONE),
+            Some("\r".to_string())
+        );
+        assert_eq!(
+            keystroke_to_escape(&ks("escape", false, false, false), TermMode::NONE),
+            Some("\x1b".to_string())
+        );
+        assert_eq!(
+            keystroke_to_escape(&ks("a", false, false, false), TermMode::NONE),
+            None
+        );
+    }
+
+    #[test]
+    fn kitty_mode_encodes_disambiguated_keys_and_preserves_plain_text() {
+        let kitty = TermMode::DISAMBIGUATE_ESC_CODES;
+        assert_eq!(
+            keystroke_to_escape(&ks("enter", true, false, false), kitty),
+            Some("\x1b[13;2u".to_string())
+        );
+        assert_eq!(
+            keystroke_to_escape(&ks("enter", false, false, true), kitty),
+            Some("\x1b[13;5u".to_string())
+        );
+        assert_eq!(
+            keystroke_to_escape(&ks("tab", false, false, true), kitty),
+            Some("\x1b[9;5u".to_string())
+        );
+        assert_eq!(
+            keystroke_to_escape(&ks("escape", false, false, false), kitty),
+            Some("\x1b[27u".to_string())
+        );
+        assert_eq!(
+            keystroke_to_escape(&ks("i", false, false, true), kitty),
+            Some("\x1b[105;5u".to_string())
+        );
+        assert_eq!(
+            keystroke_to_escape(&ks("a", false, false, true), kitty),
+            Some("\x1b[97;5u".to_string())
+        );
+        // Plain printable char still delegates to IME when REPORT_ALL_KEYS is off.
+        assert_eq!(
+            keystroke_to_escape(&ks("a", false, false, false), kitty),
+            None
+        );
     }
 }

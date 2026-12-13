@@ -126,6 +126,8 @@ pub struct TerminalSession {
     term: Arc<FairMutex<Term<EventProxy>>>,
     processor: Mutex<Processor>,
     osc_filter: Mutex<crate::osc_filter::OscInputFilter>,
+    shell_integration: Mutex<crate::shell_integration::ShellIntegrationTracker>,
+    recorder: Mutex<Option<crate::asciicast::AsciicastRecorder>>,
     image_scanner: Mutex<ImageStreamScanner>,
     kitty_decoder: Mutex<KittyDecoder>,
     images: Mutex<InlineImageStore>,
@@ -163,6 +165,8 @@ impl TerminalSession {
             term: Arc::new(FairMutex::new(term)),
             processor: Mutex::new(Processor::new()),
             osc_filter: Mutex::new(crate::osc_filter::OscInputFilter::new()),
+            shell_integration: Mutex::new(crate::shell_integration::ShellIntegrationTracker::new()),
+            recorder: Mutex::new(None),
             image_scanner: Mutex::new(ImageStreamScanner::new()),
             kitty_decoder: Mutex::new(KittyDecoder::default()),
             images: Mutex::new(InlineImageStore::default()),
@@ -276,6 +280,9 @@ impl TerminalSession {
         let old_cursor_line = term.grid().cursor.point.line.0.max(0) as usize;
         let screen_lines = term.screen_lines();
 
+        let abs_line = old_history.saturating_add(old_cursor_line);
+        self.shell_integration.lock().scan_and_record(bytes, abs_line);
+
         processor.advance(term, bytes);
 
         if alt_screen {
@@ -339,6 +346,9 @@ impl TerminalSession {
     pub fn advance_bytes(&self, data: &[u8]) {
         if data.is_empty() {
             return;
+        }
+        if let Some(rec) = self.recorder.lock().as_mut() {
+            rec.record_output(data);
         }
 
         enum ScannedChunk {
@@ -563,6 +573,96 @@ impl TerminalSession {
             out.push(if c == '\0' { ' ' } else { c });
         }
         out
+    }
+
+    /// Scrolls the viewport to the previous OSC 133 prompt line, if any.
+    pub fn jump_to_prev_prompt(&self) -> bool {
+        let mut term = self.term.lock();
+        let history = term.grid().history_size();
+        let display_offset = term.grid().display_offset();
+        let top_abs = history.saturating_sub(display_offset);
+        let Some(target_abs) = self.shell_integration.lock().prev_prompt_line(top_abs) else {
+            return false;
+        };
+        let desired_offset = history.saturating_sub(target_abs);
+        let delta = desired_offset as i32 - display_offset as i32;
+        if delta != 0 {
+            term.scroll_display(Scroll::Delta(delta));
+            drop(term);
+            let _ = self.wakeup_tx.try_send(());
+        }
+        true
+    }
+
+    /// Scrolls the viewport to the next OSC 133 prompt line, if any.
+    pub fn jump_to_next_prompt(&self) -> bool {
+        let mut term = self.term.lock();
+        let history = term.grid().history_size();
+        let display_offset = term.grid().display_offset();
+        let top_abs = history.saturating_sub(display_offset);
+        let Some(target_abs) = self.shell_integration.lock().next_prompt_line(top_abs) else {
+            return false;
+        };
+        let desired_offset = history.saturating_sub(target_abs);
+        let delta = desired_offset as i32 - display_offset as i32;
+        if delta != 0 {
+            term.scroll_display(Scroll::Delta(delta));
+            drop(term);
+            let _ = self.wakeup_tx.try_send(());
+        }
+        true
+    }
+
+    /// Starts recording terminal output to an Asciicast v2 (`.cast`) file.
+    pub fn start_recording(&self, path: std::path::PathBuf) -> std::io::Result<()> {
+        let cols = self.cols.load(Ordering::Relaxed);
+        let rows = self.rows.load(Ordering::Relaxed);
+        let rec = crate::asciicast::AsciicastRecorder::start(path, cols, rows)?;
+        *self.recorder.lock() = Some(rec);
+        Ok(())
+    }
+
+    /// Stops recording (if active), flushes the file, and returns its path.
+    pub fn stop_recording(&self) -> Option<std::path::PathBuf> {
+        self.recorder.lock().take().map(|r| r.finish())
+    }
+
+    /// Returns whether Asciicast recording is currently active.
+    pub fn is_recording(&self) -> bool {
+        self.recorder.lock().is_some()
+    }
+
+    /// Returns deduplicated Quick Select tokens visible in the current viewport.
+    pub fn quick_select_matches(&self, limit: usize) -> Vec<String> {
+        let rows = self.dimensions().1;
+        let lines: Vec<String> = (0..rows as usize).map(|r| self.line_text_at(r)).collect();
+        crate::quick_select::extract_quick_select_matches(&lines, limit)
+    }
+
+    /// Extracts text from the most recent completed OSC 133 command output block.
+    pub fn last_command_output(&self) -> Option<String> {
+        let (start_abs, end_abs) = self.shell_integration.lock().last_output_range()?;
+        let term = self.term.lock();
+        let history = term.grid().history_size() as i32;
+        let cols = term.columns();
+        let max_line = term.screen_lines().saturating_sub(1) as i32;
+        let mut lines = Vec::new();
+        for abs in start_abs..=end_abs {
+            let line_idx = (abs as i32 - history).clamp(-(history), max_line);
+            let grid_row = &term.grid()[alacritty_terminal::index::Line(line_idx)];
+            let mut row = String::with_capacity(cols);
+            for col in 0..cols {
+                let c = grid_row[Column(col)].c;
+                row.push(if c == '\0' { ' ' } else { c });
+            }
+            lines.push(row.trim_end().to_string());
+        }
+        let text = lines.join("\n").trim().to_string();
+        if text.is_empty() {
+            None
+        } else {
+            Some(text)
+        }
     }
 }
 

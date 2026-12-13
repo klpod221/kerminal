@@ -23,11 +23,13 @@ pub fn workspace_store(cx: &App) -> Entity<WorkspaceStore> {
 pub struct WorkspaceStore {
     pub layout: Option<PanelLayout>,
     pub active_panel_id: Option<String>,
+    pub zoomed_panel_id: Option<String>,
     pub broadcast: BroadcastState,
     pub registry: TerminalRegistry,
     pub profiles: Vec<TerminalProfile>,
     pub pending_focus_tab_id: Option<String>,
     pub(super) pending_connects: std::collections::HashMap<String, tokio::task::AbortHandle>,
+    auto_reconnect_attempts: std::collections::HashMap<String, u8>,
     tab_counter: u64,
     panel_counter: u64,
     split_counter: u64,
@@ -50,11 +52,13 @@ impl WorkspaceStore {
         let mut store = Self {
             layout: None,
             active_panel_id: None,
+            zoomed_panel_id: None,
             broadcast: BroadcastState::default(),
             registry: TerminalRegistry::default(),
             profiles: Vec::new(),
             pending_focus_tab_id: None,
             pending_connects: std::collections::HashMap::new(),
+            auto_reconnect_attempts: std::collections::HashMap::new(),
             tab_counter: 0,
             panel_counter: 0,
             split_counter: 0,
@@ -115,6 +119,7 @@ impl WorkspaceStore {
                     .get_by_backend(&terminal_id)
                     .map(|e| e.tab_id.clone())
                 {
+                    self.auto_reconnect_attempts.remove(&tab_id);
                     self.update_tab_by_id(&tab_id, |tab| {
                         tab.status = TabStatus::Connected;
                     });
@@ -126,6 +131,7 @@ impl WorkspaceStore {
                 exit_code,
                 reason,
             } => {
+                let user_closed = reason.as_deref() == Some("user-closed");
                 let msg = match (exit_code, reason) {
                     (Some(code), _) => format!("Exited ({code})"),
                     (None, Some(r)) => format!("Exited ({r})"),
@@ -136,6 +142,61 @@ impl WorkspaceStore {
                     .get_by_backend(&terminal_id)
                     .map(|e| (e.tab_id.clone(), e.view.clone()))
                 {
+                    let ssh_panel = if !user_closed {
+                        self.layout.as_ref().and_then(|l| {
+                            l.find_panel_by_tab(&tab_id)
+                                .and_then(|pid| l.find_panel(&pid))
+                                .and_then(|p| {
+                                p.tabs
+                                    .iter()
+                                    .find(|t| t.id == tab_id)
+                                    .filter(|t| {
+                                        t.ssh_profile_id.is_some() || t.ssh_config_host.is_some()
+                                    })
+                                    .map(|_| p.id.clone())
+                            })
+                        })
+                    } else {
+                        None
+                    };
+
+                    if let Some(panel_id) = ssh_panel {
+                        let attempt = self.auto_reconnect_attempts.get(&tab_id).copied().unwrap_or(0);
+                        if attempt < 3 {
+                            let next_attempt = attempt + 1;
+                            let delay_secs = 2u64 << (next_attempt - 1);
+                            self.auto_reconnect_attempts.insert(tab_id.clone(), next_attempt);
+                            let retry_msg = format!(
+                                "{msg} — reconnecting in {delay_secs}s ({next_attempt}/3)..."
+                            );
+                            self.update_tab_by_id(&tab_id, |tab| {
+                                tab.status = TabStatus::Disconnected(Some(retry_msg));
+                            });
+                            let tid_retry = tab_id.clone();
+                            cx.spawn(async move |this, cx| {
+                                cx.background_executor()
+                                    .timer(std::time::Duration::from_secs(delay_secs))
+                                    .await;
+                                let _ = this.update(cx, |w, cx| {
+                                    let still_disconnected = w
+                                        .layout
+                                        .as_ref()
+                                        .and_then(|l| l.find_panel(&panel_id))
+                                        .and_then(|p| p.tabs.iter().find(|t| t.id == tid_retry))
+                                        .is_some_and(|t| {
+                                            matches!(t.status, TabStatus::Disconnected(_))
+                                        });
+                                    if still_disconnected {
+                                        w.reconnect_tab(&panel_id, &tid_retry, cx);
+                                    }
+                                });
+                            })
+                            .detach();
+                            cx.notify();
+                            return;
+                        }
+                    }
+
                     self.update_tab_by_id(&tab_id, |tab| {
                         tab.status = TabStatus::Disconnected(Some(msg));
                     });
@@ -251,6 +312,7 @@ impl WorkspaceStore {
     }
 
     pub fn close_tab(&mut self, panel_id: &str, tab_id: &str, cx: &mut Context<Self>) {
+        self.auto_reconnect_attempts.remove(tab_id);
         self.broadcast.selected_tab_ids.remove(tab_id);
         self.cleanup_tab_backend(tab_id, cx);
 
@@ -318,6 +380,45 @@ impl WorkspaceStore {
             }
         }
         self.close_tab(panel_id, tab_id, cx);
+    }
+
+    pub fn toggle_zoom_panel(&mut self, panel_id: &str, cx: &mut Context<Self>) {
+        let count = self.layout.as_ref().map(|l| l.panel_count()).unwrap_or(0);
+        if count <= 1 {
+            self.zoomed_panel_id = None;
+            cx.notify();
+            return;
+        }
+        if self.zoomed_panel_id.as_deref() == Some(panel_id) {
+            self.zoomed_panel_id = None;
+        } else {
+            self.zoomed_panel_id = Some(panel_id.to_string());
+            self.active_panel_id = Some(panel_id.to_string());
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_zoom_active_panel(&mut self, cx: &mut Context<Self>) {
+        if let Some(pid) = self.active_panel_id.clone() {
+            self.toggle_zoom_panel(&pid, cx);
+        }
+    }
+
+    pub fn set_tab_color(
+        &mut self,
+        panel_id: &str,
+        tab_id: &str,
+        color: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(layout) = self.layout.as_mut() {
+            if let Some(panel) = layout.find_panel_mut(panel_id) {
+                if let Some(tab) = panel.tabs.iter_mut().find(|t| t.id == tab_id) {
+                    tab.color = color;
+                    cx.notify();
+                }
+            }
+        }
     }
 
     pub fn close_active_tab(&mut self, cx: &mut Context<Self>) {
@@ -554,7 +655,13 @@ impl WorkspaceStore {
             return;
         };
         self.layout = layout.remove_panel(panel_id);
+        if self.zoomed_panel_id.as_deref() == Some(panel_id) {
+            self.zoomed_panel_id = None;
+        }
         if let Some(next_layout) = &self.layout {
+            if next_layout.panel_count() <= 1 {
+                self.zoomed_panel_id = None;
+            }
             if self.active_panel_id.as_deref() == Some(panel_id) {
                 self.active_panel_id = next_layout.first_panel_id();
             }

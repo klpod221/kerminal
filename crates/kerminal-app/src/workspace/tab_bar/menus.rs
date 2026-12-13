@@ -75,6 +75,46 @@ pub(super) fn open_tab_context_menu(
         }
     }
 
+    const TAB_COLORS: &[(&str, &str)] = &[
+        ("Red", "#ef4444"),
+        ("Amber", "#f59e0b"),
+        ("Green", "#22c55e"),
+        ("Blue", "#3b82f6"),
+        ("Purple", "#a855f7"),
+        ("Cyan", "#06b6d4"),
+    ];
+    for (idx, (label, hex)) in TAB_COLORS.iter().enumerate() {
+        let ws_col = workspace_store(cx);
+        let p_col = panel_id.to_string();
+        let t_col = tab_id.to_string();
+        let hex_owned = (*hex).to_string();
+        let mut item = ContextMenuItem::new(
+            format!("tab-color-{idx}"),
+            format!("Color: {label}"),
+            move |_, cx| {
+                ws_col.update(cx, |w, cx| {
+                    w.set_tab_color(&p_col, &t_col, Some(hex_owned.clone()), cx);
+                });
+            },
+        )
+        .icon("circle");
+        if idx == 0 {
+            item = item.divider_before();
+        }
+        items.push(item);
+    }
+    {
+        let ws_clr = workspace_store(cx);
+        let p_clr = panel_id.to_string();
+        let t_clr = tab_id.to_string();
+        items.push(
+            ContextMenuItem::new("tab-color-clear", "Clear Tab Color", move |_, cx| {
+                ws_clr.update(cx, |w, cx| w.set_tab_color(&p_clr, &t_clr, None, cx));
+            })
+            .icon("x"),
+        );
+    }
+
     context_menu_store(cx).update(cx, |m, cx| m.show(position, items, cx));
 }
 

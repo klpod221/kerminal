@@ -35,18 +35,18 @@ Focused on reliability, security hardening, and day-to-day polish without increa
 
 ---
 
-## Phase 2 — Power-User Terminal & SSH Experience (`v3.2`)
+## Phase 2 — Power-User Terminal & SSH Experience (`v3.1` cont.)
 
 Leveling up keyboard ergonomics, SSH resilience, and desktop integration.
 
-- [ ] **Kitty Keyboard Protocol**: Full CSI u / Kitty keyboard flags support for modern TUIs (Neovim, Helix, Tmux, fish)
-- [ ] **SSH connection pooling & auto-reconnect**: Reuse SSH connections for auxiliary operations (SFTP, remote history, probes) and automatically reconnect dropped sessions
-- [ ] **Shell Integration (OSC 133)**: Prompt jumping and Copy Last Output
-- [ ] **Pane Zoom, Vi Copy Mode & Quick Select**: Keyboard-driven navigation and instant copying of visible URLs, paths, and tokens
-- [ ] **Multi-window & Colored Tab Groups**: Color-coded tab groups (e.g., `prod`, `staging`, `dev`) and zero-disconnect tab detach/merge across independent windows
-- [ ] **Asciicast recording & Keyword highlighting**: Record terminal sessions to `.cast` files and highlight configurable keywords (e.g., `ERROR`, `WARN`, IPs) in terminal output
+- [x] **Kitty Keyboard Protocol**: Full CSI u / Kitty keyboard flags support for modern TUIs (Neovim, Helix, Tmux, fish)
+- [x] **SSH connection pooling & auto-reconnect**: Reuse live SSH/SFTP connections (with liveness guard) and automatically reconnect dropped SSH sessions (exponential backoff, up to 3 attempts)
+- [x] **Shell Integration (OSC 133)**: Prompt jumping (`Ctrl+Shift+Up`/`Down`) and Copy Last Output (`Ctrl+Shift+L`)
+- [ ] **Pane Zoom, Vi Copy Mode & Quick Select**: Keyboard-driven navigation and instant copying of visible URLs, paths, and tokens *(Pane Zoom `Ctrl+Shift+Z` & Quick Select `Ctrl+Shift+Space` shipped)*
+- [ ] **Multi-window & Colored Tab Groups**: Color-coded tab groups (e.g., `prod`, `staging`, `dev`) and zero-disconnect tab detach/merge across independent windows *(Colored tabs shipped via right-click tab menu)*
+- [ ] **Asciicast recording & Keyword highlighting**: Record terminal sessions to `.cast` files (`Ctrl+Shift+R`) and highlight configurable keywords *(Asciicast v2 recording shipped)*
 - [ ] **Desktop integration**: Single-instance activation, System Tray support, and OS notifications for completed file transfers or long-running commands
-- [ ] **Appearance & theming**: Light / Dark / System mode, `.itermcolors` theme import, and configurable window opacity / backdrop blur
+- [ ] **Appearance & theming**: Light / Dark / System mode, `.itermcolors` theme import, and configurable window opacity / backdrop blur *(`.itermcolors` importer shipped in Settings → Themes)*
 
 ---
 

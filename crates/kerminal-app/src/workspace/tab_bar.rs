@@ -195,6 +195,20 @@ pub fn render_tab_bar(
                                 rgb(BORDER_GRAY_800)
                             })
                         })
+                        .when_some(
+                            tab.color.as_deref().and_then(parse_hex_rgb),
+                            |el, color_u32| {
+                                el.child(
+                                    div()
+                                        .absolute()
+                                        .top_0()
+                                        .left_0()
+                                        .right_0()
+                                        .h(px(2.0))
+                                        .bg(rgb(color_u32)),
+                                )
+                            },
+                        )
                         .when(is_tab_active, |el| {
                             el.child(
                                 div()
@@ -380,6 +394,21 @@ pub fn render_tab_bar(
                     })
                 })
                 .when(panel_count > 1, |el| {
+                    let ws_z = ws.clone();
+                    let pid_z = panel_id.clone();
+                    let is_zoomed = ws.read(cx).zoomed_panel_id.as_deref() == Some(panel.id.as_str());
+                    el.child(
+                        Button::icon_only(
+                            SharedString::from(format!("zoom-panel-{}", panel.id)),
+                            "maximize-2",
+                        )
+                        .active(is_zoomed)
+                        .on_click(move |_, cx| {
+                            ws_z.update(cx, |w, cx| w.toggle_zoom_panel(&pid_z, cx));
+                        }),
+                    )
+                })
+                .when(panel_count > 1, |el| {
                     let ws_cp = ws.clone();
                     let pid = panel_id.clone();
                     el.child(
@@ -393,4 +422,12 @@ pub fn render_tab_bar(
                     )
                 }),
         )
+}
+
+fn parse_hex_rgb(s: &str) -> Option<u32> {
+    let hex = s.trim().strip_prefix('#').unwrap_or(s.trim());
+    if hex.len() != 6 || !hex.is_ascii() {
+        return None;
+    }
+    u32::from_str_radix(hex, 16).ok()
 }
