@@ -7,7 +7,7 @@ use crate::ui::{alert_box, checkbox, form_field, AlertKind, Button, TextInput, T
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, img, px, rgb, rgba, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    div, img, px, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
     IntoElement, ParentElement, Render, Styled, Window,
 };
 use kerminal_core::database::encryption::master_password::SetupMasterPasswordRequest;

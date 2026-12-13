@@ -4,7 +4,7 @@
 use crate::theme::ui_tokens::*;
 use crate::ui::{icon, Badge};
 use gpui::{
-    div, img, linear_color_stop, linear_gradient, px, rgb, rgba, Context, FontWeight,
+    div, img, linear_color_stop, linear_gradient, px, Context, FontWeight,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
     StatefulInteractiveElement, Styled, Window,
 };

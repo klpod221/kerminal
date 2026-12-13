@@ -4,6 +4,7 @@
 use crate::bridge::runtime::TokioRuntime;
 use crate::security::{detect_dangerous_command, CommandLineBuffer};
 use crate::state::{app_store, PendingDangerousCommand, ToastKind};
+use crate::terminal::copy_mode::CopyModeState;
 use crate::terminal::element::{GridMetrics, TerminalElement};
 use crate::terminal::input::keystroke_to_escape;
 use crate::terminal::links::find_url_at_col;
@@ -24,6 +25,28 @@ use parking_lot::Mutex;
 use std::ops::Range;
 use std::sync::Arc;
 
+fn sanitize_filename_part(raw: &str) -> String {
+    let mut out = String::new();
+    let mut prev_dash = false;
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            out.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !prev_dash && !out.is_empty() {
+            out.push('-');
+            prev_dash = true;
+        }
+    }
+    let trimmed = out.trim_matches('-');
+    let truncated: String = trimmed.chars().take(32).collect();
+    let final_slug = truncated.trim_end_matches('-');
+    if final_slug.is_empty() {
+        "terminal".to_string()
+    } else {
+        final_slug.to_string()
+    }
+}
+
 /// Standalone terminal pane component observing `AppStore` for live theme/font/zoom updates.
 pub struct TerminalView {
     focus_handle: FocusHandle,
@@ -39,6 +62,10 @@ pub struct TerminalView {
     hovered_link: Option<(usize, usize, usize, String)>,
     line_buffer: CommandLineBuffer,
     write_tx: async_channel::Sender<(Vec<String>, String)>,
+    copy_mode: CopyModeState,
+    highlight_keywords: bool,
+    recording_started_at: Option<std::time::Instant>,
+    quick_select_matches: Vec<crate::terminal::quick_select::QuickSelectMatch>,
 }
 
 impl TerminalView {
@@ -111,6 +138,10 @@ impl TerminalView {
             hovered_link: None,
             line_buffer: CommandLineBuffer::new(),
             write_tx,
+            copy_mode: CopyModeState::new(),
+            highlight_keywords: true,
+            recording_started_at: None,
+            quick_select_matches: Vec::new(),
         }
     }
 
@@ -229,11 +260,301 @@ impl TerminalView {
         }
     }
 
+    fn handle_copy_mode_key(&mut self, ks: &gpui::Keystroke, cx: &mut Context<Self>) {
+        let (cols, rows) = self.session.dimensions();
+        let rows = rows as usize;
+        let cols = cols as usize;
+        let key = ks.key.as_str();
+
+        if ks.modifiers.control {
+            match key {
+                "u" | "U" => self.copy_mode.move_up((rows / 2).max(1)),
+                "d" | "D" => self.copy_mode.move_down((rows / 2).max(1), rows),
+                _ => {}
+            }
+            cx.notify();
+            return;
+        }
+
+        match key {
+            "escape" | "q" => self.copy_mode.exit(),
+            "h" | "left" => self.copy_mode.move_left(),
+            "l" | "right" => self.copy_mode.move_right(cols),
+            "k" | "up" => self.copy_mode.move_up(1),
+            "j" | "down" => self.copy_mode.move_down(1, rows),
+            "0" | "home" => self.copy_mode.move_line_start(),
+            "$" | "end" => self.copy_mode.move_line_end(cols),
+            "g" => {
+                if ks.modifiers.shift {
+                    self.copy_mode.move_bottom(rows);
+                } else {
+                    self.copy_mode.move_top();
+                }
+            }
+            "G" => self.copy_mode.move_bottom(rows),
+            "w" | "W" => {
+                let line = self.session.line_text_at(self.copy_mode.row);
+                self.copy_mode.move_word_forward(&line, cols);
+            }
+            "b" | "B" => {
+                let line = self.session.line_text_at(self.copy_mode.row);
+                self.copy_mode.move_word_backward(&line);
+            }
+            "v" => {
+                if ks.modifiers.shift {
+                    self.copy_mode.toggle_line_visual();
+                } else {
+                    self.copy_mode.toggle_visual();
+                }
+            }
+            "V" => self.copy_mode.toggle_line_visual(),
+            "y" | "Y" | "enter" => {
+                let lines: Vec<String> = (0..rows).map(|r| self.session.line_text_at(r)).collect();
+                let yanked = self.copy_mode.extract_yank(&lines, cols);
+                self.copy_mode.exit();
+                if !yanked.is_empty() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(yanked));
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Success, "Yanked to clipboard", cx);
+                    });
+                }
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    pub fn is_recording(&self) -> bool {
+        self.session.is_recording()
+    }
+
+    pub fn recording_format(&self) -> Option<crate::terminal::asciicast::RecordingFormat> {
+        self.session.recording_format()
+    }
+
+    pub fn recording_elapsed_secs(&self) -> Option<u64> {
+        self.recording_started_at.map(|t| t.elapsed().as_secs())
+    }
+
+    pub fn completed_command_blocks(
+        &self,
+        limit: usize,
+    ) -> Vec<crate::terminal::session::CommandBlockSummary> {
+        self.session.completed_command_blocks(limit)
+    }
+
+    pub fn export_scrollback_to_file(
+        &self,
+        label: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> Option<std::path::PathBuf> {
+        let display_label = label
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("terminal");
+        let slug = sanitize_filename_part(display_label);
+        let ts = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+        let filename = format!("{slug}-export-{ts}.log");
+        let dir = crate::components::terminal::recordings_dir();
+        let path = dir.join(&filename);
+        let text = self.session.export_scrollback_text();
+        if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, text)) {
+            app_store(cx).update(cx, |s, cx| {
+                s.push_toast(
+                    ToastKind::Error,
+                    format!("Failed to export scrollback: {e}"),
+                    cx,
+                );
+            });
+            return None;
+        }
+        app_store(cx).update(cx, |s, cx| {
+            s.push_toast(
+                ToastKind::Success,
+                format!("Exported scrollback: {filename}"),
+                cx,
+            );
+        });
+        Some(path)
+    }
+
+    pub fn toggle_recording(&mut self, cx: &mut Context<Self>) {
+        let label = workspace_store(cx)
+            .read(cx)
+            .tab_title_by_backend(&self.terminal_id);
+        self.toggle_recording_with_label(label.as_deref(), cx);
+    }
+
+    pub fn toggle_recording_with_label(&mut self, label: Option<&str>, cx: &mut Context<Self>) {
+        self.toggle_recording_with_format(
+            label,
+            crate::terminal::asciicast::RecordingFormat::Asciicast,
+            cx,
+        );
+    }
+
+    pub fn toggle_recording_with_format(
+        &mut self,
+        label: Option<&str>,
+        format: crate::terminal::asciicast::RecordingFormat,
+        cx: &mut Context<Self>,
+    ) {
+        let display_label = label
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("terminal");
+
+        if self.session.is_recording() {
+            self.recording_started_at = None;
+            if let Some(path) = self.session.stop_recording() {
+                let filename = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| path.display().to_string());
+                app_store(cx).update(cx, |s, cx| {
+                    s.push_toast(
+                        ToastKind::Success,
+                        format!("Saved recording: {filename}"),
+                        cx,
+                    );
+                });
+            }
+        } else {
+            let slug = sanitize_filename_part(display_label);
+            let ts = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+            let ext = format.extension();
+            let filename = format!("{slug}-{ts}.{ext}");
+            let path = crate::components::terminal::recordings_dir().join(&filename);
+            match self.session.start_recording_with_format(path, format) {
+                Ok(()) => {
+                    self.recording_started_at = Some(std::time::Instant::now());
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(
+                            ToastKind::Info,
+                            format!("Recording '{display_label}' → {filename}"),
+                            cx,
+                        );
+                    });
+                }
+                Err(e) => {
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(
+                            ToastKind::Error,
+                            format!("Failed to start recording: {e}"),
+                            cx,
+                        );
+                    });
+                }
+            }
+        }
+        workspace_store(cx).update(cx, |_, cx| cx.notify());
+        cx.notify();
+    }
+
+    pub fn toggle_vi_copy_mode(&mut self, cx: &mut Context<Self>) {
+        if self.copy_mode.is_active() {
+            self.copy_mode.exit();
+        } else {
+            let (cols, rows) = self.session.dimensions();
+            let cur_row = rows.saturating_sub(1) as usize;
+            self.copy_mode
+                .enter(cur_row, 0, rows as usize, cols as usize);
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_keyword_highlighting(&mut self, cx: &mut Context<Self>) {
+        self.highlight_keywords = !self.highlight_keywords;
+        let enabled = self.highlight_keywords;
+        app_store(cx).update(cx, |s, cx| {
+            s.push_toast(
+                ToastKind::Info,
+                if enabled {
+                    "Keyword highlighting enabled"
+                } else {
+                    "Keyword highlighting disabled"
+                },
+                cx,
+            );
+        });
+        cx.notify();
+    }
+
+    pub fn open_quick_select(&mut self, cx: &mut Context<Self>) {
+        let matches = self.session.quick_select_located_matches(26);
+        if matches.is_empty() {
+            self.quick_select_matches.clear();
+            app_store(cx).update(cx, |s, cx| {
+                s.push_toast(ToastKind::Info, "No Quick Select items visible", cx);
+            });
+        } else {
+            self.quick_select_matches = matches;
+        }
+        cx.notify();
+    }
+
+    pub fn copy_last_command_output(&mut self, cx: &mut Context<Self>) {
+        if let Some(output) = self.session.last_command_output() {
+            cx.write_to_clipboard(ClipboardItem::new_string(output));
+            app_store(cx).update(cx, |s, cx| {
+                s.push_toast(ToastKind::Success, "Copied last command output", cx);
+            });
+        } else {
+            app_store(cx).update(cx, |s, cx| {
+                s.push_toast(ToastKind::Info, "No completed command output found", cx);
+            });
+        }
+    }
+
     fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let ks = &event.keystroke;
 
+        if !self.quick_select_matches.is_empty() {
+            let key = ks.key.as_str();
+            if key == "escape" {
+                self.quick_select_matches.clear();
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            if key.len() == 1 {
+                let ch = key.chars().next().unwrap_or_default();
+                if let Some(m) = self
+                    .quick_select_matches
+                    .iter()
+                    .find(|m| m.hint.eq_ignore_ascii_case(&ch))
+                {
+                    let text = m.text.clone();
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                    app_store(cx).update(cx, |s, cx| {
+                        s.push_toast(ToastKind::Success, format!("Copied: {text}"), cx);
+                    });
+                }
+            }
+            self.quick_select_matches.clear();
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
+
+        if self.copy_mode.is_active() {
+            self.handle_copy_mode_key(ks, cx);
+            cx.stop_propagation();
+            return;
+        }
+
         if ks.modifiers.control && ks.modifiers.shift {
             match ks.key.as_str() {
+                "x" | "X" => {
+                    self.toggle_vi_copy_mode(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "h" | "H" => {
+                    self.toggle_keyword_highlighting(cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 "v" | "V" => {
                     self.paste_from_clipboard(cx);
                     cx.stop_propagation();
@@ -255,16 +576,7 @@ impl TerminalView {
                     return;
                 }
                 "l" | "L" => {
-                    if let Some(output) = self.session.last_command_output() {
-                        cx.write_to_clipboard(ClipboardItem::new_string(output));
-                        app_store(cx).update(cx, |s, cx| {
-                            s.push_toast(ToastKind::Success, "Copied last command output", cx);
-                        });
-                    } else {
-                        app_store(cx).update(cx, |s, cx| {
-                            s.push_toast(ToastKind::Info, "No completed command output found", cx);
-                        });
-                    }
+                    self.copy_last_command_output(cx);
                     cx.stop_propagation();
                     return;
                 }
@@ -274,59 +586,12 @@ impl TerminalView {
                     return;
                 }
                 "r" | "R" => {
-                    if self.session.is_recording() {
-                        if let Some(path) = self.session.stop_recording() {
-                            app_store(cx).update(cx, |s, cx| {
-                                s.push_toast(
-                                    ToastKind::Success,
-                                    format!("Saved recording: {}", path.display()),
-                                    cx,
-                                );
-                            });
-                        }
-                    } else {
-                        let ts = chrono::Utc::now().format("%Y%m%d-%H%M%S");
-                        let path = dirs::data_dir()
-                            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
-                            .join("com.klpod221.kerminal")
-                            .join("recordings")
-                            .join(format!("kerminal-{ts}.cast"));
-                        match self.session.start_recording(path.clone()) {
-                            Ok(()) => {
-                                app_store(cx).update(cx, |s, cx| {
-                                    s.push_toast(
-                                        ToastKind::Info,
-                                        format!("Recording to {}", path.display()),
-                                        cx,
-                                    );
-                                });
-                            }
-                            Err(e) => {
-                                app_store(cx).update(cx, |s, cx| {
-                                    s.push_toast(
-                                        ToastKind::Error,
-                                        format!("Failed to start recording: {e}"),
-                                        cx,
-                                    );
-                                });
-                            }
-                        }
-                    }
-                    cx.notify();
+                    self.toggle_recording(cx);
                     cx.stop_propagation();
                     return;
                 }
                 "space" => {
-                    let matches = self.session.quick_select_matches(26);
-                    if matches.is_empty() {
-                        app_store(cx).update(cx, |s, cx| {
-                            s.push_toast(ToastKind::Info, "No Quick Select items visible", cx);
-                        });
-                    } else {
-                        app_store(cx).update(cx, |s, cx| {
-                            s.open_quick_select_modal(matches, cx);
-                        });
-                    }
+                    self.open_quick_select(cx);
                     cx.stop_propagation();
                     return;
                 }
@@ -379,6 +644,11 @@ impl TerminalView {
             }
         });
 
+        if !self.quick_select_matches.is_empty() && event.button == MouseButton::Left {
+            self.quick_select_matches.clear();
+            cx.notify();
+        }
+
         let metrics = *self.grid_metrics.lock();
         let (row, col, side) = metrics.pixel_to_cell(event.position);
         let mode = self.session.mode();
@@ -426,6 +696,154 @@ impl TerminalView {
             }
             MouseButton::Middle => {
                 self.paste_from_clipboard(cx);
+            }
+            MouseButton::Right => {
+                use crate::ui::{context_menu_store, ContextMenuItem};
+
+                let has_selection = self.session.selection_to_string().is_some();
+                let is_rec = self.session.is_recording();
+                let hl_on = self.highlight_keywords;
+                let vi_on = self.copy_mode.is_active();
+                let e_copy = cx.entity().clone();
+                let e_paste = cx.entity().clone();
+                let e_qs = cx.entity().clone();
+                let e_vi = cx.entity().clone();
+                let e_last = cx.entity().clone();
+                let e_hl = cx.entity().clone();
+                let e_rec = cx.entity().clone();
+                let store_rec = app_store(cx);
+
+                let mut items = Vec::new();
+                if has_selection {
+                    items.push(
+                        ContextMenuItem::new("term-copy", "Copy", move |_, cx| {
+                            e_copy.update(cx, |v, cx| v.copy_selection_to_clipboard(cx));
+                        })
+                        .icon("copy")
+                        .shortcut("Ctrl+Shift+C"),
+                    );
+                }
+                items.push(
+                    ContextMenuItem::new("term-paste", "Paste", move |_, cx| {
+                        e_paste.update(cx, |v, cx| v.paste_from_clipboard(cx));
+                    })
+                    .icon("file-text")
+                    .shortcut("Ctrl+Shift+V"),
+                );
+                items.push(
+                    ContextMenuItem::new("term-qs", "Quick Select", move |_, cx| {
+                        e_qs.update(cx, |v, cx| v.open_quick_select(cx));
+                    })
+                    .icon("search")
+                    .shortcut("Ctrl+Shift+Space")
+                    .divider_before(),
+                );
+                items.push(
+                    ContextMenuItem::new(
+                        "term-vi",
+                        if vi_on {
+                            "Exit Vi Copy Mode"
+                        } else {
+                            "Vi Copy Mode"
+                        },
+                        move |_, cx| {
+                            e_vi.update(cx, |v, cx| v.toggle_vi_copy_mode(cx));
+                        },
+                    )
+                    .icon("terminal")
+                    .shortcut("Ctrl+Shift+X"),
+                );
+                items.push(
+                    ContextMenuItem::new("term-last-out", "Copy Last Output", move |_, cx| {
+                        e_last.update(cx, |v, cx| v.copy_last_command_output(cx));
+                    })
+                    .icon("copy")
+                    .shortcut("Ctrl+Shift+L"),
+                );
+                items.push(
+                    ContextMenuItem::new(
+                        "term-hl",
+                        "Keyword Highlighting",
+                        move |_, cx| {
+                            e_hl.update(cx, |v, cx| v.toggle_keyword_highlighting(cx));
+                        },
+                    )
+                    .icon(if hl_on { "check" } else { "circle" })
+                    .shortcut("Ctrl+Shift+H"),
+                );
+                let e_rec_log = e_rec.clone();
+                let e_export = e_rec.clone();
+                if is_rec {
+                    items.push(
+                        ContextMenuItem::new("term-rec-stop", "Stop Recording", move |_, cx| {
+                            e_rec.update(cx, |v, cx| v.toggle_recording(cx));
+                        })
+                        .icon("square")
+                        .shortcut("Ctrl+Shift+R")
+                        .danger(true)
+                        .divider_before(),
+                    );
+                } else {
+                    items.push(
+                        ContextMenuItem::new(
+                            "term-rec-cast",
+                            "Record Terminal (.cast)",
+                            move |_, cx| {
+                                e_rec.update(cx, |v, cx| v.toggle_recording(cx));
+                            },
+                        )
+                        .icon("video")
+                        .shortcut("Ctrl+Shift+R")
+                        .divider_before(),
+                    );
+                    items.push(
+                        ContextMenuItem::new(
+                            "term-rec-log",
+                            "Record Plain Text (.log)",
+                            move |_, cx| {
+                                let label = workspace_store(cx)
+                                    .read(cx)
+                                    .tab_title_by_backend(&e_rec_log.read(cx).terminal_id);
+                                e_rec_log.update(cx, |v, cx| {
+                                    v.toggle_recording_with_format(
+                                        label.as_deref(),
+                                        crate::terminal::asciicast::RecordingFormat::PlainText,
+                                        cx,
+                                    );
+                                });
+                            },
+                        )
+                        .icon("file-text"),
+                    );
+                }
+                items.push(
+                    ContextMenuItem::new(
+                        "term-export-log",
+                        "Export Scrollback (.log)",
+                        move |_, cx| {
+                            let label = workspace_store(cx)
+                                .read(cx)
+                                .tab_title_by_backend(&e_export.read(cx).terminal_id);
+                            e_export.update(cx, |v, cx| {
+                                let _ = v.export_scrollback_to_file(label.as_deref(), cx);
+                            });
+                        },
+                    )
+                    .icon("download"),
+                );
+                items.push(
+                    ContextMenuItem::new("term-rec-list", "Terminal Tools...", move |_, cx| {
+                        store_rec.update(cx, |s, cx| {
+                            s.open_drawer(crate::state::ActiveDrawer::TerminalTools, cx);
+                        });
+                    })
+                    .icon("folder-open"),
+                );
+
+                context_menu_store(cx).update(cx, |menu, cx| {
+                    menu.show(event.position, items, cx);
+                });
+                cx.stop_propagation();
             }
             _ => {}
         }
@@ -701,6 +1119,15 @@ impl Render for TerminalView {
         };
 
         let is_recording = self.session.is_recording();
+        let vi_active = self.copy_mode.is_active();
+        let vi_mode_label = self.copy_mode.mode_label();
+        let vi_cursor = self.copy_mode.cursor();
+        let vi_cols = self.session.dimensions().0 as usize;
+        let vi_selection = self.copy_mode.selection_bounds(vi_cols);
+        let highlight_keywords = self.highlight_keywords;
+        let qs_matches = self.quick_select_matches.clone();
+        let qs_active = !qs_matches.is_empty();
+        let metrics = *self.grid_metrics.lock();
 
         div()
             .relative()
@@ -708,21 +1135,83 @@ impl Render for TerminalView {
             .flex_col()
             .size_full()
             .bg(palette.background)
-            .when(is_recording, |el| {
+            .when(qs_active, |el| {
                 el.child(
                     div()
                         .absolute()
                         .top(px(8.0))
-                        .right(px(12.0))
-                        .px_2()
+                        .right(if is_recording { px(118.0) } else { px(12.0) })
+                        .px_2p5()
                         .py_0p5()
                         .rounded_full()
-                        .bg(gpui::rgba(0xef444433))
+                        .bg(gpui::rgba(crate::theme::ui_tokens::BLUE_500_20))
                         .border_1()
-                        .border_color(gpui::rgba(0xef444488))
+                        .border_color(gpui::rgba(crate::theme::ui_tokens::BLUE_500_40))
+                        .flex()
+                        .items_center()
+                        .gap_2()
                         .text_xs()
-                        .text_color(rgb(0xf87171))
-                        .child("● REC"),
+                        .child(
+                            div()
+                                .text_color(rgb(crate::theme::ui_tokens::ACCENT_BLUE))
+                                .child("QUICK SELECT"),
+                        )
+                        .child(
+                            div()
+                                .text_color(rgb(crate::theme::ui_tokens::TEXT_MUTED))
+                                .child("A–Z · click · Esc"),
+                        ),
+                )
+            })
+            .when(vi_active, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top(px(8.0))
+                        .right(if is_recording { px(118.0) } else { px(12.0) })
+                        .px_2p5()
+                        .py_0p5()
+                        .rounded_full()
+                        .bg(gpui::rgba(0xf59e0b33))
+                        .border_1()
+                        .border_color(gpui::rgba(0xf59e0b88))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_xs()
+                        .child(div().text_color(rgb(0xfbbf24)).child(vi_mode_label))
+                        .child(
+                            div()
+                                .text_color(rgb(crate::theme::ui_tokens::TEXT_MUTED))
+                                .child("hjkl · w/b · v/V · y · Esc"),
+                        ),
+                )
+            })
+            .when(is_recording, |el| {
+                el.child(
+                    div()
+                        .id("terminal-rec-pill")
+                        .absolute()
+                        .top(px(8.0))
+                        .right(px(12.0))
+                        .px_2p5()
+                        .py_0p5()
+                        .rounded_full()
+                        .cursor_pointer()
+                        .bg(gpui::rgba(crate::theme::ui_tokens::DANGER_BG))
+                        .border_1()
+                        .border_color(gpui::rgba(crate::theme::ui_tokens::DANGER_BORDER))
+                        .hover(|s| s.bg(gpui::rgba(crate::theme::ui_tokens::DANGER_BG_HOVER)))
+                        .text_xs()
+                        .text_color(rgb(crate::theme::ui_tokens::ROSE_TEXT))
+                        .child("● REC  •  Stop")
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.toggle_recording(cx);
+                                cx.stop_propagation();
+                            }),
+                        ),
                 )
             })
             .when(!preedit_badge.is_empty(), |el| {
@@ -754,18 +1243,70 @@ impl Render for TerminalView {
                     .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
                     .on_mouse_up(MouseButton::Middle, cx.listener(Self::on_mouse_up))
                     .on_mouse_up(MouseButton::Right, cx.listener(Self::on_mouse_up))
-                    .child(TerminalElement::new(
-                        self.session.clone(),
-                        palette,
-                        font_family,
-                        font_size,
-                        self.focus_handle.clone(),
-                        entity,
-                        on_resize,
-                        self.cursor_bounds.clone(),
-                        self.grid_metrics.clone(),
-                        hovered_span,
-                    )),
+                    .child(
+                        div()
+                            .relative()
+                            .size_full()
+                            .child(
+                                TerminalElement::new(
+                                    self.session.clone(),
+                                    palette,
+                                    font_family,
+                                    font_size,
+                                    self.focus_handle.clone(),
+                                    entity,
+                                    on_resize,
+                                    self.cursor_bounds.clone(),
+                                    self.grid_metrics.clone(),
+                                    hovered_span,
+                                )
+                                .with_vi_overlay(vi_cursor, vi_selection)
+                                .with_keyword_highlighting(highlight_keywords),
+                            )
+                            .when(qs_active, |el| {
+                                el.children(qs_matches.into_iter().enumerate().map(
+                                    |(idx, m)| {
+                                        let left = metrics.cell_width * (m.start_col as f32);
+                                        let top = metrics.line_height * (m.row as f32);
+                                        let text = m.text.clone();
+                                        let hint = m.hint.to_string();
+                                        div()
+                                            .id(SharedString::from(format!("qs-hint-{idx}")))
+                                            .absolute()
+                                            .left(left)
+                                            .top(top)
+                                            .px_1()
+                                            .rounded_sm()
+                                            .bg(rgb(crate::theme::ui_tokens::AMBER_TEXT))
+                                            .border_1()
+                                            .border_color(rgb(crate::theme::ui_tokens::BG_PRIMARY))
+                                            .text_xs()
+                                            .text_color(rgb(crate::theme::ui_tokens::BG_PRIMARY))
+                                            .cursor_pointer()
+                                            .shadow_md()
+                                            .child(hint)
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(move |this, _, _, cx| {
+                                                    cx.write_to_clipboard(
+                                                        ClipboardItem::new_string(text.clone()),
+                                                    );
+                                                    app_store(cx).update(cx, |s, cx| {
+                                                        s.push_toast(
+                                                            ToastKind::Success,
+                                                            format!("Copied: {text}"),
+                                                            cx,
+                                                        );
+                                                    });
+                                                    this.quick_select_matches.clear();
+                                                    cx.notify();
+                                                    cx.stop_propagation();
+                                                }),
+                                            )
+                                    },
+                                ))
+                            }),
+                    ),
             )
     }
 }

@@ -5,7 +5,7 @@ use super::SshProfileModal;
 use crate::theme::ui_tokens::*;
 use crate::ui::{chip, field_label, form_field, select_field, ColorPicker, SelectOption};
 use gpui::prelude::FluentBuilder;
-use gpui::{div, px, rgb, AnyElement, Context, IntoElement, ParentElement, Styled};
+use gpui::{div, px, AnyElement, Context, IntoElement, ParentElement, Styled};
 use kerminal_core::models::ssh::profile::AuthMethod;
 
 impl SshProfileModal {

@@ -9,7 +9,7 @@ use crate::ui::{
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement,
+    div, px, AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement,
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 use kerminal_core::models::auth::{Device, DeviceType};

@@ -6,7 +6,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::{Button, TextInput};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, rgb, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
+    div, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
     ParentElement, Render, StatefulInteractiveElement, Styled, Window,
 };
 use kerminal_core::services::backup::{export_backup, import_backup};

@@ -12,7 +12,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::{icon, Badge, Button, CodeEditor, TextInput, TextInputAction};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, relative, rgb, rgba, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    div, px, relative, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Window,
 };
 use kerminal_core::models::sftp::search::SearchResult;

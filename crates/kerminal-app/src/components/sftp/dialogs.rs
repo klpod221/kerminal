@@ -6,7 +6,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::{alert_box, chip, empty_state, form_field, AlertKind, Badge, Button, Modal};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, AnyElement, Context, InteractiveElement, IntoElement, ParentElement, SharedString,
+    div, px, AnyElement, Context, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled,
 };
 use kerminal_core::models::sftp::sync::{DiffType, SyncDirection};

@@ -9,7 +9,7 @@ use crate::ui::{
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    div, px, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString, Styled,
     Window,
 };

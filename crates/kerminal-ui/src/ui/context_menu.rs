@@ -5,7 +5,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::icon::icon;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, App, Entity, Global, InteractiveElement, IntoElement, MouseButton,
+    div, px, App, Entity, Global, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Pixels, Point, Styled, Window,
 };
 use std::sync::Arc;
@@ -103,7 +103,22 @@ pub fn render_context_menu_overlay(window: &Window, cx: &App) -> Option<impl Int
     let store = context_menu_store(cx);
     let state = store.read(cx).active.clone()?;
     let viewport = window.viewport_size();
-    let menu_w = px(210.0);
+    let max_item_w = state
+        .items
+        .iter()
+        .map(|item| {
+            let label_chars = item.label.chars().count() as f32;
+            let sc_chars = item
+                .shortcut
+                .as_ref()
+                .map_or(0.0, |s| s.chars().count() as f32);
+            let icon_w = if item.icon_name.is_some() { 22.0 } else { 0.0 };
+            let sc_gap = if sc_chars > 0.0 { 28.0 } else { 0.0 };
+            28.0 + icon_w + (label_chars + sc_chars) * 7.4 + sc_gap
+        })
+        .fold(210.0_f32, f32::max)
+        .clamp(210.0, 360.0);
+    let menu_w = px(max_item_w);
     let est_h = px((state.items.len() as f32) * 30.0 + 16.0);
 
     let left = state
@@ -191,16 +206,22 @@ pub fn render_context_menu_overlay(window: &Window, cx: &App) -> Option<impl Int
                                     .child(
                                         div()
                                             .flex()
+                                            .flex_1()
                                             .items_center()
                                             .gap_2()
                                             .min_w_0()
                                             .when_some(item.icon_name, |el, name| {
-                                                el.child(icon(name, 13.0, icon_col))
+                                                el.child(
+                                                    div()
+                                                        .flex_shrink_0()
+                                                        .child(icon(name, 13.0, icon_col)),
+                                                )
                                             })
                                             .child(
                                                 div()
                                                     .text_xs()
                                                     .text_color(text_col)
+                                                    .whitespace_nowrap()
                                                     .truncate()
                                                     .child(item.label),
                                             ),
@@ -208,8 +229,10 @@ pub fn render_context_menu_overlay(window: &Window, cx: &App) -> Option<impl Int
                                     .when_some(item.shortcut, |el, sc| {
                                         el.child(
                                             div()
+                                                .flex_shrink_0()
                                                 .text_xs()
                                                 .text_color(rgb(TEXT_DIM))
+                                                .whitespace_nowrap()
                                                 .child(sc),
                                         )
                                     }),

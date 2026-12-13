@@ -29,7 +29,10 @@ impl OscInputFilter {
         Self::default()
     }
 
-    pub fn advance(&mut self, bytes: &[u8]) -> Vec<u8> {
+    pub fn advance<'a>(&mut self, bytes: &'a [u8]) -> std::borrow::Cow<'a, [u8]> {
+        if matches!(self.state, State::Ground) && !bytes.contains(&0x1b) {
+            return std::borrow::Cow::Borrowed(bytes);
+        }
         let mut output = Vec::with_capacity(bytes.len().min(MAX_OSC_BYTES));
         for byte in bytes.iter().copied() {
             match self.state {
@@ -83,7 +86,7 @@ impl OscInputFilter {
                 },
             }
         }
-        output
+        std::borrow::Cow::Owned(output)
     }
 }
 
@@ -92,17 +95,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn plain_text_uses_zero_alloc_borrowed_fast_path() {
+        let mut filter = OscInputFilter::new();
+        let input = b"1\n2\n3\n4\n5\n";
+        assert!(matches!(
+            filter.advance(input),
+            std::borrow::Cow::Borrowed(_)
+        ));
+    }
+
+    #[test]
     fn normal_osc_passes_through_unchanged() {
         let mut filter = OscInputFilter::new();
         let input = b"hi \x1b]0;My Title\x07 bye";
-        assert_eq!(filter.advance(input), input);
+        assert_eq!(filter.advance(input).as_ref(), input);
     }
 
     #[test]
     fn split_osc_across_chunks_is_preserved() {
         let mut filter = OscInputFilter::new();
-        let part1 = filter.advance(b"a\x1b]2;hel");
-        let part2 = filter.advance(b"lo\x1b\\b");
+        let part1 = filter.advance(b"a\x1b]2;hel").into_owned();
+        let part2 = filter.advance(b"lo\x1b\\b").into_owned();
         assert_eq!(part1, b"a\x1b");
         assert_eq!(part2, b"]2;hello\x1b\\b");
     }
@@ -116,7 +129,7 @@ mod tests {
         input.extend_from_slice(b"\x07after");
 
         let out = filter.advance(&input);
-        assert_eq!(out, b"before\x1b\x18after");
+        assert_eq!(out.as_ref(), b"before\x1b\x18after");
     }
 
     #[test]
@@ -128,6 +141,6 @@ mod tests {
         input.extend_from_slice(b"\x1b\\ok");
 
         let out = filter.advance(&input);
-        assert_eq!(out, b"\x1b\x18ok");
+        assert_eq!(out.as_ref(), b"\x1b\x18ok");
     }
 }

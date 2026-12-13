@@ -6,7 +6,7 @@ mod items;
 use crate::state::{app_store, ToastKind};
 use crate::ui::{empty_state, Button, Drawer, DrawerPosition, TextInput, TextInputAction};
 use gpui::{
-    div, rgb, AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    div, AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
     IntoElement, ParentElement, Render, Styled, Window,
 };
 use kerminal_core::models::ssh::profile::AuthMethod;

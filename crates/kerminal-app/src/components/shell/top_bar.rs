@@ -5,11 +5,11 @@ use crate::state::{app_store, ActiveDrawer, ActiveModal, ActiveView};
 use crate::theme::ui_tokens::*;
 use crate::ui::{icon, Button};
 use crate::workspace::layout::BroadcastScope;
-use crate::workspace::tab_bar::open_broadcast_scope_menu;
+use crate::workspace::tab_bar::{open_broadcast_scope_menu, DraggedTab};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, img, px, rgb, rgba, App, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    div, img, px, App, InteractiveElement, IntoElement, MouseButton, ParentElement,
     Styled,
 };
 
@@ -18,13 +18,14 @@ fn nav_icon_btn(
     icon_name: &'static str,
     active: bool,
     target: ActiveView,
+    ui_colors: crate::theme::UiThemeColors,
     cx: &App,
 ) -> impl IntoElement {
     let store = app_store(cx);
     let icon_color = if active {
-        rgb(TEXT_PRIMARY)
+        rgb(ui_colors.text_primary)
     } else {
-        rgb(TEXT_MUTED)
+        rgb(ui_colors.text_muted)
     };
     div()
         .id(id)
@@ -35,11 +36,11 @@ fn nav_icon_btn(
         .justify_center()
         .cursor_pointer()
         .bg(if active {
-            rgb(BORDER_GRAY_800)
+            rgb(ui_colors.surface_hover)
         } else {
-            rgb(BG_PRIMARY)
+            rgb(ui_colors.bg_primary)
         })
-        .hover(|s| s.bg(rgb(BORDER_GRAY_800)))
+        .hover(|s| s.bg(rgb(ui_colors.surface_hover)))
         .child(icon(icon_name, 16.0, icon_color))
         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
             store.update(cx, |s, cx| s.set_active_view(target, cx));
@@ -61,7 +62,7 @@ fn modal_icon_btn(
         })
 }
 
-pub fn render_top_bar(cx: &App) -> impl IntoElement {
+pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl IntoElement {
     let store_entity = app_store(cx);
     let store = store_entity.read(cx);
     let active_view = store.active_view;
@@ -75,15 +76,21 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
     let store_sec = store_entity.clone();
 
     let ws_entity = workspace_store(cx);
-    let (broadcast_enabled, broadcast_scope, selected_bc_count) = {
+    let (broadcast_enabled, broadcast_scope, selected_bc_count, rec_count) = {
         let w = ws_entity.read(cx);
         (
             w.broadcast.is_enabled,
             w.broadcast.scope,
             w.broadcast.selected_tab_ids.len(),
+            w.recording_count(cx),
         )
     };
+    let is_recording = rec_count > 0;
+    let is_dragging_tab = cx.has_active_drag();
     let ws_bc = ws_entity.clone();
+    let ws_rec = ws_entity.clone();
+    let store_rec = store_entity.clone();
+    let store_rec_menu = store_entity.clone();
 
     div()
         .h(px(36.0))
@@ -91,9 +98,16 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
         .flex()
         .items_center()
         .justify_between()
-        .bg(rgb(BG_PRIMARY))
+        .bg(rgb(ui_colors.bg_primary))
         .border_b_1()
-        .border_color(rgb(BORDER_GRAY_800))
+        .border_color(rgb(ui_colors.border_subtle))
+        .on_drop::<DraggedTab>(|dragged, _, cx| {
+            crate::workspace::detached_window::open_detached_tab_window(
+                &dragged.source_panel_id,
+                &dragged.tab_id,
+                cx,
+            );
+        })
         // Left: Home (logo), Workspace, SFTP | SSH Profiles, Terminal Profiles
         .child(
             div()
@@ -108,8 +122,8 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .bg(rgb(BG_PRIMARY))
-                        .hover(|s| s.bg(rgb(BORDER_GRAY_800)))
+                        .bg(rgb(ui_colors.bg_primary))
+                        .hover(|s| s.bg(rgb(ui_colors.surface_hover)))
                         .child(img("images/logo_250.png").size(px(16.0)))
                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                             store_dash.update(cx, |s, cx| s.set_active_view(ActiveView::Workspace, cx));
@@ -120,6 +134,7 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                     "layout-grid",
                     active_view == ActiveView::Workspace,
                     ActiveView::Workspace,
+                    ui_colors,
                     cx,
                 ))
                 .child(nav_icon_btn(
@@ -127,6 +142,7 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                     "folder-open",
                     active_view == ActiveView::Sftp,
                     ActiveView::Sftp,
+                    ui_colors,
                     cx,
                 ))
                 .child(div().w(px(1.0)).h(px(20.0)).bg(rgb(BORDER_GRAY_700)))
@@ -149,8 +165,50 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                         }),
                 ),
         )
-        // Center: SyncStatusIndicator slot
-        .child(div())
+        // Center: SyncStatusIndicator slot / Drag-to-detach drop zone
+        .child(
+            div()
+                .flex_1()
+                .h_full()
+                .px_2()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(is_dragging_tab, |el| {
+                    el.child(
+                        div()
+                            .id("top-detach-drop-zone")
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(rgba(BLUE_500_20))
+                            .border_1()
+                            .border_color(rgba(BLUE_500_40))
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .drag_over::<DraggedTab>(|style, _, _, _| {
+                                style
+                                    .bg(rgba(BLUE_500_40))
+                                    .border_color(rgb(ACCENT_BLUE))
+                            })
+                            .on_drop::<DraggedTab>(|dragged, _, cx| {
+                                crate::workspace::detached_window::open_detached_tab_window(
+                                    &dragged.source_panel_id,
+                                    &dragged.tab_id,
+                                    cx,
+                                );
+                            })
+                            .child(icon("maximize-2", 12.0, rgb(ACCENT_BLUE)))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(ACCENT_BLUE))
+                                    .child("Drop here to Detach to New Window"),
+                            ),
+                    )
+                }),
+        )
         // Right: Command Palette + action icon strip
         .child(
             div()
@@ -234,6 +292,121 @@ pub fn render_top_bar(cx: &App) -> impl IntoElement {
                         })
                         .on_mouse_down(MouseButton::Right, move |event, _, cx| {
                             open_broadcast_scope_menu(event.position, broadcast_scope, cx);
+                            cx.stop_propagation();
+                        }),
+                )
+                .child(
+                    div()
+                        .id("top-recordings")
+                        .p_1p5()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .when(is_recording, |el| {
+                            el.bg(rgba(DANGER_BG))
+                                .border_1()
+                                .border_color(rgba(DANGER_BORDER))
+                        })
+                        .when(!is_recording && active_drawer == ActiveDrawer::TerminalTools, |el| {
+                            el.bg(rgb(BORDER_GRAY_800))
+                        })
+                        .hover(|s| {
+                            s.bg(if is_recording {
+                                rgba(DANGER_BG_HOVER)
+                            } else {
+                                rgb(BORDER_GRAY_800)
+                            })
+                        })
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(icon(
+                            "video",
+                            15.0,
+                            rgb(if is_recording {
+                                ROSE_TEXT
+                            } else if active_drawer == ActiveDrawer::TerminalTools {
+                                TEXT_PRIMARY
+                            } else {
+                                TEXT_MUTED
+                            }),
+                        ))
+                        .when(is_recording, |el| {
+                            el.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(ROSE_TEXT))
+                                    .child(if rec_count == 1 {
+                                        "REC".to_string()
+                                    } else {
+                                        format!("REC {rec_count}")
+                                    }),
+                            )
+                        })
+                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                            store_rec.update(cx, |s, cx| {
+                                s.open_drawer(ActiveDrawer::TerminalTools, cx);
+                            });
+                        })
+                        .on_mouse_down(MouseButton::Right, move |event, _, cx| {
+                            use crate::ui::{context_menu_store, ContextMenuItem};
+
+                            let terminals = ws_rec.read(cx).open_terminals(cx);
+                            let mut items = Vec::new();
+                            for term in terminals.iter().filter(|t| t.is_recording) {
+                                let view = term.view.clone();
+                                let title = term.title.clone();
+                                let tid = term.tab_id.clone();
+                                items.push(
+                                    ContextMenuItem::new(
+                                        format!("top-stop-rec-{tid}"),
+                                        format!("Stop: {}", term.title),
+                                        move |_, cx| {
+                                            view.update(cx, |v, cx| {
+                                                v.toggle_recording_with_label(Some(&title), cx);
+                                            });
+                                        },
+                                    )
+                                    .icon("square")
+                                    .danger(true),
+                                );
+                            }
+                            if let Some(active) =
+                                terminals.iter().find(|t| t.is_active && !t.is_recording)
+                            {
+                                let view = active.view.clone();
+                                let title = active.title.clone();
+                                items.push(
+                                    ContextMenuItem::new(
+                                        "top-start-rec-active",
+                                        format!("Record: {}", active.title),
+                                        move |_, cx| {
+                                            view.update(cx, |v, cx| {
+                                                v.toggle_recording_with_label(Some(&title), cx);
+                                            });
+                                        },
+                                    )
+                                    .icon("video"),
+                                );
+                            }
+                            let store_open = store_rec_menu.clone();
+                            let mut manage_item = ContextMenuItem::new(
+                                "top-manage-rec",
+                                "Terminal Tools...",
+                                move |_, cx| {
+                                    store_open.update(cx, |s, cx| {
+                                        s.open_drawer(ActiveDrawer::TerminalTools, cx);
+                                    });
+                                },
+                            )
+                            .icon("folder-open");
+                            if !items.is_empty() {
+                                manage_item = manage_item.divider_before();
+                            }
+                            items.push(manage_item);
+
+                            context_menu_store(cx).update(cx, |m, cx| {
+                                m.show(event.position, items, cx);
+                            });
                             cx.stop_propagation();
                         }),
                 )

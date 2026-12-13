@@ -6,7 +6,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::{Button, Modal, TextInput, TextInputAction};
 use crate::workspace::workspace_store;
 use gpui::{
-    div, px, rgb, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
+    div, px, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
     Render, Styled, Window,
 };
 

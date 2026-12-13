@@ -6,7 +6,7 @@ use crate::ui::context_menu::{context_menu_store, ContextMenuItem};
 use crate::ui::icon::icon;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, rgb, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString, Styled,
+    div, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString, Styled,
     Window,
 };
 use std::sync::Arc;

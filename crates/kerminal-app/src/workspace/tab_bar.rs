@@ -9,7 +9,7 @@ use crate::workspace::layout::{BroadcastScope, Panel, SplitDirection, TabStatus}
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, linear_color_stop, linear_gradient, px, rgb, rgba, App, AppContext, Context,
+    div, linear_color_stop, linear_gradient, px, App, AppContext, Context,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
@@ -142,6 +142,7 @@ pub fn render_tab_bar(
                 .overflow_x_scroll()
                 .children(panel.tabs.iter().enumerate().map(|(tab_idx, tab)| {
                     let is_tab_active = active_tab_id.as_deref() == Some(&tab.id);
+                    let is_tab_recording = ws_read.is_tab_recording(&tab.id, cx);
                     let custom_color = tab.color.as_deref().and_then(parse_hex_color);
                     let pid_select = panel_id.clone();
                     let tid_select = tab.id.clone();
@@ -209,6 +210,17 @@ pub fn render_tab_bar(
                                 )
                             },
                         )
+                        .when(is_tab_recording && custom_color.is_none(), |el| {
+                            el.child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .right_0()
+                                    .h(px(2.0))
+                                    .bg(rgb(DANGER_SOLID)),
+                            )
+                        })
                         .when(is_tab_active, |el| {
                             el.child(
                                 div()
@@ -292,6 +304,16 @@ pub fn render_tab_bar(
                             )
                         })
                         .child(render_tab_status_icon(&tab.status, is_tab_active))
+                        .when(is_tab_recording, |el| {
+                            el.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .w(px(7.0))
+                                    .h(px(7.0))
+                                    .rounded_full()
+                                    .bg(rgb(DANGER_SOLID)),
+                            )
+                        })
                         .when_some(custom_color, |el, col| {
                             el.child(div().w(px(7.0)).h(px(7.0)).rounded_full().bg(rgb(col)))
                         })

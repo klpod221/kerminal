@@ -28,6 +28,7 @@ pub struct WorkspaceStore {
     pub registry: TerminalRegistry,
     pub profiles: Vec<TerminalProfile>,
     pub pending_focus_tab_id: Option<String>,
+    pub detached_tabs: std::collections::HashMap<String, DetachedTabEntry>,
     pub(super) pending_connects: std::collections::HashMap<String, tokio::task::AbortHandle>,
     auto_reconnect_attempts: std::collections::HashMap<String, u8>,
     tab_counter: u64,
@@ -57,6 +58,7 @@ impl WorkspaceStore {
             registry: TerminalRegistry::default(),
             profiles: Vec::new(),
             pending_focus_tab_id: None,
+            detached_tabs: std::collections::HashMap::new(),
             pending_connects: std::collections::HashMap::new(),
             auto_reconnect_attempts: std::collections::HashMap::new(),
             tab_counter: 0,
@@ -147,25 +149,31 @@ impl WorkspaceStore {
                             l.find_panel_by_tab(&tab_id)
                                 .and_then(|pid| l.find_panel(&pid))
                                 .and_then(|p| {
-                                p.tabs
-                                    .iter()
-                                    .find(|t| t.id == tab_id)
-                                    .filter(|t| {
-                                        t.ssh_profile_id.is_some() || t.ssh_config_host.is_some()
-                                    })
-                                    .map(|_| p.id.clone())
-                            })
+                                    p.tabs
+                                        .iter()
+                                        .find(|t| t.id == tab_id)
+                                        .filter(|t| {
+                                            t.ssh_profile_id.is_some()
+                                                || t.ssh_config_host.is_some()
+                                        })
+                                        .map(|_| p.id.clone())
+                                })
                         })
                     } else {
                         None
                     };
 
                     if let Some(panel_id) = ssh_panel {
-                        let attempt = self.auto_reconnect_attempts.get(&tab_id).copied().unwrap_or(0);
+                        let attempt = self
+                            .auto_reconnect_attempts
+                            .get(&tab_id)
+                            .copied()
+                            .unwrap_or(0);
                         if attempt < 3 {
                             let next_attempt = attempt + 1;
                             let delay_secs = 2u64 << (next_attempt - 1);
-                            self.auto_reconnect_attempts.insert(tab_id.clone(), next_attempt);
+                            self.auto_reconnect_attempts
+                                .insert(tab_id.clone(), next_attempt);
                             let retry_msg = format!(
                                 "{msg} — reconnecting in {delay_secs}s ({next_attempt}/3)..."
                             );
@@ -239,6 +247,10 @@ impl WorkspaceStore {
     }
 
     pub(super) fn update_tab_by_id(&mut self, tab_id: &str, f: impl FnOnce(&mut Tab)) {
+        if let Some(entry) = self.detached_tabs.get_mut(tab_id) {
+            f(&mut entry.tab);
+            return;
+        }
         let Some(layout) = self.layout.as_mut() else {
             return;
         };
@@ -850,4 +862,207 @@ impl WorkspaceStore {
         let entry = self.registry.get_by_tab(tab_id)?;
         Some(entry.view.read(cx).focus_handle(cx))
     }
+
+    pub fn is_tab_recording(&self, tab_id: &str, cx: &App) -> bool {
+        self.registry
+            .get_by_tab(tab_id)
+            .is_some_and(|e| e.view.read(cx).is_recording())
+    }
+
+    pub fn detach_tab(
+        &mut self,
+        panel_id: &str,
+        tab_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<(Tab, Entity<crate::components::terminal::TerminalView>)> {
+        let view = self.registry.get_by_tab(tab_id)?.view.clone();
+        let mut removed_tab = None;
+        let mut panel_empty = false;
+        let mut next_active_tab: Option<String> = None;
+
+        if let Some(layout) = self.layout.as_mut() {
+            if let Some(panel) = layout.find_panel_mut(panel_id) {
+                if let Some(pos) = panel.tabs.iter().position(|t| t.id == tab_id) {
+                    removed_tab = Some(panel.tabs.remove(pos));
+                    if panel.tabs.is_empty() {
+                        panel_empty = true;
+                        panel.active_tab_id = None;
+                    } else if panel.active_tab_id.as_deref() == Some(tab_id) {
+                        let next_idx = pos.min(panel.tabs.len() - 1);
+                        let next_id = panel.tabs[next_idx].id.clone();
+                        panel.active_tab_id = Some(next_id.clone());
+                        next_active_tab = Some(next_id);
+                    }
+                }
+            }
+            if panel_empty {
+                let panel_count = layout.collect_all_panels().len();
+                if panel_count > 1 {
+                    if let Some(old_layout) = self.layout.take() {
+                        self.layout = old_layout.remove_panel(panel_id);
+                    }
+                    if self.active_panel_id.as_deref() == Some(panel_id) {
+                        self.active_panel_id = self
+                            .layout
+                            .as_ref()
+                            .and_then(|l| l.collect_all_panels().first().map(|p| p.id.clone()));
+                    }
+                }
+            }
+        }
+
+        let tab = removed_tab?;
+        if self.zoomed_panel_id.as_deref() == Some(panel_id) && panel_empty {
+            self.zoomed_panel_id = None;
+        }
+        if let Some(next_tid) = next_active_tab {
+            self.pending_focus_tab_id = Some(next_tid);
+        }
+        self.detached_tabs.insert(
+            tab_id.to_string(),
+            DetachedTabEntry {
+                tab: tab.clone(),
+                original_panel_id: panel_id.to_string(),
+            },
+        );
+        cx.notify();
+        Some((tab, view))
+    }
+
+    pub fn reattach_tab(&mut self, tab_id: &str, cx: &mut Context<Self>) -> bool {
+        let Some(entry) = self.detached_tabs.remove(tab_id) else {
+            return false;
+        };
+        let target_panel_id = if let Some(layout) = &self.layout {
+            if layout.find_panel(&entry.original_panel_id).is_some() {
+                entry.original_panel_id.clone()
+            } else if let Some(active) = &self.active_panel_id {
+                if layout.find_panel(active).is_some() {
+                    active.clone()
+                } else {
+                    layout
+                        .collect_all_panels()
+                        .first()
+                        .map(|p| p.id.clone())
+                        .unwrap_or_else(|| self.next_panel_id())
+                }
+            } else {
+                layout
+                    .collect_all_panels()
+                    .first()
+                    .map(|p| p.id.clone())
+                    .unwrap_or_else(|| self.next_panel_id())
+            }
+        } else {
+            let pid = self.next_panel_id();
+            self.layout = Some(PanelLayout::Panel(Panel::new(pid.clone())));
+            pid
+        };
+
+        if let Some(layout) = self.layout.as_mut() {
+            if let Some(panel) = layout.find_panel_mut(&target_panel_id) {
+                panel.tabs.push(entry.tab);
+                panel.active_tab_id = Some(tab_id.to_string());
+                self.active_panel_id = Some(target_panel_id);
+                self.pending_focus_tab_id = Some(tab_id.to_string());
+            }
+        }
+        cx.notify();
+        true
+    }
+
+    pub fn close_detached_tab(&mut self, tab_id: &str, cx: &mut Context<Self>) {
+        self.detached_tabs.remove(tab_id);
+        self.auto_reconnect_attempts.remove(tab_id);
+        self.broadcast.selected_tab_ids.remove(tab_id);
+        self.cleanup_tab_backend(tab_id, cx);
+        cx.notify();
+    }
+
+    pub fn tab_title(&self, tab_id: &str) -> Option<String> {
+        if let Some(entry) = self.detached_tabs.get(tab_id) {
+            return Some(entry.tab.title.clone());
+        }
+        let layout = self.layout.as_ref()?;
+        let pid = layout.find_panel_by_tab(tab_id)?;
+        let panel = layout.find_panel(&pid)?;
+        panel
+            .tabs
+            .iter()
+            .find(|t| t.id == tab_id)
+            .map(|t| t.title.clone())
+    }
+
+    pub fn tab_title_by_backend(&self, backend_terminal_id: &str) -> Option<String> {
+        let tab_id = self
+            .registry
+            .get_by_backend(backend_terminal_id)?
+            .tab_id
+            .clone();
+        self.tab_title(&tab_id)
+    }
+
+    pub fn open_terminals(&self, cx: &App) -> Vec<OpenTerminalInfo> {
+        let Some(layout) = &self.layout else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for panel in layout.collect_all_panels() {
+            for tab in &panel.tabs {
+                let Some(entry) = self.registry.get_by_tab(&tab.id) else {
+                    continue;
+                };
+                let view_read = entry.view.read(cx);
+                let is_active = self.active_panel_id.as_deref() == Some(panel.id.as_str())
+                    && panel.active_tab_id.as_deref() == Some(tab.id.as_str());
+                out.push(OpenTerminalInfo {
+                    panel_id: panel.id.clone(),
+                    tab_id: tab.id.clone(),
+                    title: tab.title.clone(),
+                    is_active,
+                    is_recording: view_read.is_recording(),
+                    recording_format: view_read.recording_format(),
+                    recording_elapsed_secs: view_read.recording_elapsed_secs(),
+                    view: entry.view.clone(),
+                });
+            }
+        }
+        out
+    }
+
+    pub fn recording_count(&self, cx: &App) -> usize {
+        self.open_terminals(cx)
+            .into_iter()
+            .filter(|t| t.is_recording)
+            .count()
+    }
+
+    pub fn tab_recording_target(
+        &self,
+        tab_id: &str,
+    ) -> Option<(
+        Entity<crate::components::terminal::TerminalView>,
+        Option<String>,
+    )> {
+        let entry = self.registry.get_by_tab(tab_id)?;
+        Some((entry.view.clone(), self.tab_title(tab_id)))
+    }
+}
+
+#[derive(Clone)]
+pub struct DetachedTabEntry {
+    pub tab: Tab,
+    pub original_panel_id: String,
+}
+
+#[derive(Clone)]
+pub struct OpenTerminalInfo {
+    pub panel_id: String,
+    pub tab_id: String,
+    pub title: String,
+    pub is_active: bool,
+    pub is_recording: bool,
+    pub recording_format: Option<crate::terminal::asciicast::RecordingFormat>,
+    pub recording_elapsed_secs: Option<u64>,
+    pub view: Entity<crate::components::terminal::TerminalView>,
 }

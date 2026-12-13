@@ -8,7 +8,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::{empty_state, icon, Badge, Button};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    div, px, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
     ParentElement, SharedString, StatefulInteractiveElement, Styled,
 };
 use kerminal_core::models::sftp::transfer::{TransferDirection, TransferStatus};

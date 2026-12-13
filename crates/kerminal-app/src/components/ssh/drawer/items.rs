@@ -8,7 +8,7 @@ use crate::ui::{confirm_delete_button, icon, parse_hex_color, Badge};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, AnyElement, Context, FontWeight, InteractiveElement, IntoElement,
+    div, px, AnyElement, Context, FontWeight, InteractiveElement, IntoElement,
     MouseButton, ParentElement, SharedString, Styled,
 };
 use kerminal_core::models::ssh::{SSHConfigHost, SSHGroup, SSHProfile};

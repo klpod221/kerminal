@@ -12,7 +12,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::{icon, Modal};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    div, px, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
     InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled,
     Window,
 };

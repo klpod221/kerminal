@@ -9,7 +9,7 @@ use crate::theme::ThemePalette;
 use crate::ui::{icon, Button};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    div, px, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Render, StatefulInteractiveElement, Styled, Window,
 };
 
@@ -26,7 +26,13 @@ impl ThemeSelectorModal {
 impl Render for ThemeSelectorModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let store = app_store(cx);
-        let active_name = store.read(cx).settings.terminal_theme.clone();
+        let (active_name, appearance_mode) = {
+            let s = store.read(cx);
+            (
+                s.settings.terminal_theme.clone(),
+                s.settings.appearance_mode,
+            )
+        };
 
         let mut cards = Vec::with_capacity(BUILTIN_THEMES.len());
         for &(name, builder) in BUILTIN_THEMES {
@@ -216,6 +222,83 @@ impl Render for ThemeSelectorModal {
             );
         }
 
+        let appearance_card = div()
+            .p_3()
+            .rounded_md()
+            .bg(rgb(BG_SECONDARY))
+            .border_1()
+            .border_color(rgb(BORDER_GRAY_800))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(TEXT_PRIMARY))
+                            .child("Appearance Mode"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(TEXT_DIM))
+                            .child("Follow system appearance or force Dark / Light"),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .children(
+                        [
+                            crate::theme::AppearanceMode::Dark,
+                            crate::theme::AppearanceMode::Light,
+                            crate::theme::AppearanceMode::System,
+                        ]
+                        .into_iter()
+                        .map(|mode| {
+                            let is_sel = appearance_mode == mode;
+                            let st = store.clone();
+                            div()
+                                .id(gpui::SharedString::from(format!(
+                                    "appearance-mode-{}",
+                                    mode.label().to_lowercase()
+                                )))
+                                .px_2p5()
+                                .py_1()
+                                .rounded_sm()
+                                .cursor_pointer()
+                                .bg(if is_sel {
+                                    rgba(BLUE_500_20)
+                                } else {
+                                    rgb(BG_PRIMARY)
+                                })
+                                .border_1()
+                                .border_color(if is_sel {
+                                    rgba(BLUE_500_40)
+                                } else {
+                                    rgb(BORDER_GRAY_800)
+                                })
+                                .text_xs()
+                                .text_color(rgb(if is_sel {
+                                    ACCENT_BLUE
+                                } else {
+                                    TEXT_MUTED
+                                }))
+                                .child(mode.label())
+                                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                    st.update(cx, |s, cx| s.set_appearance_mode(mode, cx));
+                                })
+                        }),
+                    ),
+            );
+
         div()
             .flex_1()
             .min_h_0()
@@ -223,19 +306,25 @@ impl Render for ThemeSelectorModal {
             .flex()
             .flex_col()
             .gap_3()
+            .child(appearance_card)
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
+                    .gap_3()
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .text_xs()
                             .text_color(rgb(TEXT_MUTED))
-                            .child("28 built-in themes + imported — click any card to preview live"),
+                            .truncate()
+                            .child("28 built-in + imported themes"),
                     )
                     .child(
                         div()
+                            .flex_shrink_0()
                             .flex()
                             .items_center()
                             .gap_2()

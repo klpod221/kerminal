@@ -18,7 +18,7 @@ use crate::components::ssh::{
     SshProfileModal,
 };
 use crate::components::sync::{ConflictResolutionModal, ExternalDatabaseModal};
-use crate::components::terminal::{HistorySearchModal, QuickSelectModal, SshHostKeyModal};
+use crate::components::terminal::{HistorySearchModal, SshHostKeyModal, TerminalToolsDrawer};
 use crate::components::terminal_profiles::{TerminalProfileDrawer, TerminalProfileModal};
 use crate::components::tunnels::{TunnelListModal, TunnelModal};
 use crate::state::{app_store, ActiveDrawer, ActiveModal, ActiveView, AuthGateState};
@@ -30,7 +30,7 @@ use crate::ui::{
 use crate::workspace::{workspace_store, PanelManagerView};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, rgb, AnyView, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
+    div, AnyView, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
     IntoElement, KeyDownEvent, ParentElement, Render, Styled, Window,
 };
 
@@ -101,6 +101,11 @@ impl AppShell {
                     }
                     ActiveDrawer::SavedCommands => {
                         let entity = cx.new(SavedCommandDrawer::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_drawer, AnyView::from(entity)))
+                    }
+                    ActiveDrawer::TerminalTools => {
+                        let entity = cx.new(TerminalToolsDrawer::new);
                         next_focus = Some(entity.read(cx).focus_handle(cx));
                         Some((desired_drawer, AnyView::from(entity)))
                     }
@@ -212,11 +217,6 @@ impl AppShell {
                         next_focus = Some(entity.read(cx).focus_handle(cx));
                         Some((desired_modal, AnyView::from(entity)))
                     }
-                    ActiveModal::QuickSelect => {
-                        let entity = cx.new(QuickSelectModal::new);
-                        next_focus = Some(entity.read(cx).focus_handle(cx));
-                        Some((desired_modal, AnyView::from(entity)))
-                    }
                 };
             }
 
@@ -314,14 +314,21 @@ impl Render for AppShell {
             window.focus(&focus_handle);
         }
 
-        let (active_view, toasts, unlocked) = {
+        let (active_view, toasts, unlocked, appearance_mode) = {
             let s = app_store(cx).read(cx);
             (
                 s.active_view,
                 s.toasts.clone(),
                 s.auth_gate == AuthGateState::Unlocked,
+                s.settings.appearance_mode,
             )
         };
+        let system_is_light = matches!(
+            window.appearance(),
+            gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight
+        );
+        let ui_colors = crate::theme::UiThemeColors::for_mode(appearance_mode, system_is_light);
+        crate::theme::ui_tokens::set_light_theme(ui_colors.is_light);
 
         let main_content = match active_view {
             ActiveView::Workspace => div()
@@ -364,7 +371,7 @@ impl Render for AppShell {
             .on_key_down(cx.listener(Self::on_global_key_down))
             .when(unlocked, |el| {
                 let drawer_view = self.active_drawer.as_ref().map(|(_, v)| v.clone());
-                el.child(render_top_bar(cx)).child(
+                el.child(render_top_bar(ui_colors, cx)).child(
                     div()
                         .relative()
                         .flex_1()

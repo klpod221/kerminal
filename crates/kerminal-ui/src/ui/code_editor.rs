@@ -11,7 +11,7 @@ use crate::ui::text_input::{TextInput, TextInputAction};
 use buffer::{CodeBuffer, TextPos};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, uniform_list, AnyElement, App, AppContext, Bounds, ClipboardItem, Context,
+    div, px, uniform_list, AnyElement, App, AppContext, Bounds, ClipboardItem, Context,
     ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Render,
     ScrollStrategy, SharedString, Styled, UTF16Selection, UniformListScrollHandle, Window,

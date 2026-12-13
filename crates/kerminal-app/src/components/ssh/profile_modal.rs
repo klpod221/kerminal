@@ -9,7 +9,7 @@ use crate::state::{app_store, ToastKind};
 use crate::theme::ui_tokens::*;
 use crate::ui::{chip, Button, EnvVarEditor, Modal, TextInput, TextInputAction};
 use gpui::{
-    div, px, rgb, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
+    div, px, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
     Render, Styled, Window,
 };
 use kerminal_core::models::ssh::profile::{AuthMethod, JumpHostConfig, ProxyConfig, ProxyType};

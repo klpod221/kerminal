@@ -6,7 +6,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::{alert_box, empty_state, icon, render_markdown, AlertKind, Badge, Button};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, relative, rgb, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    div, px, relative, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Render, StatefulInteractiveElement, Styled, Window,
 };
 use kerminal_core::services::updater::{

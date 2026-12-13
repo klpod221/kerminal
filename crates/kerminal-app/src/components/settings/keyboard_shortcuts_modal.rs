@@ -7,7 +7,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::{Badge, Button};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, rgb, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
+    div, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Window,
 };
 

@@ -89,3 +89,208 @@ pub const DROP_ZONE_BG: u32 = 0x3b82f61c;
 pub const DROP_ZONE_PILL_BG: u32 = 0x111827eb;
 pub const GHOST_BG: u32 = 0x171717f0;
 pub const OVERLAY_BACKDROP: u32 = 0x00000080;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static LIGHT_THEME: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether `ui_tokens::rgb` / `ui_tokens::rgba` resolve tokens using the Light palette.
+pub fn set_light_theme(is_light: bool) {
+    LIGHT_THEME.store(is_light, Ordering::Relaxed);
+}
+
+/// Returns whether the Light UI token palette is currently active.
+pub fn is_light_theme() -> bool {
+    LIGHT_THEME.load(Ordering::Relaxed)
+}
+
+fn map_rgb_for_light(hex: u32) -> u32 {
+    match hex {
+        BG_PRIMARY => 0xf1f5f9,
+        BG_SECONDARY => 0xffffff,
+        BG_TERTIARY => 0xf8fafc,
+        BG_QUATERNARY => 0xe2e8f0,
+        BORDER_GRAY_800 => 0xe2e8f0,
+        BORDER_GRAY_700 => 0xcbd5e1,
+        SURFACE_HOVER => 0xe2e8f0,
+        BG_INPUT => 0xffffff,
+        BORDER_INPUT => 0xcbd5e1,
+        BORDER_INPUT_HOVER => 0x94a3b8,
+        ZINC_800 => 0xe2e8f0,
+        ZINC_400 => 0x475569,
+        ZINC_200 => 0x1e293b,
+        BTN_SECONDARY => 0xe2e8f0,
+        BTN_SECONDARY_HOVER => 0xcbd5e1,
+        TEXT_PRIMARY => 0x0f172a,
+        TEXT_SECONDARY => 0x334155,
+        TEXT_MUTED => 0x64748b,
+        TEXT_DIM => 0x94a3b8,
+        ACCENT_BLUE => 0x0284c7,
+        BLUE_400 => 0x2563eb,
+        SUCCESS_TEXT => 0x059669,
+        AMBER_TEXT => 0xd97706,
+        ROSE_TEXT => 0xe11d48,
+        _ => hex,
+    }
+}
+
+fn map_rgba_for_light(hex: u32) -> u32 {
+    match hex {
+        GHOST_HOVER => 0x64748b33,
+        ZINC_800_40 => 0xe2e8f066,
+        ZINC_800_70 => 0xe2e8f0b3,
+        ZINC_700_60 => 0xcbd5e166,
+        ZINC_700_40 => 0xcbd5e144,
+        GHOST_BG => 0xffffffe8,
+        DROP_ZONE_PILL_BG => 0xf1f5f9eb,
+        BROADCAST_BADGE_BG => 0xfef3c7dd,
+        _ => hex,
+    }
+}
+
+/// Theme-aware `rgb()` helper that maps dark UI tokens to light equivalents when Light mode is active.
+pub fn rgb(hex: u32) -> gpui::Rgba {
+    gpui::rgb(if is_light_theme() {
+        map_rgb_for_light(hex)
+    } else {
+        hex
+    })
+}
+
+/// Theme-aware `rgba()` helper that maps dark UI tokens to light equivalents when Light mode is active.
+pub fn rgba(hex: u32) -> gpui::Rgba {
+    gpui::rgba(if is_light_theme() {
+        map_rgba_for_light(hex)
+    } else {
+        hex
+    })
+}
+
+/// User-selectable application appearance mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AppearanceMode {
+    #[default]
+    Dark,
+    Light,
+    System,
+}
+
+impl AppearanceMode {
+    pub fn resolve_is_light(self, system_is_light: bool) -> bool {
+        match self {
+            Self::Dark => false,
+            Self::Light => true,
+            Self::System => system_is_light,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dark => "Dark",
+            Self::Light => "Light",
+            Self::System => "System",
+        }
+    }
+}
+
+/// Resolved UI chrome colors for the active appearance mode (dark or light).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiThemeColors {
+    pub is_light: bool,
+    pub bg_primary: u32,
+    pub bg_secondary: u32,
+    pub bg_tertiary: u32,
+    pub border_subtle: u32,
+    pub border_strong: u32,
+    pub surface_hover: u32,
+    pub text_primary: u32,
+    pub text_secondary: u32,
+    pub text_muted: u32,
+    pub text_dim: u32,
+}
+
+impl UiThemeColors {
+    pub const fn dark() -> Self {
+        Self {
+            is_light: false,
+            bg_primary: BG_PRIMARY,
+            bg_secondary: BG_SECONDARY,
+            bg_tertiary: BG_TERTIARY,
+            border_subtle: BORDER_GRAY_800,
+            border_strong: BORDER_GRAY_700,
+            surface_hover: SURFACE_HOVER,
+            text_primary: TEXT_PRIMARY,
+            text_secondary: TEXT_SECONDARY,
+            text_muted: TEXT_MUTED,
+            text_dim: TEXT_DIM,
+        }
+    }
+
+    pub const fn light() -> Self {
+        Self {
+            is_light: true,
+            bg_primary: 0xf8fafc,
+            bg_secondary: 0xffffff,
+            bg_tertiary: 0xf1f5f9,
+            border_subtle: 0xe2e8f0,
+            border_strong: 0xcbd5e1,
+            surface_hover: 0xe2e8f0,
+            text_primary: 0x0f172a,
+            text_secondary: 0x334155,
+            text_muted: 0x64748b,
+            text_dim: 0x94a3b8,
+        }
+    }
+
+    pub fn for_mode(mode: AppearanceMode, system_is_light: bool) -> Self {
+        if mode.resolve_is_light(system_is_light) {
+            Self::light()
+        } else {
+            Self::dark()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn appearance_mode_resolves_system_and_explicit_modes() {
+        assert!(!AppearanceMode::Dark.resolve_is_light(true));
+        assert!(AppearanceMode::Light.resolve_is_light(false));
+        assert!(AppearanceMode::System.resolve_is_light(true));
+        assert!(!AppearanceMode::System.resolve_is_light(false));
+    }
+
+    #[test]
+    fn ui_theme_colors_selects_matching_palette() {
+        let dark = UiThemeColors::for_mode(AppearanceMode::Dark, true);
+        assert!(!dark.is_light);
+        assert_eq!(dark.bg_primary, BG_PRIMARY);
+
+        let light = UiThemeColors::for_mode(AppearanceMode::Light, false);
+        assert!(light.is_light);
+        assert_eq!(light.bg_primary, 0xf8fafc);
+
+        let sys_light = UiThemeColors::for_mode(AppearanceMode::System, true);
+        assert!(sys_light.is_light);
+    }
+
+    #[test]
+    fn rgb_and_rgba_helpers_remap_tokens_when_light_mode_active() {
+        set_light_theme(false);
+        assert_eq!(rgb(BG_PRIMARY), gpui::rgb(BG_PRIMARY));
+        assert_eq!(rgb(TEXT_PRIMARY), gpui::rgb(TEXT_PRIMARY));
+
+        set_light_theme(true);
+        assert_eq!(rgb(BG_PRIMARY), gpui::rgb(0xf1f5f9));
+        assert_eq!(rgb(TEXT_PRIMARY), gpui::rgb(0x0f172a));
+        assert_eq!(rgba(GHOST_BG), gpui::rgba(0xffffffe8));
+        // Arbitrary non-token colors pass through unchanged
+        assert_eq!(rgb(0x123456), gpui::rgb(0x123456));
+
+        set_light_theme(false);
+    }
+}

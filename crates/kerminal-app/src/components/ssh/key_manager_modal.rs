@@ -6,7 +6,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::{confirm_delete_button, empty_state, icon, Badge, Button, Modal};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    div, px, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Render, SharedString, Styled, Window,
 };
 use kerminal_core::models::ssh::SSHKey;

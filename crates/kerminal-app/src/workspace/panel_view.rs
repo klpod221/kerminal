@@ -9,7 +9,7 @@ use crate::workspace::tab_bar::{render_tab_bar, DraggedTab};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, relative, rgb, rgba, AnyElement, Bounds, Context, DragMoveEvent, FontWeight,
+    div, px, relative, AnyElement, Bounds, Context, DragMoveEvent, FontWeight,
     InteractiveElement, IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement,
     Pixels, Point, Render, SharedString, Styled, Window,
 };

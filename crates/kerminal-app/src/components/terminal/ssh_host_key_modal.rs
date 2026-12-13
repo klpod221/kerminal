@@ -7,7 +7,7 @@ use crate::ui::{icon, Badge, Button, Modal};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, Context, FontWeight, IntoElement, ParentElement, Render, Styled, Window,
+    div, px, Context, FontWeight, IntoElement, ParentElement, Render, Styled, Window,
 };
 use kerminal_core::core::ssh_host_key::{trust_host_key, SshHostKeyStatus};
 

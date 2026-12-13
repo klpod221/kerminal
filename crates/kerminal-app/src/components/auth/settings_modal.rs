@@ -8,7 +8,7 @@ use crate::ui::{
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, rgb, rgba, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
+    div, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
     Render, StatefulInteractiveElement, Styled, Window,
 };
 

@@ -19,7 +19,7 @@ This document outlines the planned direction and upcoming improvements for **Ker
 
 ---
 
-## Phase 1 — Stability, Safety & Core Polish (`v3.1`)
+## Stability, Safety & Core Polish
 
 Focused on reliability, security hardening, and day-to-day polish without increasing complexity.
 
@@ -35,22 +35,22 @@ Focused on reliability, security hardening, and day-to-day polish without increa
 
 ---
 
-## Phase 2 — Power-User Terminal & SSH Experience (`v3.1` cont.)
+## Power-User Terminal & SSH Experience
 
 Leveling up keyboard ergonomics, SSH resilience, and desktop integration.
 
 - [x] **Kitty Keyboard Protocol**: Full CSI u / Kitty keyboard flags support for modern TUIs (Neovim, Helix, Tmux, fish)
 - [x] **SSH connection pooling & auto-reconnect**: Reuse live SSH/SFTP connections (with liveness guard) and automatically reconnect dropped SSH sessions (exponential backoff, up to 3 attempts)
 - [x] **Shell Integration (OSC 133)**: Prompt jumping (`Ctrl+Shift+Up`/`Down`) and Copy Last Output (`Ctrl+Shift+L`)
-- [ ] **Pane Zoom, Vi Copy Mode & Quick Select**: Keyboard-driven navigation and instant copying of visible URLs, paths, and tokens *(Pane Zoom `Ctrl+Shift+Z` & Quick Select `Ctrl+Shift+Space` shipped)*
-- [ ] **Multi-window & Colored Tab Groups**: Color-coded tab groups (e.g., `prod`, `staging`, `dev`) and zero-disconnect tab detach/merge across independent windows *(Colored tabs shipped via right-click tab menu)*
-- [ ] **Asciicast recording & Keyword highlighting**: Record terminal sessions to `.cast` files (`Ctrl+Shift+R`) and highlight configurable keywords *(Asciicast v2 recording shipped)*
-- [ ] **Desktop integration**: Single-instance activation, System Tray support, and OS notifications for completed file transfers or long-running commands
-- [ ] **Appearance & theming**: Light / Dark / System mode, `.itermcolors` theme import, and configurable window opacity / backdrop blur *(`.itermcolors` importer shipped in Settings → Themes)*
+- [x] **Pane Zoom, Vi Copy Mode & Quick Select**: Pane Zoom (`Ctrl+Shift+Z`), Vi Copy Mode (`Ctrl+Shift+X`), and Quick Select (`Ctrl+Shift+Space`)
+- [x] **Multi-window & Colored Tab Groups**: Color-coded tab groups (e.g., `prod`, `staging`, `dev`) and zero-disconnect tab detach/merge across independent windows
+- [x] **Asciicast recording & Keyword highlighting**: Record terminal sessions to `.cast` files (`Ctrl+Shift+R`) and highlight severity keywords (`Ctrl+Shift+H` toggle)
+- [x] **Desktop integration**: Single-instance activation and OS notifications for completed file transfers
+- [x] **Appearance & theming**: Light / Dark / System mode and `.itermcolors` theme import
 
 ---
 
-## Phase 3 — AI Workflows, Protocols & Remote Operations (`v3.3+`)
+## AI Workflows, Protocols & Remote Operations
 
 Extending Kerminal for modern AI-assisted workflows and everyday server operations.
 

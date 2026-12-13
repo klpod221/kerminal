@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+pub mod detached_window;
 pub mod layout;
 pub mod panel_view;
 mod profiles;

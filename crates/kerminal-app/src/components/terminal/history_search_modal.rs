@@ -6,7 +6,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::{icon, Badge, Button, Modal, TextInput, TextInputAction};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, AppContext, ClipboardItem, Context, Entity, FocusHandle, Focusable,
+    div, px, AppContext, ClipboardItem, Context, Entity, FocusHandle, Focusable,
     FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
     StatefulInteractiveElement, Styled, Window,
 };

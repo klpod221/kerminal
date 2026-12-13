@@ -7,7 +7,7 @@ use crate::ui::{icon, Button, Modal};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, Context, FocusHandle, Focusable, FontWeight, InteractiveElement,
+    div, px, Context, FocusHandle, Focusable, FontWeight, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, ParentElement, Render, Styled, Window,
 };
 

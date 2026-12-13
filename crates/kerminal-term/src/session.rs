@@ -615,9 +615,18 @@ impl TerminalSession {
 
     /// Starts recording terminal output to an Asciicast v2 (`.cast`) file.
     pub fn start_recording(&self, path: std::path::PathBuf) -> std::io::Result<()> {
+        self.start_recording_with_format(path, crate::asciicast::RecordingFormat::Asciicast)
+    }
+
+    /// Starts recording terminal output using the specified format (`.cast` or `.log`).
+    pub fn start_recording_with_format(
+        &self,
+        path: std::path::PathBuf,
+        format: crate::asciicast::RecordingFormat,
+    ) -> std::io::Result<()> {
         let cols = self.cols.load(Ordering::Relaxed);
         let rows = self.rows.load(Ordering::Relaxed);
-        let rec = crate::asciicast::AsciicastRecorder::start(path, cols, rows)?;
+        let rec = crate::asciicast::AsciicastRecorder::start_with_format(path, cols, rows, format)?;
         *self.recorder.lock() = Some(rec);
         Ok(())
     }
@@ -627,9 +636,14 @@ impl TerminalSession {
         self.recorder.lock().take().map(|r| r.finish())
     }
 
-    /// Returns whether Asciicast recording is currently active.
+    /// Returns whether session recording is currently active.
     pub fn is_recording(&self) -> bool {
         self.recorder.lock().is_some()
+    }
+
+    /// Returns the active recording format, if currently recording.
+    pub fn recording_format(&self) -> Option<crate::asciicast::RecordingFormat> {
+        self.recorder.lock().as_ref().map(|r| r.format())
     }
 
     /// Returns deduplicated Quick Select tokens visible in the current viewport.
@@ -637,6 +651,86 @@ impl TerminalSession {
         let rows = self.dimensions().1;
         let lines: Vec<String> = (0..rows as usize).map(|r| self.line_text_at(r)).collect();
         crate::quick_select::extract_quick_select_matches(&lines, limit)
+    }
+
+    /// Returns located Quick Select matches with viewport coordinates and A–Z hints.
+    pub fn quick_select_located_matches(
+        &self,
+        limit: usize,
+    ) -> Vec<crate::quick_select::QuickSelectMatch> {
+        let rows = self.dimensions().1;
+        let lines: Vec<String> = (0..rows as usize).map(|r| self.line_text_at(r)).collect();
+        crate::quick_select::find_quick_select_matches(&lines, limit)
+    }
+
+    /// Exports the full scrollback buffer + active screen as plain text.
+    pub fn export_scrollback_text(&self) -> String {
+        let term = self.term.lock();
+        let history = term.grid().history_size() as i32;
+        let max_line = term.screen_lines().saturating_sub(1) as i32;
+        let cols = term.columns();
+        let mut lines = Vec::with_capacity((history + max_line + 1).max(0) as usize);
+        for line_idx in -history..=max_line {
+            let grid_row = &term.grid()[alacritty_terminal::index::Line(line_idx)];
+            let mut row = String::with_capacity(cols);
+            for col in 0..cols {
+                let c = grid_row[Column(col)].c;
+                row.push(if c == '\0' { ' ' } else { c });
+            }
+            lines.push(row.trim_end().to_string());
+        }
+        while lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+        lines.join("\n")
+    }
+
+    /// Returns the most recent `limit` completed OSC 133 command blocks, newest first.
+    pub fn completed_command_blocks(&self, limit: usize) -> Vec<CommandBlockSummary> {
+        let blocks: Vec<_> = self.shell_integration.lock().blocks().iter().cloned().collect();
+        let term = self.term.lock();
+        let history = term.grid().history_size() as i32;
+        let max_line = term.screen_lines().saturating_sub(1) as i32;
+        let cols = term.columns();
+
+        let read_abs_line = |abs: usize| -> String {
+            let line_idx = (abs as i32 - history).clamp(-history, max_line);
+            let grid_row = &term.grid()[alacritty_terminal::index::Line(line_idx)];
+            let mut row = String::with_capacity(cols);
+            for col in 0..cols {
+                let c = grid_row[Column(col)].c;
+                row.push(if c == '\0' { ' ' } else { c });
+            }
+            row.trim_end().to_string()
+        };
+
+        let mut out = Vec::new();
+        for (idx, block) in blocks.into_iter().enumerate().rev() {
+            let (Some(start_abs), Some(end_abs)) =
+                (block.output_start_abs_line, block.output_end_abs_line)
+            else {
+                continue;
+            };
+            if start_abs > end_abs {
+                continue;
+            }
+            let preview = read_abs_line(block.prompt_abs_line);
+            let mut lines = Vec::new();
+            for abs in start_abs..=end_abs {
+                lines.push(read_abs_line(abs));
+            }
+            let output = lines.join("\n").trim().to_string();
+            out.push(CommandBlockSummary {
+                index: idx + 1,
+                exit_code: block.exit_code,
+                preview,
+                output,
+            });
+            if out.len() >= limit {
+                break;
+            }
+        }
+        out
     }
 
     /// Extracts text from the most recent completed OSC 133 command output block.
@@ -664,6 +758,14 @@ impl TerminalSession {
             Some(text)
         }
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct CommandBlockSummary {
+    pub index: usize,
+    pub exit_code: Option<i32>,
+    pub preview: String,
+    pub output: String,
 }
 
 #[cfg(test)]

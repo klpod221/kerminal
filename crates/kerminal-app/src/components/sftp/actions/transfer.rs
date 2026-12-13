@@ -584,6 +584,10 @@ impl SftpBrowserView {
                     this.transfers = list;
 
                     if newly_completed {
+                        crate::notifications::send_os_notification(
+                            "SFTP Transfer Complete",
+                            "Your file transfer has finished.",
+                        );
                         this.reload_both_panes(cx);
                     }
 

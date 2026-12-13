@@ -33,6 +33,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"
 tracing-log = "0.2"
 dirs = "5.0"
+notify-rust = "4"
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"

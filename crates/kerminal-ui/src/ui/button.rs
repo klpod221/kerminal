@@ -4,7 +4,7 @@
 use crate::theme::ui_tokens::*;
 use crate::ui::icon::icon;
 use gpui::{
-    div, linear_color_stop, linear_gradient, rgb, rgba, App, FontWeight, InteractiveElement,
+    div, linear_color_stop, linear_gradient, App, FontWeight, InteractiveElement,
     IntoElement, MouseButton, ParentElement, Styled, Window,
 };
 use std::sync::Arc;
@@ -87,7 +87,7 @@ impl gpui::RenderOnce for Button {
         let is_icon_only = self.icon_name.is_some() && self.label.is_none();
 
         let text_color = match self.variant {
-            ButtonVariant::Primary | ButtonVariant::Danger => rgb(TEXT_PRIMARY),
+            ButtonVariant::Primary | ButtonVariant::Danger => gpui::rgb(0xffffff),
             ButtonVariant::Secondary => {
                 if self.active {
                     rgb(ACCENT_BLUE)

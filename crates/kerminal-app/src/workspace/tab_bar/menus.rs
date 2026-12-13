@@ -22,6 +22,8 @@ pub(super) fn open_tab_context_menu(
     let ws_right = ws_dup.clone();
     let ws_move = ws_dup.clone();
     let in_broadcast = ws_dup.read(cx).broadcast.selected_tab_ids.contains(tab_id);
+    let is_rec = ws_dup.read(cx).is_tab_recording(tab_id, cx);
+    let ws_rec = ws_dup.clone();
     let p1 = panel_id.to_string();
     let t1 = tab_id.to_string();
     let p2 = p1.clone();
@@ -31,6 +33,9 @@ pub(super) fn open_tab_context_menu(
     let p4 = p1.clone();
     let t4 = t1.clone();
     let t_bc = t1.clone();
+    let t_rec = t1.clone();
+    let p_det = p1.clone();
+    let t_det = t1.clone();
 
     let mut items = vec![
         ContextMenuItem::new("dup", "Duplicate Tab", move |_, cx| {
@@ -49,6 +54,28 @@ pub(super) fn open_tab_context_menu(
             },
         )
         .icon("radio"),
+        ContextMenuItem::new(
+            "toggle-rec",
+            if is_rec {
+                "Stop Recording"
+            } else {
+                "Start Recording"
+            },
+            move |_, cx| {
+                let target = ws_rec.read(cx).tab_recording_target(&t_rec);
+                if let Some((view, title)) = target {
+                    view.update(cx, |v, cx| {
+                        v.toggle_recording_with_label(title.as_deref(), cx);
+                    });
+                }
+            },
+        )
+        .icon(if is_rec { "square" } else { "video" })
+        .danger(is_rec),
+        ContextMenuItem::new("detach-window", "Detach to New Window", move |_, cx| {
+            crate::workspace::detached_window::open_detached_tab_window(&p_det, &t_det, cx);
+        })
+        .icon("maximize-2"),
     ];
 
     if tab_count > 1 {

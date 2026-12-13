@@ -5,7 +5,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::icon::icon;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, AnyElement, App, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    div, px, AnyElement, App, FontWeight, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Pixels, StatefulInteractiveElement, Styled, Window,
 };
 use std::sync::Arc;
@@ -47,6 +47,11 @@ impl Drawer {
 
     pub fn position(mut self, position: DrawerPosition) -> Self {
         self.position = position;
+        self
+    }
+
+    pub fn width(mut self, width: Pixels) -> Self {
+        self.width = width;
         self
     }
 

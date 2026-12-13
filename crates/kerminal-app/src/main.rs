@@ -7,8 +7,10 @@ mod assets;
 mod bridge;
 mod components;
 mod logging;
+mod notifications;
 mod security;
 mod shortcuts;
+mod single_instance;
 mod state;
 pub use kerminal_term as terminal;
 pub use kerminal_ui::{theme, ui};
@@ -53,6 +55,18 @@ fn main() {
     }
 
     let _log_guard = logging::init();
+
+    let _instance_guard = if std::env::var_os("KERMINAL_ALLOW_MULTI_INSTANCE").is_some() {
+        None
+    } else {
+        match single_instance::acquire() {
+            Some(guard) => Some(guard),
+            None => {
+                log::info!("Another Kerminal instance is already running; exiting.");
+                return;
+            }
+        }
+    };
 
     let tokio_rt = Arc::new(TokioRuntime::new().expect("Failed to initialize Tokio runtime"));
     kerminal_core::utils::set_runtime_handle(tokio_rt.handle());

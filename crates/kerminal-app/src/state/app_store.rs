@@ -37,6 +37,7 @@ pub enum ActiveDrawer {
     TerminalProfiles,
     SshProfiles,
     SavedCommands,
+    TerminalTools,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,7 +76,6 @@ pub enum ActiveModal {
     ConflictResolution,
     MultilinePaste,
     CloseTabConfirm,
-    QuickSelect,
 }
 
 #[derive(Debug, Clone)]
@@ -115,6 +115,7 @@ pub struct PendingSshHostKey {
 pub struct SettingsState {
     pub terminal_theme: String,
     pub custom_themes: Vec<CustomTheme>,
+    pub appearance_mode: crate::theme::AppearanceMode,
     pub font_family: String,
     pub font_size: f32,
     pub ui_scale: u16,
@@ -131,6 +132,10 @@ impl SettingsState {
 
         let custom_themes = store
             .get::<Vec<CustomTheme>>("custom-themes")
+            .unwrap_or_default();
+
+        let appearance_mode = store
+            .get::<crate::theme::AppearanceMode>("appearance-mode")
             .unwrap_or_default();
 
         let font_family = store
@@ -157,6 +162,7 @@ impl SettingsState {
         Self {
             terminal_theme,
             custom_themes,
+            appearance_mode,
             font_family,
             font_size,
             ui_scale,
@@ -248,7 +254,6 @@ pub struct AppStore {
     pub pending_ssh_host_key: Option<PendingSshHostKey>,
     pub pending_multiline_paste: Option<PendingMultilinePaste>,
     pub pending_close_tab: Option<PendingCloseTab>,
-    pub pending_quick_select: Vec<String>,
     pub confirm_close_tab: bool,
     pub latest_update: Option<UpdateInfo>,
     pub toasts: Vec<ToastMessage>,
@@ -298,7 +303,6 @@ impl AppStore {
             pending_ssh_host_key: None,
             pending_multiline_paste: None,
             pending_close_tab: None,
-            pending_quick_select: Vec::new(),
             confirm_close_tab,
             latest_update: None,
             toasts: Vec::new(),
@@ -656,12 +660,6 @@ impl AppStore {
         cx.notify();
     }
 
-    pub fn open_quick_select_modal(&mut self, matches: Vec<String>, cx: &mut Context<Self>) {
-        self.pending_quick_select = matches;
-        self.active_modal = ActiveModal::QuickSelect;
-        cx.notify();
-    }
-
     pub fn add_custom_theme(&mut self, theme: CustomTheme, cx: &mut Context<Self>) {
         let name = theme.name.clone();
         if let Some(existing) = self
@@ -693,6 +691,29 @@ impl AppStore {
     pub fn select_theme(&mut self, name: String, cx: &mut Context<Self>) {
         self.settings
             .set_theme(name, &self.app_state.settings_store);
+        cx.notify();
+    }
+
+    pub fn set_appearance_mode(
+        &mut self,
+        mode: crate::theme::AppearanceMode,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.appearance_mode = mode;
+        let _ = self
+            .app_state
+            .settings_store
+            .set("appearance-mode", &mode);
+        if mode == crate::theme::AppearanceMode::Light && self.settings.terminal_theme == "Default"
+        {
+            self.settings
+                .set_theme("VSCode Light".to_string(), &self.app_state.settings_store);
+        } else if mode == crate::theme::AppearanceMode::Dark
+            && self.settings.terminal_theme == "VSCode Light"
+        {
+            self.settings
+                .set_theme("Default".to_string(), &self.app_state.settings_store);
+        }
         cx.notify();
     }
 

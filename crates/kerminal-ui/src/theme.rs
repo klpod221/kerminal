@@ -4,6 +4,7 @@
 pub mod iterm_import;
 pub mod presets;
 pub mod ui_tokens;
+pub use ui_tokens::{AppearanceMode, UiThemeColors};
 
 use gpui::{Hsla, Rgba};
 use serde::{Deserialize, Serialize};

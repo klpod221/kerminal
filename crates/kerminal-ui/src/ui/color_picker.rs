@@ -5,7 +5,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::icon::icon;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, App, InteractiveElement, IntoElement, MouseButton, ParentElement, Styled, Window,
+    div, px, App, InteractiveElement, IntoElement, MouseButton, ParentElement, Styled, Window,
 };
 use std::sync::Arc;
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::theme::ui_tokens::*;
-use gpui::{div, rgb, rgba, App, IntoElement, ParentElement, Styled, Window};
+use gpui::{div, App, IntoElement, ParentElement, Styled, Window};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadgeVariant {

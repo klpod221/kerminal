@@ -5,7 +5,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::icon::icon;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, App, Bounds, ClipboardItem, Context, ElementInputHandler,
+    div, px, App, Bounds, ClipboardItem, Context, ElementInputHandler,
     EntityInputHandler, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, KeyDownEvent,
     MouseButton, ParentElement, Pixels, Render, Styled, UTF16Selection, Window,
 };

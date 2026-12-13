@@ -6,7 +6,7 @@ use crate::state::app_store;
 use crate::theme::ui_tokens::*;
 use crate::ui::{Badge, Modal, TextInput, TextInputAction};
 use gpui::{
-    div, px, rgb, rgba, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    div, px, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
     StatefulInteractiveElement, Styled, Window,
 };

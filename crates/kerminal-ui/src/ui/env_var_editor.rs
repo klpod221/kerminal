@@ -5,7 +5,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::{icon, Button, TextInput};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, AppContext, Context, Entity, InteractiveElement, IntoElement, MouseButton,
+    div, px, AppContext, Context, Entity, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Render, Styled, Window,
 };
 use std::collections::HashMap;

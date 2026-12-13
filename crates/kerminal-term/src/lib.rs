@@ -3,7 +3,9 @@
 
 pub mod asciicast;
 pub mod colors;
+pub mod copy_mode;
 pub mod element;
+pub mod highlight;
 pub mod images;
 pub mod input;
 pub mod links;

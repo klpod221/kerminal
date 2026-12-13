@@ -70,6 +70,9 @@ pub struct TerminalElement<V: EntityInputHandler + 'static> {
     cursor_bounds_out: Arc<Mutex<Option<Bounds<Pixels>>>>,
     grid_metrics_out: Arc<Mutex<GridMetrics>>,
     hovered_link: Option<(usize, usize, usize)>,
+    vi_cursor: Option<(usize, usize)>,
+    vi_selection: Option<((usize, usize), (usize, usize))>,
+    keyword_highlighting: bool,
 }
 
 impl<V: EntityInputHandler + 'static> TerminalElement<V> {
@@ -97,7 +100,25 @@ impl<V: EntityInputHandler + 'static> TerminalElement<V> {
             cursor_bounds_out,
             grid_metrics_out,
             hovered_link,
+            vi_cursor: None,
+            vi_selection: None,
+            keyword_highlighting: false,
         }
+    }
+
+    pub fn with_vi_overlay(
+        mut self,
+        cursor: Option<(usize, usize)>,
+        selection: Option<((usize, usize), (usize, usize))>,
+    ) -> Self {
+        self.vi_cursor = cursor;
+        self.vi_selection = selection;
+        self
+    }
+
+    pub fn with_keyword_highlighting(mut self, enabled: bool) -> Self {
+        self.keyword_highlighting = enabled;
+        self
     }
 }
 
@@ -519,6 +540,46 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                     Bounds::new(point(x, y), size(w, line_height)),
                     sel_color,
                 ));
+            }
+
+            if self.keyword_highlighting {
+                let line_text = self.session.line_text_at(row_idx);
+                for span in crate::highlight::find_keyword_spans(&line_text) {
+                    if span.end_col > span.start_col && span.end_col <= num_cols {
+                        let x = bounds.origin.x + cell_width * (span.start_col as f32);
+                        let w = cell_width * ((span.end_col - span.start_col) as f32);
+                        window.paint_quad(fill(
+                            Bounds::new(point(x, y), size(w, line_height)),
+                            gpui::rgba(span.bg_rgba),
+                        ));
+                    }
+                }
+            }
+
+            if let Some(((sr, sc), (er, ec))) = self.vi_selection {
+                if row_idx >= sr && row_idx <= er {
+                    let c_start = if row_idx == sr { sc } else { 0 };
+                    let c_end = (if row_idx == er { ec } else { num_cols.saturating_sub(1) })
+                        .min(num_cols.saturating_sub(1));
+                    if c_end >= c_start {
+                        let x = bounds.origin.x + cell_width * (c_start as f32);
+                        let w = cell_width * ((c_end - c_start + 1) as f32);
+                        window.paint_quad(fill(
+                            Bounds::new(point(x, y), size(w, line_height)),
+                            gpui::rgba(0xf59e0b44),
+                        ));
+                    }
+                }
+            }
+
+            if let Some((vr, vc)) = self.vi_cursor {
+                if vr == row_idx && vc < num_cols {
+                    let x = bounds.origin.x + cell_width * (vc as f32);
+                    window.paint_quad(fill(
+                        Bounds::new(point(x, y), size(cell_width, line_height)),
+                        gpui::rgba(0xfbbf2488),
+                    ));
+                }
             }
 
             if let Some((link_row, link_start, link_end)) = self.hovered_link {

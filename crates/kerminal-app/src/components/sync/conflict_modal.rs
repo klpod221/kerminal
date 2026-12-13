@@ -5,7 +5,7 @@ use crate::state::{app_store, SettingsTab, ToastKind};
 use crate::theme::ui_tokens::*;
 use crate::ui::{alert_box, AlertKind, Badge, Button, Modal};
 use gpui::{
-    div, px, rgb, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
+    div, px, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Window,
 };
 use kerminal_core::models::sync::conflict::{ConflictResolution, ConflictResolutionStrategy};

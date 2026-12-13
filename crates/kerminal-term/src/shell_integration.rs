@@ -47,6 +47,9 @@ impl ShellIntegrationTracker {
 
     /// Scans incoming terminal bytes for OSC 133 markers (`ESC ] 133 ; <A|B|C|D> [;code] BEL|ST`).
     pub fn scan_and_record(&mut self, bytes: &[u8], abs_line: usize) {
+        if matches!(self.state, ScanState::Ground) && !bytes.contains(&0x1b) {
+            return;
+        }
         let mut markers = Vec::new();
         for b in bytes.iter().copied() {
             match self.state {

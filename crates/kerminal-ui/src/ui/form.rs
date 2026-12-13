@@ -7,7 +7,7 @@ use crate::theme::ui_tokens::*;
 use crate::ui::icon::icon;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, rgba, AnyElement, App, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    div, px, AnyElement, App, FontWeight, InteractiveElement, IntoElement, MouseButton,
     ParentElement, SharedString, Styled, Window,
 };
 
