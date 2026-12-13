@@ -8,7 +8,14 @@ Kerminal được trang bị đầy đủ các tính năng được thiết kế
 - Mở nhiều phiên terminal trong các tab
 - Chia không gian làm việc theo chiều ngang hoặc dọc
 - Kéo thả tab để sắp xếp lại
+- Phóng to một pane để chiếm toàn bộ không gian làm việc (`Ctrl+Shift+Z`)
+- Gán màu cho tab (ví dụ: đỏ cho prod, xanh lá cho dev) từ menu chuột phải của tab
 - Tích hợp shell gốc (bash, zsh, fish, PowerShell, v.v.)
+
+### Multi-Window (Detach không ngắt kết nối)
+- Nhấp chuột phải tab → **Detach to New Window**, hoặc kéo tab lên TopBar
+- Phiên PTY/SSH vẫn tiếp tục chạy — không cần kết nối lại
+- Nhấp **Re-attach** trong cửa sổ đã tách để đưa tab trở lại
 
 ### Render tăng tốc phần cứng Canvas 2D
 - Render terminal tăng tốc phần cứng thông qua Canvas 2D
@@ -19,13 +26,40 @@ Kerminal được trang bị đầy đủ các tính năng được thiết kế
 ### Tính năng năng suất
 - Tìm kiếm toàn văn trong output terminal
 - Phát hiện liên kết có thể click
-- Tích hợp clipboard (sao chép/dán)
+- Tích hợp clipboard (sao chép/dán) kèm preview Safe Multiline Paste
 - Phím tắt cho tất cả hành động phổ biến
+- Menu chuột phải với Copy, Paste, Quick Select, Vi Copy Mode, Copy Last Output, Keyword Highlighting, Recording và Export Scrollback
 
-### Sixel Graphics Protocol
+### Vi Copy Mode
+- Nhấn `Ctrl+Shift+X` để di chuyển con trỏ bằng `hjkl`, `w`/`b`, `0`/`$`, `g`/`G`
+- `v` để chọn theo ký tự, `V` để chọn theo dòng, `y` hoặc `Enter` để yank, `Esc` để thoát
+
+### Quick Select
+- Nhấn `Ctrl+Shift+Space` để gắn nhãn `A`–`Z` cho các URL, đường dẫn, địa chỉ IPv4, UUID và git hash đang hiển thị
+- Nhấn phím nhãn (hoặc nhấp vào nhãn) để sao chép; `Esc` để hủy
+
+### Shell Integration (OSC 133)
+- Nhảy giữa các prompt bằng `Ctrl+Shift+Up` / `Ctrl+Shift+Down`
+- Sao chép output của lệnh cuối cùng bằng `Ctrl+Shift+L`
+- Xem các lệnh gần đây, exit code và sao chép output của bất kỳ lệnh nào từ **Terminal Tools → Commands**
+
+### Keyword Highlighting
+- Tô sáng các từ khóa mức độ nghiêm trọng (`ERROR`, `WARN`, success) trong output terminal
+- Bật/tắt bằng `Ctrl+Shift+H` hoặc từ menu chuột phải
+
+### Ghi Session & Export
+- Nhấp chuột phải terminal → **Record Terminal (.cast)** (Asciicast v2, phát bằng `asciinema play`) hoặc **Record Plain Text (.log)**
+- Bật/tắt ghi bằng `Ctrl+Shift+R`; tab hiển thị chỉ báo ghi màu đỏ
+- **Export Scrollback (.log)** lưu toàn bộ buffer theo yêu cầu
+- Quản lý file trong drawer **Terminal Tools** (biểu tượng video trên TopBar → Recordings)
+
+### Hỗ trợ bàn phím hiện đại
+- Kitty Keyboard Protocol (CSI u) cho các TUI như Neovim, Helix, tmux và fish
+
+### Hình ảnh Inline (Sixel, Kitty Graphics, iTerm2)
 - Hiển thị hình ảnh trực tiếp trong terminal
-- Hỗ trợ các công cụ như `img2sixel`, `lsix`, `viu`, v.v.
-- Giải mã và hiển thị Sixel tăng tốc GPU
+- Hỗ trợ các công cụ như `img2sixel`, `lsix`, `viu`, `kitten icat`, `imgcat`, v.v.
+- Hỗ trợ các giao thức Sixel, Kitty Graphics và iTerm2
 - Hoàn hảo để xem biểu đồ, sơ đồ và preview hình ảnh
 
 ## 📡 Quản lý SSH & Tunneling
@@ -61,6 +95,11 @@ Kerminal được trang bị đầy đủ các tính năng được thiết kế
 - Hiển thị chuỗi kết nối trực quan
 - Lưu cấu hình multi-hop phức tạp
 
+### Khả năng phục hồi kết nối & An toàn Host Key
+- Phiên SSH bị ngắt sẽ tự động kết nối lại (exponential backoff, tối đa 3 lần thử)
+- `known_hosts` được ghi nguyên tử có khóa file, từ chối symlink và tuân theo các mục `@revoked`
+- Host key chưa biết hoặc đã thay đổi sẽ hỏi xác nhận tin cậy trước khi kết nối (SSH và SFTP)
+
 ### Port Forwarding
 - **Local Forwarding**: Truy cập dịch vụ remote trên máy local
 - **Remote Forwarding**: Expose dịch vụ local ra remote
@@ -69,6 +108,12 @@ Kerminal được trang bị đầy đủ các tính năng được thiết kế
 - Theo dõi trạng thái thời gian thực
 
 ## 💾 Lệnh đã lưu & Ghi Session
+
+### SFTP hai pane
+- Mỗi pane kết nối độc lập tới **Local** hoặc bất kỳ SSH host nào
+- Hỗ trợ truyền `Local↔Local`, `Local↔Remote` và `Remote↔Remote`
+- Code editor tích hợp với kiểm tra xung đột revision và cảnh báo thay đổi chưa lưu
+- Thông báo OS khi truyền file hoàn tất
 
 ### Thư viện lệnh
 - Lưu các lệnh thường dùng
@@ -127,16 +172,19 @@ Kerminal được trang bị đầy đủ các tính năng được thiết kế
 
 ## 🎨 Giao diện người dùng
 
-### Theme tối hiện đại
-- Dễ chịu cho mắt trong các phiên dài
-- Ngôn ngữ thiết kế nhất quán
-- Animation và transition mượt mà
+### Giao diện Light, Dark & System
+- Chọn **Dark**, **Light** hoặc **System** trong Settings → Themes
+- Ngôn ngữ thiết kế nhất quán trên mọi modal, drawer và view
 
 ### Tùy chỉnh
-- Bảng màu tùy chỉnh
-- Chọn font và kích thước
-- Cài đặt độ trong suốt terminal
-- Tùy chọn kiểu con trỏ
+- 28 theme terminal tích hợp cùng import `.itermcolors` (Settings → Themes → Import)
+- Chọn font và kích thước, UI scaling
+- Phím tắt có thể tùy chỉnh
+
+### Tích hợp Desktop
+- Kích hoạt single-instance (đặt `KERMINAL_ALLOW_MULTI_INSTANCE=1` để cho phép nhiều instance)
+- Xác nhận trước khi đóng tab đang bận
+- File log xoay vòng có cấu trúc để xử lý sự cố
 
 ### Hiển thị trạng thái
 - Trạng thái kết nối thời gian thực

@@ -59,6 +59,20 @@ These shortcuts work within the terminal emulator:
 | Zoom Out | `Ctrl+-` | Decrease font size |
 | Reset Zoom | `Ctrl+0` | Reset to default font size |
 
+## Terminal Tools
+
+These shortcuts are available while a terminal is focused:
+
+| Action | Shortcut | Description |
+|--------|----------|-------------|
+| Quick Select | `Ctrl+Shift+Space` | Show `A`–`Z` hints over URLs, paths, IPs, UUIDs, and hashes; press a letter to copy |
+| Vi Copy Mode | `Ctrl+Shift+X` | Keyboard-driven selection (`hjkl`, `w`/`b`, `v`/`V`, `y`, `Esc`) |
+| Copy Last Output | `Ctrl+Shift+L` | Copy the last command's output (needs OSC 133 shell integration) |
+| Previous / Next Prompt | `Ctrl+Shift+Up` / `Ctrl+Shift+Down` | Jump between shell prompts |
+| Toggle Keyword Highlighting | `Ctrl+Shift+H` | Highlight `ERROR` / `WARN` / success keywords |
+| Toggle Recording | `Ctrl+Shift+R` | Start or stop a `.cast` recording |
+| Zoom Pane | `Ctrl+Shift+Z` | Maximize or restore the active pane |
+
 ## Command Palette
 
 The Command Palette (`Ctrl+Shift+P`) provides quick access to all actions:

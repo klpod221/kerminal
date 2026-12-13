@@ -65,16 +65,21 @@ Perfect for developers, DevOps engineers, system administrators, and anyone who 
 ## ✨ Features
 
 ### 💻 Terminal Emulator
-- Multiple tabs and recursive split panes with drag & drop
+- Multiple tabs and recursive split panes with drag & drop, **Pane Zoom** (`Ctrl+Shift+Z`), and **color-coded tabs**
+- **Zero-disconnect multi-window**: detach a tab into its own window (right-click or drag it onto the TopBar) and re-attach it later without dropping the PTY/SSH session
 - Native shell integration (bash, zsh, fish, PowerShell, etc.)
 - GPU-accelerated rendering via GPUI + `alacritty_terminal`
-- Sixel graphics protocol support for inline images
-- Selective-tab Broadcast Input & Dangerous Command Guard
+- Inline images (Sixel, Kitty Graphics, and iTerm2) and **Kitty Keyboard Protocol** for modern TUIs
+- **OSC 133 shell integration**: prompt jumping (`Ctrl+Shift+Up`/`Down`), Copy Last Output (`Ctrl+Shift+L`), and a command history tab with exit codes
+- **Vi Copy Mode** (`Ctrl+Shift+X`), on-terminal **Quick Select** hints for URLs/paths/IPs/UUIDs/hashes (`Ctrl+Shift+Space`), and severity **keyword highlighting** (`Ctrl+Shift+H`)
+- **Session recording** to Asciicast (`.cast`) or plain text (`.log`), plus scrollback export, from the terminal right-click menu (`Ctrl+Shift+R`)
+- Selective-tab Broadcast Input, Dangerous Command Guard, and Safe Multiline Paste preview
 - Clickable URL links, mouse reporting (SGR/X10), history search, and Command Palette
 
 ### 📡 SSH Management & Tunneling
 - Profile organization with groups, colors, and descriptions
 - Authentication via password and SSH keys
+- Hardened `known_hosts` handling (atomic writes, file locking, `@revoked` key checks) and automatic reconnect with exponential backoff for dropped SSH sessions
 - Built-in SSH key manager (import, export, connection testing)
 - Proxy support (HTTP, SOCKS4/5)
 - Jump Host Chain for connecting through multiple bastion hosts
@@ -83,7 +88,8 @@ Perfect for developers, DevOps engineers, system administrators, and anyone who 
 
 ### 💾 Session & File Management
 - Saved commands library with groups, secret masking, and syntax highlighting
-- Dual-pane SFTP file browser with drag & drop, search, sync compare, and transfer queue
+- Symmetric dual-pane SFTP workspace: each side can independently be **Local** or any SSH host (`Local↔Local`, `Local↔Remote`, `Remote↔Remote`), with drag & drop, search, sync compare, and a transfer queue
+- OS notifications when file transfers complete
 - Built-in Code Editor for editing remote and local files with revision conflict checks
 
 ### 🔄 Security & Synchronization
@@ -93,9 +99,12 @@ Perfect for developers, DevOps engineers, system administrators, and anyone who 
 - Configurable session auto-lock
 
 ### 🎨 User Interface
-- 28 built-in terminal themes, custom fonts, and UI scaling
-- Native dark theme and customizable keyboard shortcuts
+- 28 built-in terminal themes, `.itermcolors` import, custom fonts, and UI scaling
+- **Light / Dark / System** appearance mode and customizable keyboard shortcuts
 - Unified Settings modal with integrated Sync, Backup & Restore, and Update checker
+- Single-instance activation, structured rotating log files, and close-tab / unsaved-editor confirmation prompts
+
+See the [Roadmap](ROADMAP.md) for what is planned next.
 
 ## 📦 Installation Guide
 
@@ -145,7 +154,13 @@ cd kerminal
 cargo run
 ```
 
-3. Run tests across the workspace
+3. Run the full CI check (architecture guard + `cargo check` + tests)
+
+```bash
+cargo xtask ci
+```
+
+Or only the tests:
 
 ```bash
 cargo test --workspace
@@ -165,8 +180,9 @@ Kerminal is organized as a Pure Rust Cargo Workspace under `crates/`:
 
 - **`crates/kerminal-core`**: Core business domain (PTY, SSH/`russh`, SFTP, multi-engine Database, Encryption, Sync, History, Saved Commands, Updater) without UI dependencies.
 - **`crates/kerminal-ui`**: Reusable GPUI UI kit and theme system (28 presets, `Modal`, `Drawer`, `Button`, `TextInput`, `Select`, `CodeEditor`, `ContextMenu`, `Toast`).
-- **`crates/kerminal-term`**: GPUI terminal renderer & emulation (`alacritty_terminal` session, `TerminalElement`, SGR/X10 mouse, URL links, Sixel decoder).
+- **`crates/kerminal-term`**: GPUI terminal renderer & emulation (`alacritty_terminal` session, `TerminalElement`, SGR/X10 mouse, URL links, inline image decoders, Kitty keyboard, OSC 133, session recorder).
 - **`crates/kerminal-app`**: Main desktop binary (`kerminal`) composing `AppShell`, `TopBar`, split-pane workspace, SFTP browser, SSH/Tunnel/Sync/Settings modals.
+- **`xtask`**: Developer tooling (`cargo xtask arch` enforces crate dependency boundaries, `cargo xtask ci` runs the full local CI).
 
 ### Key Technologies
 

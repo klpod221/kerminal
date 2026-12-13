@@ -32,9 +32,11 @@ Replace `Ctrl` with `Cmd (⌘)` for all shortcuts.
 ### Tab Context Menu
 
 Right-click any tab for:
-- Rename / Change color
-- Duplicate / Split to new pane
-- Close / Close Others / Close All
+- Duplicate / Include in Broadcast
+- Start / Stop Recording
+- **Detach to New Window** (keeps the session alive; use **Re-attach** to bring it back, or drag a tab onto the TopBar)
+- Move to New Panel / Close Others / Close to Right
+- Color tab (Red, Amber, Green, Blue, Purple, Cyan) / Clear Tab Color
 
 ## Split Panels
 
@@ -51,6 +53,33 @@ Right-click any tab for:
 - **Resize**: Drag the divider between panels
 - **Reset size**: Double-click the divider
 - **Close**: Type `exit` or right-click tab → Close
+
+## Terminal Right-Click Menu
+
+Right-click inside a terminal (hold `Shift` if the running app captures the mouse) for:
+
+| Item | Shortcut |
+|------|----------|
+| Copy / Paste | `Ctrl+Shift+C` / `Ctrl+Shift+V` |
+| Quick Select | `Ctrl+Shift+Space` |
+| Vi Copy Mode | `Ctrl+Shift+X` |
+| Copy Last Output | `Ctrl+Shift+L` |
+| Keyword Highlighting | `Ctrl+Shift+H` |
+| Record Terminal (.cast) / Record Plain Text (.log) / Stop Recording | `Ctrl+Shift+R` |
+| Export Scrollback (.log) | — |
+| Terminal Tools... | — |
+
+### Recordings & Terminal Tools
+
+Open **Terminal Tools** from the TopBar video icon or the right-click menu. **Recordings** lists active recordings (with Stop/Focus) and saved `.cast` / `.log` files (copy the `asciinema play` command, open, or delete with confirmation). **Commands** lists recent shell-integration (OSC 133) commands with exit codes and a Copy button for their output.
+
+::: tip Shell integration
+Prompt jumping (`Ctrl+Shift+Up` / `Ctrl+Shift+Down`), Copy Last Output, and the Commands tab need a shell that emits OSC 133 markers.
+:::
+
+### Pane Zoom
+
+Press `Ctrl+Shift+Z` (or use the zoom button on the tab bar) to maximize the active pane; press it again to restore the layout.
 
 ## Search & Find
 

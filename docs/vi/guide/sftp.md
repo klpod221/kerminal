@@ -4,16 +4,29 @@ Truyền file an toàn với trình duyệt SFTP tích hợp của Kerminal.
 
 ## Mở SFTP
 
-1. Kết nối đến SSH profile
-2. Nhấn `Ctrl+Shift+F` hoặc nhấp biểu tượng thư mục trên thanh công cụ
+1. Nhấn `Ctrl+Shift+F` hoặc nhấp biểu tượng thư mục trên TopBar
+2. Chọn endpoint cho mỗi pane: **Local** hoặc bất kỳ SSH host nào (tìm theo tên ở header của pane)
 
 ::: tip
-SFTP chỉ khả dụng cho kết nối SSH đang hoạt động.
+Nếu SSH host chưa được tin cậy, Kerminal sẽ hiện prompt host key trước và tự động thử kết nối SFTP lại sau khi bạn chấp nhận.
 :::
+
+## Workspace Hai Pane
+
+Hai pane hoàn toàn độc lập, nên bạn có thể truyền giữa bất kỳ tổ hợp nào:
+
+| Pane trái | Pane phải | Trường hợp sử dụng |
+|-----------|-----------|--------------------|
+| Local | Remote | Tải lên / tải xuống |
+| Remote | Remote | Sao chép giữa hai server |
+| Local | Local | Quản lý file local thông thường |
+
+Việc truyền giữa hai remote host được stream qua máy của bạn; khi hoàn tất sẽ có thông báo OS.
 
 ## Giao Diện
 
-Trình duyệt file cung cấp giao diện quen thuộc:
+Mỗi pane cung cấp giao diện quen thuộc:
+- **Endpoint selector** - Chuyển pane giữa Local và các SSH host
 - **Thanh đường dẫn** - Thư mục hiện tại, có thể chỉnh sửa
 - **Danh sách file** - File và thư mục với chi tiết
 - **Thanh công cụ** - Điều hướng, tải lên, tùy chọn xem

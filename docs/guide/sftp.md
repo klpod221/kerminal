@@ -4,16 +4,29 @@ Transfer files securely with Kerminal's built-in SFTP file browser.
 
 ## Opening SFTP
 
-1. Connect to an SSH profile
-2. Press `Ctrl+Shift+F` or click the folder icon in the toolbar
+1. Press `Ctrl+Shift+F` or click the folder icon in the TopBar
+2. Pick an endpoint for each pane: **Local** or any SSH host (search by name in the pane header)
 
 ::: tip
-SFTP is only available for active SSH connections.
+If an SSH host is not trusted yet, Kerminal shows the host key prompt first and retries the SFTP connection automatically once you accept.
 :::
+
+## Dual-Pane Workspace
+
+The two panes are fully independent, so you can transfer between any combination:
+
+| Left pane | Right pane | Use case |
+|-----------|------------|----------|
+| Local | Remote | Upload / download |
+| Remote | Remote | Copy between two servers |
+| Local | Local | Plain local file management |
+
+Transfers between two remote hosts are streamed through your machine; completion triggers an OS notification.
 
 ## Interface Overview
 
-The file browser provides a familiar interface:
+Each pane provides a familiar interface:
+- **Endpoint selector** - Switch the pane between Local and SSH hosts
 - **Path bar** - Current directory with editable path
 - **File list** - Files and folders with details
 - **Toolbar** - Navigation, upload, and view options

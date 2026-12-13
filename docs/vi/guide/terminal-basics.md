@@ -32,9 +32,11 @@ Thay `Ctrl` bằng `Cmd (⌘)` cho tất cả phím tắt.
 ### Menu Ngữ Cảnh Tab
 
 Nhấp chuột phải tab để:
-- Đổi tên / Đổi màu
-- Nhân đôi / Chia sang panel mới
-- Đóng / Đóng Khác / Đóng Tất Cả
+- Duplicate / Include in Broadcast
+- Start / Stop Recording
+- **Detach to New Window** (giữ phiên hoạt động; dùng **Re-attach** để đưa lại, hoặc kéo tab lên TopBar)
+- Move to New Panel / Close Others / Close to Right
+- Color tab (Red, Amber, Green, Blue, Purple, Cyan) / Clear Tab Color
 
 ## Chia Panel
 
@@ -51,6 +53,33 @@ Nhấp chuột phải tab để:
 - **Thay đổi kích thước**: Kéo thanh phân chia
 - **Đặt lại kích thước**: Nhấp đúp thanh phân chia
 - **Đóng**: Gõ `exit` hoặc nhấp chuột phải → Đóng
+
+## Menu Chuột Phải Terminal
+
+Nhấp chuột phải trong terminal (giữ `Shift` nếu ứng dụng đang chạy chiếm quyền chuột) để mở:
+
+| Mục | Phím tắt |
+|------|----------|
+| Copy / Paste | `Ctrl+Shift+C` / `Ctrl+Shift+V` |
+| Quick Select | `Ctrl+Shift+Space` |
+| Vi Copy Mode | `Ctrl+Shift+X` |
+| Copy Last Output | `Ctrl+Shift+L` |
+| Keyword Highlighting | `Ctrl+Shift+H` |
+| Record Terminal (.cast) / Record Plain Text (.log) / Stop Recording | `Ctrl+Shift+R` |
+| Export Scrollback (.log) | — |
+| Terminal Tools... | — |
+
+### Recordings & Terminal Tools
+
+Mở **Terminal Tools** từ biểu tượng video trên TopBar hoặc menu chuột phải. **Recordings** liệt kê các bản ghi đang chạy (với Stop/Focus) và các file `.cast` / `.log` đã lưu (sao chép lệnh `asciinema play`, mở, hoặc xóa có xác nhận). **Commands** liệt kê các lệnh shell-integration (OSC 133) gần đây cùng exit code và nút Copy để sao chép output.
+
+::: tip Shell integration
+Nhảy prompt (`Ctrl+Shift+Up` / `Ctrl+Shift+Down`), Copy Last Output và tab Commands cần shell phát ra các marker OSC 133.
+:::
+
+### Pane Zoom
+
+Nhấn `Ctrl+Shift+Z` (hoặc dùng nút zoom trên thanh tab) để phóng to pane đang hoạt động; nhấn lại để khôi phục bố cục.
 
 ## Tìm Kiếm
 

@@ -59,6 +59,20 @@ Các phím tắt này hoạt động trong terminal emulator:
 | Thu nhỏ | `Ctrl+-` | Giảm cỡ chữ |
 | Đặt lại Zoom | `Ctrl+0` | Khôi phục cỡ chữ mặc định |
 
+## Công Cụ Terminal
+
+Các phím tắt này khả dụng khi terminal đang được focus:
+
+| Hành động | Phím tắt | Mô tả |
+|-----------|----------|-------|
+| Quick Select | `Ctrl+Shift+Space` | Hiện nhãn `A`–`Z` trên URL, đường dẫn, IP, UUID và hash; nhấn một chữ cái để sao chép |
+| Vi Copy Mode | `Ctrl+Shift+X` | Chọn văn bản bằng bàn phím (`hjkl`, `w`/`b`, `v`/`V`, `y`, `Esc`) |
+| Copy Last Output | `Ctrl+Shift+L` | Sao chép output của lệnh cuối (cần OSC 133 shell integration) |
+| Previous / Next Prompt | `Ctrl+Shift+Up` / `Ctrl+Shift+Down` | Nhảy giữa các prompt của shell |
+| Toggle Keyword Highlighting | `Ctrl+Shift+H` | Tô sáng từ khóa `ERROR` / `WARN` / success |
+| Toggle Recording | `Ctrl+Shift+R` | Bắt đầu hoặc dừng ghi `.cast` |
+| Zoom Pane | `Ctrl+Shift+Z` | Phóng to hoặc khôi phục pane đang hoạt động |
+
 ## Command Palette
 
 Command Palette (`Ctrl+Shift+P`) cho phép truy cập nhanh mọi hành động:

@@ -41,11 +41,17 @@ Kèm log debug:
 RUST_LOG=debug cargo run
 ```
 
-### Chạy kiểm thử
+### Chạy kiểm thử & CI
 
 ```bash
-cargo test --workspace
+cargo test --workspace   # chỉ chạy test
+cargo xtask arch         # kiểm tra ranh giới dependency giữa các crate
+cargo xtask ci           # arch + cargo check + cargo test (giống GitHub Actions)
 ```
+
+::: tip Hiệu năng
+`cargo run` build ở chế độ debug nên throughput terminal chậm hơn nhiều. Dùng `cargo run --release` khi đánh giá hiệu năng.
+:::
 
 ### Build Production
 
@@ -65,8 +71,9 @@ kerminal/
 ├── crates/
 │   ├── kerminal-core/          # Domain lõi: PTY, SSH/russh, SFTP, DB, Mã hóa, Sync, Updater
 │   ├── kerminal-ui/            # UI kit GPUI tái sử dụng & 28 theme tích hợp
-│   ├── kerminal-term/          # Terminal renderer & emulation (alacritty_terminal, Sixel, mouse, links)
+│   ├── kerminal-term/          # Terminal renderer & emulation (alacritty_terminal, inline images, Kitty keyboard, OSC 133, recorder)
 │   └── kerminal-app/           # Binary desktop chính (AppShell, TopBar, Workspace, SFTP, Modals)
+├── xtask/                      # Tooling dev `cargo xtask arch|ci`
 ├── docs/                       # Trang tài liệu VitePress
 ├── flatpak/                    # Manifest đóng gói Flatpak
 └── scripts/                    # Script phát hành & bump version

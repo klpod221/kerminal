@@ -41,11 +41,17 @@ With debug logging:
 RUST_LOG=debug cargo run
 ```
 
-### Run Tests
+### Run Tests & CI Checks
 
 ```bash
-cargo test --workspace
+cargo test --workspace   # tests only
+cargo xtask arch         # crate dependency-boundary guard
+cargo xtask ci           # arch + cargo check + cargo test (same as GitHub Actions)
 ```
+
+::: tip Performance
+`cargo run` builds in debug mode, which is much slower for terminal throughput. Use `cargo run --release` when judging performance.
+:::
 
 ### Build for Production
 
@@ -65,8 +71,9 @@ kerminal/
 ├── crates/
 │   ├── kerminal-core/          # Core domain: PTY, SSH/russh, SFTP, DB, Encryption, Sync, Updater
 │   ├── kerminal-ui/            # Reusable GPUI UI kit & 28 theme presets
-│   ├── kerminal-term/          # GPUI terminal renderer & emulation (alacritty_terminal, Sixel, mouse, links)
+│   ├── kerminal-term/          # GPUI terminal renderer & emulation (alacritty_terminal, inline images, Kitty keyboard, OSC 133, recorder)
 │   └── kerminal-app/           # Main desktop binary (AppShell, TopBar, Workspace, SFTP, Modals)
+├── xtask/                      # `cargo xtask arch|ci` developer tooling
 ├── docs/                       # VitePress documentation site
 ├── flatpak/                    # Flatpak packaging manifest
 └── scripts/                    # Release & version scripts
