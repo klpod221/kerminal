@@ -14,6 +14,7 @@ use kerminal_core::models::terminal::WriteTerminalRequest;
 use kerminal_core::services::settings::SettingsStore;
 use kerminal_core::services::updater::{check_for_updates, UpdateInfo};
 use kerminal_core::state::AppState;
+use kerminal_mcp::McpRuntimeController;
 pub use kerminal_ui::ui::{ToastKind, ToastMessage};
 use std::sync::Arc;
 use std::time::Duration;
@@ -42,12 +43,14 @@ pub enum ActiveDrawer {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
+    General,
     Themes,
     Fonts,
     Shortcuts,
     Security,
     Sync,
     Backup,
+    Mcp,
     Updates,
     About,
 }
@@ -230,6 +233,7 @@ pub struct AppStore {
     pub app_state: Arc<AppState>,
     pub tokio_rt: Arc<TokioRuntime>,
     pub emitter: Arc<NativeEventEmitter>,
+    pub mcp_controller: Arc<McpRuntimeController>,
     pub settings: SettingsState,
     pub shortcuts: ShortcutRegistry,
     pub auth_gate: AuthGateState,
@@ -255,6 +259,7 @@ pub struct AppStore {
     pub pending_multiline_paste: Option<PendingMultilinePaste>,
     pub pending_close_tab: Option<PendingCloseTab>,
     pub confirm_close_tab: bool,
+    pub keep_running_in_background: bool,
     pub latest_update: Option<UpdateInfo>,
     pub toasts: Vec<ToastMessage>,
     next_toast_id: u64,
@@ -268,6 +273,7 @@ impl AppStore {
         app_state: Arc<AppState>,
         tokio_rt: Arc<TokioRuntime>,
         emitter: Arc<NativeEventEmitter>,
+        mcp_controller: Arc<McpRuntimeController>,
     ) -> Self {
         let settings = SettingsState::load(&app_state.settings_store);
         let shortcuts = ShortcutRegistry::load(&app_state.settings_store);
@@ -275,17 +281,22 @@ impl AppStore {
             .settings_store
             .get::<bool>("confirm-close-tab")
             .unwrap_or(true);
+        let keep_running_in_background = app_state
+            .settings_store
+            .get::<bool>("keep-running-in-background")
+            .unwrap_or(false);
         Self {
             app_state,
             tokio_rt,
             emitter,
+            mcp_controller,
             settings,
             shortcuts,
             auth_gate: AuthGateState::Unlocked,
             active_view: ActiveView::Workspace,
             active_drawer: ActiveDrawer::None,
             active_modal: ActiveModal::None,
-            settings_tab: SettingsTab::Themes,
+            settings_tab: SettingsTab::General,
             editing_terminal_profile_id: None,
             editing_ssh_profile_id: None,
             editing_ssh_group_id: None,
@@ -304,6 +315,7 @@ impl AppStore {
             pending_multiline_paste: None,
             pending_close_tab: None,
             confirm_close_tab,
+            keep_running_in_background,
             latest_update: None,
             toasts: Vec::new(),
             next_toast_id: 1,
@@ -685,6 +697,15 @@ impl AppStore {
             .app_state
             .settings_store
             .set("confirm-close-tab", &enabled);
+        cx.notify();
+    }
+
+    pub fn set_keep_running_in_background(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.keep_running_in_background = enabled;
+        let _ = self
+            .app_state
+            .settings_store
+            .set("keep-running-in-background", &enabled);
         cx.notify();
     }
 

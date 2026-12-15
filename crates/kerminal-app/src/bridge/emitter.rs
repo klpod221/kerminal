@@ -4,6 +4,7 @@
 use crate::terminal::session::TerminalSession;
 use dashmap::DashMap;
 use kerminal_core::events::{CoreEvent, CoreEventEmitter};
+use kerminal_mcp::McpOutputBuffer;
 use std::sync::Arc;
 
 /// High-level UI events emitted by `kerminal-core` for the GPUI view layer.
@@ -47,15 +48,20 @@ pub struct NativeEventEmitter {
     sessions: DashMap<String, Arc<TerminalSession>>,
     early_buffers: DashMap<String, Vec<u8>>,
     ui_tx: async_channel::Sender<UiEvent>,
+    mcp_output_buffer: Arc<McpOutputBuffer>,
 }
 
 impl NativeEventEmitter {
     /// Creates a new `NativeEventEmitter` forwarding UI metadata events to `ui_tx`.
-    pub fn new(ui_tx: async_channel::Sender<UiEvent>) -> Arc<Self> {
+    pub fn new(
+        ui_tx: async_channel::Sender<UiEvent>,
+        mcp_output_buffer: Arc<McpOutputBuffer>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             sessions: DashMap::new(),
             early_buffers: DashMap::new(),
             ui_tx,
+            mcp_output_buffer,
         })
     }
 
@@ -74,6 +80,7 @@ impl NativeEventEmitter {
     pub fn unregister_session(&self, terminal_id: &str) {
         self.sessions.remove(terminal_id);
         self.early_buffers.remove(terminal_id);
+        self.mcp_output_buffer.remove(terminal_id);
     }
 }
 
@@ -135,6 +142,7 @@ impl CoreEventEmitter for NativeEventEmitter {
     }
 
     fn send_terminal_output(&self, terminal_id: &str, data: &[u8]) {
+        self.mcp_output_buffer.append(terminal_id, data);
         if let Some(session) = self.sessions.get(terminal_id) {
             session.advance_bytes(data);
             return;

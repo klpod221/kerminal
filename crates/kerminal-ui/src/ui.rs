@@ -28,7 +28,7 @@ pub use drawer::{Drawer, DrawerPosition};
 pub use env_var_editor::EnvVarEditor;
 pub use form::{
     alert_box, checkbox, chip, confirm_delete_button, empty_state, field_label, form_field,
-    AlertKind,
+    toggle_switch, AlertKind,
 };
 pub use icon::icon;
 pub use markdown::{parse_inline_markdown, render_markdown, InlineSpan};

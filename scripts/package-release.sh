@@ -45,6 +45,10 @@ package_linux() {
     mkdir -p "$tar_stage"
     install -Dm755 "$BIN_DIR/kerminal" "$tar_stage/kerminal"
     strip "$tar_stage/kerminal" || true
+    if [[ -f "$BIN_DIR/kerminal-mcp" ]]; then
+        install -Dm755 "$BIN_DIR/kerminal-mcp" "$tar_stage/kerminal-mcp"
+        strip "$tar_stage/kerminal-mcp" || true
+    fi
 
     install -Dm644 "$ROOT/packaging/linux/com.klpod221.Kerminal.desktop" \
         "$tar_stage/share/applications/com.klpod221.Kerminal.desktop"
@@ -65,6 +69,9 @@ package_linux() {
         local deb_dir="$STAGE/deb"
         mkdir -p "$deb_dir/DEBIAN" "$deb_dir/usr/bin" "$deb_dir/usr/share/doc/kerminal"
         install -Dm755 "$tar_stage/kerminal" "$deb_dir/usr/bin/kerminal"
+        if [[ -f "$tar_stage/kerminal-mcp" ]]; then
+            install -Dm755 "$tar_stage/kerminal-mcp" "$deb_dir/usr/bin/kerminal-mcp"
+        fi
         cp -r "$tar_stage/share/." "$deb_dir/usr/share/"
         install -Dm644 "$ROOT/LICENSE" "$deb_dir/usr/share/doc/kerminal/copyright"
 
@@ -86,6 +93,12 @@ EOF
     if command -v rpmbuild >/dev/null 2>&1; then
         local rpm_top="$STAGE/rpmbuild"
         mkdir -p "$rpm_top"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+        local rpm_mcp_install=""
+        local rpm_mcp_file=""
+        if [[ -f "$tar_stage/kerminal-mcp" ]]; then
+            rpm_mcp_install="install -Dm755 \"$tar_stage/kerminal-mcp\" %{buildroot}/usr/bin/kerminal-mcp"
+            rpm_mcp_file="/usr/bin/kerminal-mcp"
+        fi
         cat > "$rpm_top/SPECS/kerminal.spec" <<EOF
 Name:           Kerminal
 Version:        $VERSION
@@ -103,11 +116,13 @@ GPU-accelerated terminal emulator and SSH manager with multi-device sync.
 %install
 mkdir -p %{buildroot}/usr/bin %{buildroot}/usr/share %{buildroot}/usr/share/licenses/kerminal
 install -Dm755 "$tar_stage/kerminal" %{buildroot}/usr/bin/kerminal
+$rpm_mcp_install
 cp -r "$tar_stage/share/." %{buildroot}/usr/share/
 install -Dm644 "$ROOT/LICENSE" %{buildroot}/usr/share/licenses/kerminal/LICENSE
 
 %files
 /usr/bin/kerminal
+$rpm_mcp_file
 /usr/share/applications/com.klpod221.Kerminal.desktop
 /usr/share/metainfo/com.klpod221.Kerminal.metainfo.xml
 /usr/share/icons/hicolor/256x256/apps/com.klpod221.Kerminal.png
@@ -154,6 +169,9 @@ package_macos() {
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$iconset"
 
     install -m755 "$BIN_DIR/kerminal" "$app/Contents/MacOS/kerminal"
+    if [[ -f "$BIN_DIR/kerminal-mcp" ]]; then
+        install -m755 "$BIN_DIR/kerminal-mcp" "$app/Contents/MacOS/kerminal-mcp"
+    fi
 
     for size in 16 32 64 128 256 512; do
         sips -z "$size" "$size" "$ROOT/app-icon.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
@@ -198,6 +216,9 @@ package_windows() {
     local win_stage win_zip_out win_dist win_root ico_win exe_win lic_win conpty_win openconsole_win
     mkdir -p "$STAGE/zip" "$STAGE/conpty"
     install -m755 "$BIN_DIR/kerminal.exe" "$STAGE/zip/kerminal.exe"
+    if [[ -f "$BIN_DIR/kerminal-mcp.exe" ]]; then
+        install -m755 "$BIN_DIR/kerminal-mcp.exe" "$STAGE/zip/kerminal-mcp.exe"
+    fi
     install -m644 "$ROOT/LICENSE" "$STAGE/zip/LICENSE"
 
     # Bundle modern Microsoft ConPTY (conpty.dll + OpenConsole.exe) so portable-pty sideloads

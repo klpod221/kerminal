@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::SshProfileModal;
-use crate::ui::{chip, form_field};
+use crate::theme::ui_tokens::*;
+use crate::ui::{form_field, toggle_switch};
 use gpui::{div, AnyElement, Context, IntoElement, ParentElement, Styled};
 
 impl SshProfileModal {
@@ -19,37 +20,48 @@ impl SshProfileModal {
             .child(
                 div()
                     .flex()
-                    .gap_2()
-                    .child(chip(
-                        "ssh-keep-alive",
-                        if self.keep_alive {
-                            "Keep Alive: ON"
-                        } else {
-                            "Keep Alive: OFF"
-                        },
-                        self.keep_alive,
-                        move |_, cx| {
-                            ent_ka.update(cx, |this, cx| {
-                                this.keep_alive = !this.keep_alive;
-                                cx.notify();
-                            });
-                        },
-                    ))
-                    .child(chip(
-                        "ssh-compression",
-                        if self.compression {
-                            "Compression: ON"
-                        } else {
-                            "Compression: OFF"
-                        },
-                        self.compression,
-                        move |_, cx| {
-                            ent_comp.update(cx, |this, cx| {
-                                this.compression = !this.compression;
-                                cx.notify();
-                            });
-                        },
-                    )),
+                    .items_center()
+                    .gap_6()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(TEXT_SECONDARY))
+                                    .child("Keep Alive"),
+                            )
+                            .child(toggle_switch("ssh-keep-alive", self.keep_alive, move |_, cx| {
+                                ent_ka.update(cx, |this, cx| {
+                                    this.keep_alive = !this.keep_alive;
+                                    cx.notify();
+                                });
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(TEXT_SECONDARY))
+                                    .child("Compression"),
+                            )
+                            .child(toggle_switch(
+                                "ssh-compression",
+                                self.compression,
+                                move |_, cx| {
+                                    ent_comp.update(cx, |this, cx| {
+                                        this.compression = !this.compression;
+                                        cx.notify();
+                                    });
+                                },
+                            )),
+                    ),
             )
             .child(self.env_editor.clone())
             .into_any_element()

@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 kerminal-core = { path = "../kerminal-core" }
+kerminal-mcp = { path = "../kerminal-mcp" }
 kerminal-ui = { path = "../kerminal-ui" }
 kerminal-term = { path = "../kerminal-term" }
 gpui.workspace = true
@@ -34,6 +35,8 @@ tracing-appender = "0.2"
 tracing-log = "0.2"
 dirs = "5.0"
 notify-rust = "4"
+tray-icon = { version = "0.25", default-features = false, features = ["ksni"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"

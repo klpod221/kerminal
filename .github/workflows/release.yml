@@ -44,7 +44,7 @@ jobs:
               --generate-notes
           fi
 
-  build:
+  build-linux:
     name: Build ${{ matrix.suffix }}
     needs: create-release
     permissions:
@@ -54,27 +54,13 @@ jobs:
       matrix:
         include:
           - os: ubuntu-22.04
-            platform: linux
             target: x86_64-unknown-linux-gnu
             suffix: linux-x86_64
           - os: ubuntu-22.04-arm
-            platform: linux
             target: aarch64-unknown-linux-gnu
             suffix: linux-aarch64
-          - os: macos-latest
-            platform: macos
-            target: aarch64-apple-darwin
-            suffix: macos-aarch64
-          - os: macos-15-intel
-            platform: macos
-            target: x86_64-apple-darwin
-            suffix: macos-x86_64
-          - os: windows-latest
-            platform: windows
-            target: x86_64-pc-windows-msvc
-            suffix: windows-x86_64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -95,66 +81,131 @@ jobs:
           shared-key: release-${{ matrix.target }}
 
       - name: Install Linux build and packaging dependencies
-        if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential clang cmake pkg-config libssl-dev \
+            build-essential clang lld cmake pkg-config libssl-dev \
             libfontconfig-dev libfreetype-dev \
             libxcb1-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev libvulkan-dev libasound2-dev \
             rpm wget
 
+      - name: Build release binaries
+        env:
+          RUSTFLAGS: "-C linker=clang -C link-arg=-fuse-ld=lld"
+        run: cargo build --release --locked -p kerminal-app -p kerminal-mcp --target ${{ matrix.target }}
+
+      - name: Package
+        run: scripts/package-release.sh "linux" "${{ matrix.target }}" "${{ matrix.suffix }}" "${{ needs.create-release.outputs.version }}"
+
+      - name: Upload artifact to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3; do
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber && break || sleep 5
+          done
+
+  build-macos:
+    name: Build ${{ matrix.suffix }}
+    needs: create-release
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            suffix: macos-aarch64
+          - target: x86_64-apple-darwin
+            suffix: macos-x86_64
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@6d9817901c499d6b02debbb57edb38d33daa680b
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5
+        with:
+          workspaces: ". -> target"
+          shared-key: release-${{ matrix.target }}
+
+      - name: Build release binaries (using Xcode ld_prime)
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: cargo build --release --locked -p kerminal-app -p kerminal-mcp --target ${{ matrix.target }}
+
+      - name: Package
+        run: scripts/package-release.sh "macos" "${{ matrix.target }}" "${{ matrix.suffix }}" "${{ needs.create-release.outputs.version }}"
+
+      - name: Upload artifact to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3; do
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber && break || sleep 5
+          done
+
+  build-windows:
+    name: Build windows-x86_64
+    needs: create-release
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@6d9817901c499d6b02debbb57edb38d33daa680b
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5
+        with:
+          workspaces: ". -> target"
+          shared-key: release-x86_64-pc-windows-msvc
+
       - name: Install Windows packaging tools
-        if: matrix.platform == 'windows'
         run: |
           choco install nsis -y
           dotnet tool install --global wix --version 5.0.2
           echo "/c/Program Files (x86)/NSIS" >> "$GITHUB_PATH"
           echo "$USERPROFILE/.dotnet/tools" >> "$GITHUB_PATH"
 
-      - name: Build release binary
-        run: cargo build --release --locked -p kerminal-app --target ${{ matrix.target }}
+      - name: Build release binaries
+        run: cargo build --release --locked -p kerminal-app -p kerminal-mcp --target x86_64-pc-windows-msvc
 
       - name: Package
-        run: scripts/package-release.sh "${{ matrix.platform }}" "${{ matrix.target }}" "${{ matrix.suffix }}" "${{ needs.create-release.outputs.version }}"
+        run: scripts/package-release.sh "windows" "x86_64-pc-windows-msvc" "windows-x86_64" "${{ needs.create-release.outputs.version }}"
 
       - name: Upload artifact to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber
-
-  publish-metadata:
-    name: Publish latest.json & checksums
-    needs: [create-release, build]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Generate latest.json and SHA256SUMS
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.create-release.outputs.version }}
         run: |
-          mkdir -p assets && cd assets
-          gh release download "$GITHUB_REF_NAME" \
-            -p "*.tar.gz" -p "*.zip" -p "*.deb" -p "*.rpm" -p "*.AppImage" -p "*.dmg" -p "*-setup.exe" -p "*.msi" \
-            --clobber
-          sha256sum * > SHA256SUMS
-
-          NOTES=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)
-          jq -n \
-            --arg version "$VERSION" \
-            --arg notes "$NOTES" \
-            --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            '{version: $version, notes: $notes, pub_date: $pub_date}' > latest.json
-
-          gh release upload "$GITHUB_REF_NAME" latest.json SHA256SUMS --clobber
+          for i in 1 2 3; do
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber && break || sleep 5
+          done
 
   build-flatpak:
     name: Build Flatpak (${{ matrix.arch }})
-    needs: [create-release, build]
+    needs: [create-release, build-linux]
     permissions:
       contents: write
     strategy:
@@ -171,6 +222,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Cache Flatpak runtime & builder state
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/share/flatpak
+            flatpak/.flatpak-builder/cache
+          key: flatpak-${{ matrix.arch }}-${{ hashFiles('flatpak/com.klpod221.Kerminal.yml') }}
 
       - name: Install Flatpak Builder
         run: |
@@ -199,16 +258,19 @@ jobs:
       - name: Upload Flatpak
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$GITHUB_REF_NAME" flatpak/kerminal-${{ matrix.arch }}.flatpak --clobber
+        run: |
+          for i in 1 2 3; do
+            gh release upload "$GITHUB_REF_NAME" flatpak/kerminal-${{ matrix.arch }}.flatpak --clobber && break || sleep 5
+          done
 
   publish-aur:
     name: Publish to AUR (${{ matrix.repo }})
-    needs: [create-release, build]
+    needs: [create-release, build-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: read
     container:
-      image: archlinux:base-20251019.0.436919
+      image: archlinux:base-devel
     strategy:
       fail-fast: false
       matrix:
@@ -216,12 +278,10 @@ jobs:
     steps:
       - name: Install Dependencies and Create User
         run: |
-          # Initialize and update keyring first to avoid PGP signature trust errors
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Sy --noconfirm archlinux-keyring
-          pacman -Syu --noconfirm
-          pacman -S --noconfirm git openssh base-devel pacman-contrib sudo
+          pacman -S --noconfirm git openssh pacman-contrib sudo
           useradd -m builder
           echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
 
@@ -269,3 +329,31 @@ jobs:
           else
             echo "No changes to commit."
           fi
+
+  publish-metadata:
+    name: Publish latest.json & checksums
+    needs: [create-release, build-linux, build-macos, build-windows, build-flatpak]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Generate latest.json and SHA256SUMS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.create-release.outputs.version }}
+        run: |
+          mkdir -p assets && cd assets
+          gh release download "$GITHUB_REF_NAME" \
+            -p "*.tar.gz" -p "*.zip" -p "*.deb" -p "*.rpm" -p "*.AppImage" -p "*.flatpak" -p "*.dmg" -p "*-setup.exe" -p "*.msi" \
+            --clobber
+          sha256sum * > SHA256SUMS
+
+          NOTES=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)
+          jq -n \
+            --arg version "$VERSION" \
+            --arg notes "$NOTES" \
+            --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{version: $version, notes: $notes, pub_date: $pub_date}' > latest.json
+
+          gh release upload "$GITHUB_REF_NAME" latest.json SHA256SUMS --clobber

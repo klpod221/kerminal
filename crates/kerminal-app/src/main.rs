@@ -12,6 +12,7 @@ mod security;
 mod shortcuts;
 mod single_instance;
 mod state;
+mod tray;
 pub use kerminal_term as terminal;
 pub use kerminal_ui::{theme, ui};
 mod workspace;
@@ -19,23 +20,77 @@ mod workspace;
 use crate::bridge::emitter::{NativeEventEmitter, UiEvent};
 use crate::bridge::runtime::TokioRuntime;
 use crate::components::shell::AppShell;
-use crate::state::{AppStore, AppStoreHandle};
+use crate::state::{app_store, AppStore, AppStoreHandle};
+use crate::tray::TrayAction;
 use crate::workspace::{workspace_store, WorkspaceStore, WorkspaceStoreHandle};
 use gpui::{
-    actions, px, size, App, AppContext, Application, Bounds, Menu, MenuItem, WindowBounds,
-    WindowOptions,
+    actions, px, size, App, AppContext, Application, Bounds, Global, Menu, MenuItem,
+    WindowBounds, WindowOptions,
 };
 use kerminal_core::state::AppState;
+use kerminal_mcp::{McpOutputBuffer, McpRuntimeController};
 use std::sync::Arc;
 
 actions!(kerminal, [Quit]);
 
-fn shutdown_services(cx: &mut App, state: &Arc<AppState>, rt: &Arc<TokioRuntime>) {
+struct TrayGlobal(#[allow(dead_code)] tray::TrayHandle);
+impl Global for TrayGlobal {}
+
+fn open_main_window(cx: &mut App, tray_available: bool) {
+    let ws = workspace_store(cx);
+    let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
+    let window_options = WindowOptions {
+        app_id: Some("com.klpod221.Kerminal".to_string()),
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: Some(gpui::TitlebarOptions {
+            title: Some("Kerminal".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    if let Err(e) = cx.open_window(window_options, move |window, cx| {
+        window.on_window_should_close(cx, move |window, cx| {
+            let keep_bg = tray_available
+                && app_store(cx).read(cx).keep_running_in_background
+                && cx.windows().len() <= 1;
+            if keep_bg {
+                #[cfg(target_os = "macos")]
+                cx.hide();
+                #[cfg(not(target_os = "macos"))]
+                window.minimize_window();
+                log::info!(
+                    "Window close intercepted; keeping Kerminal running in background (system tray)."
+                );
+                return false;
+            }
+            true
+        });
+
+        let shell = cx.new(AppShell::new);
+        if let Some(focus) = ws.read(cx).active_terminal_focus_handle(cx) {
+            window.focus(&focus);
+        }
+        shell
+    }) {
+        log::error!("Failed to open GPUI window: {e}");
+    }
+    cx.activate(true);
+}
+
+fn shutdown_services(
+    cx: &mut App,
+    state: &Arc<AppState>,
+    mcp: &Arc<McpRuntimeController>,
+    rt: &Arc<TokioRuntime>,
+) {
     let ws = workspace_store(cx);
     ws.update(cx, |w, cx| w.close_all_terminals(cx));
     let st = state.clone();
+    let mcp = mcp.clone();
     let rt = rt.clone();
     rt.block_on(async move {
+        mcp.stop().await;
         st.tunnel_service.shutdown_all().await;
         st.sftp_transfer_manager.shutdown();
         let _ = st.sync_service.shutdown().await;
@@ -77,12 +132,28 @@ fn main() {
     );
 
     let (ui_tx, ui_rx) = async_channel::unbounded::<UiEvent>();
-    let emitter = NativeEventEmitter::new(ui_tx);
+    let mcp_output_buffer = Arc::new(McpOutputBuffer::new());
+    let emitter = NativeEventEmitter::new(ui_tx, mcp_output_buffer.clone());
     tokio_rt.block_on(app_state.start_background_services(emitter.clone()));
+
+    let mcp_controller = Arc::new(McpRuntimeController::new(
+        app_state.clone(),
+        mcp_output_buffer,
+        emitter.clone(),
+    ));
+    if mcp_controller.settings().enabled {
+        let mcp_start = mcp_controller.clone();
+        tokio_rt.spawn(async move {
+            if let Err(e) = mcp_start.start().await {
+                log::warn!("Failed to auto-start MCP HTTP server: {e}");
+            }
+        });
+    }
 
     let rt_for_app = tokio_rt.clone();
     let app_state_for_app = app_state.clone();
     let emitter_for_app = emitter.clone();
+    let mcp_for_app = mcp_controller.clone();
 
     Application::new()
         .with_assets(assets::KerminalAssets)
@@ -93,11 +164,56 @@ fn main() {
                 log::warn!("Failed to register bundled FiraCode Nerd Font: {err}");
             }
 
+            let tray_init = tray::init_tray();
+            let tray_available = match tray_init {
+                Ok((handle, tray_rx)) => {
+                    cx.set_global(TrayGlobal(handle));
+                    let tray_state = app_state_for_app.clone();
+                    let tray_mcp = mcp_for_app.clone();
+                    let tray_rt = rt_for_app.clone();
+                    cx.spawn(async move |cx| {
+                        while let Ok(action) = tray_rx.recv().await {
+                            let _ = cx.update(|cx| match action {
+                                TrayAction::Show => {
+                                    if cx.windows().is_empty() {
+                                        open_main_window(cx, true);
+                                    } else {
+                                        if let Some(w) = cx.windows().first().cloned() {
+                                            let _ = w.update(cx, |_, window, _| {
+                                                window.activate_window();
+                                            });
+                                        }
+                                        cx.activate(true);
+                                    }
+                                }
+                                TrayAction::Quit => {
+                                    shutdown_services(cx, &tray_state, &tray_mcp, &tray_rt);
+                                    cx.quit();
+                                }
+                            });
+                        }
+                    })
+                    .detach();
+                    true
+                }
+                Err(e) => {
+                    log::warn!("System tray unavailable: {e}");
+                    false
+                }
+            };
+
             let shutdown_state = app_state_for_app.clone();
+            let shutdown_mcp = mcp_for_app.clone();
             let shutdown_rt = rt_for_app.clone();
             cx.on_window_closed(move |cx| {
                 if cx.windows().is_empty() {
-                    shutdown_services(cx, &shutdown_state, &shutdown_rt);
+                    let keep_bg =
+                        tray_available && app_store(cx).read(cx).keep_running_in_background;
+                    if keep_bg {
+                        log::info!("Window closed; keeping Kerminal running in system tray.");
+                        return;
+                    }
+                    shutdown_services(cx, &shutdown_state, &shutdown_mcp, &shutdown_rt);
                     cx.spawn(async move |cx| {
                         let _ = cx.update(|cx| cx.quit());
                     })
@@ -107,9 +223,10 @@ fn main() {
             .detach();
 
             let quit_state = app_state_for_app.clone();
+            let quit_mcp = mcp_for_app.clone();
             let quit_rt = rt_for_app.clone();
             cx.on_action(move |_: &Quit, cx: &mut App| {
-                shutdown_services(cx, &quit_state, &quit_rt);
+                shutdown_services(cx, &quit_state, &quit_mcp, &quit_rt);
                 cx.quit();
             });
 
@@ -123,6 +240,7 @@ fn main() {
                     app_state_for_app.clone(),
                     rt_for_app.clone(),
                     emitter_for_app.clone(),
+                    mcp_for_app.clone(),
                 )
             });
             store.update(cx, |s, cx| s.check_auth_status(cx));
@@ -135,26 +253,6 @@ fn main() {
                 ws.update(cx, |w, cx| w.ensure_initial_tab(cx));
             }
 
-            let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
-            let window_options = WindowOptions {
-                app_id: Some("com.klpod221.Kerminal".to_string()),
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("Kerminal".into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            };
-
-            cx.open_window(window_options, move |window, cx| {
-                let shell = cx.new(AppShell::new);
-                if let Some(focus) = ws.read(cx).active_terminal_focus_handle(cx) {
-                    window.focus(&focus);
-                }
-                shell
-            })
-            .expect("Failed to open GPUI window");
-
-            cx.activate(true);
+            open_main_window(cx, tray_available);
         });
 }

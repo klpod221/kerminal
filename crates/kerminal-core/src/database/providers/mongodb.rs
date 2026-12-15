@@ -47,7 +47,6 @@ impl MongoDBProvider {
     }
 
     async fn create_sync_collections(&self) -> DatabaseResult<()> {
-        use mongodb::bson::doc;
         use mongodb::IndexModel;
 
         let db_arc = self.get_database()?;
@@ -75,11 +74,16 @@ impl MongoDBProvider {
             }
             let coll = db.collection::<Document>(collection_name);
             let _ = coll
-                .create_index(IndexModel::builder().keys(doc! { "id": 1 }).build(), None)
+                .create_index(
+                    IndexModel::builder().keys(bson::doc! { "id": 1 }).build(),
+                    None,
+                )
                 .await;
             let _ = coll
                 .create_index(
-                    IndexModel::builder().keys(doc! { "updated_at": 1 }).build(),
+                    IndexModel::builder()
+                        .keys(bson::doc! { "updated_at": 1 })
+                        .build(),
                     None,
                 )
                 .await;

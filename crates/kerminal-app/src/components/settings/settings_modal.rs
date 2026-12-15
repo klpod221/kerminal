@@ -3,11 +3,12 @@
 
 use crate::components::auth::MasterPasswordSettingsModal;
 use crate::components::settings::{
-    AboutModal, BackupRestoreModal, FontSettingsModal, KeyboardShortcutsModal, ThemeSelectorModal,
-    UpdaterModal,
+    AboutModal, BackupRestoreModal, FontSettingsModal, GeneralSettingsModal,
+    KeyboardShortcutsModal, McpSettingsModal, ThemeSelectorModal, UpdaterModal,
 };
 use crate::components::sync::SyncManagerModal;
 use crate::state::{app_store, SettingsTab};
+use kerminal_mcp::McpRuntimeState;
 use crate::theme::ui_tokens::*;
 use crate::ui::{icon, Modal};
 use gpui::prelude::FluentBuilder;
@@ -19,12 +20,14 @@ use gpui::{
 
 pub struct SettingsModal {
     focus_handle: FocusHandle,
+    general: Option<Entity<GeneralSettingsModal>>,
     themes: Option<Entity<ThemeSelectorModal>>,
     fonts: Option<Entity<FontSettingsModal>>,
     shortcuts: Option<Entity<KeyboardShortcutsModal>>,
     security: Option<Entity<MasterPasswordSettingsModal>>,
     sync: Option<Entity<SyncManagerModal>>,
     backup: Option<Entity<BackupRestoreModal>>,
+    mcp: Option<Entity<McpSettingsModal>>,
     updates: Option<Entity<UpdaterModal>>,
     about: Option<Entity<AboutModal>>,
 }
@@ -35,12 +38,14 @@ impl SettingsModal {
         let initial_tab = store.read(cx).settings_tab;
         let mut modal = Self {
             focus_handle: cx.focus_handle(),
+            general: None,
             themes: None,
             fonts: None,
             shortcuts: None,
             security: None,
             sync: None,
             backup: None,
+            mcp: None,
             updates: None,
             about: None,
         };
@@ -58,6 +63,9 @@ impl SettingsModal {
 
     fn ensure_tab_loaded(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
         match tab {
+            SettingsTab::General if self.general.is_none() => {
+                self.general = Some(cx.new(GeneralSettingsModal::new));
+            }
             SettingsTab::Themes if self.themes.is_none() => {
                 self.themes = Some(cx.new(ThemeSelectorModal::new));
             }
@@ -75,6 +83,9 @@ impl SettingsModal {
             }
             SettingsTab::Backup if self.backup.is_none() => {
                 self.backup = Some(cx.new(BackupRestoreModal::new));
+            }
+            SettingsTab::Mcp if self.mcp.is_none() => {
+                self.mcp = Some(cx.new(McpSettingsModal::new));
             }
             SettingsTab::Updates if self.updates.is_none() => {
                 self.updates = Some(cx.new(UpdaterModal::new));
@@ -96,11 +107,12 @@ impl Focusable for SettingsModal {
 impl Render for SettingsModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let store = app_store(cx);
-        let (active_tab, has_update) = {
+        let (active_tab, has_update, mcp_running) = {
             let s = store.read(cx);
             (
                 s.settings_tab,
                 s.latest_update.as_ref().is_some_and(|u| u.available),
+                s.mcp_controller.snapshot().state == McpRuntimeState::Running,
             )
         };
 
@@ -190,6 +202,13 @@ impl Render for SettingsModal {
             .flex_col()
             .gap_1()
             .child(nav_item(
+                "set-nav-general",
+                "General",
+                "settings",
+                SettingsTab::General,
+                false,
+            ))
+            .child(nav_item(
                 "set-nav-themes",
                 "Themes",
                 "palette",
@@ -232,6 +251,13 @@ impl Render for SettingsModal {
                 SettingsTab::Backup,
                 false,
             ))
+            .child(nav_item(
+                "set-nav-mcp",
+                "MCP Server",
+                "server",
+                SettingsTab::Mcp,
+                mcp_running,
+            ))
             .child(div().my_1().h(px(1.0)).w_full().bg(rgb(BORDER_GRAY_800)))
             .child(nav_item(
                 "set-nav-updates",
@@ -249,6 +275,11 @@ impl Render for SettingsModal {
             ));
 
         let content: gpui::AnyElement = match active_tab {
+            SettingsTab::General => self
+                .general
+                .as_ref()
+                .map(|v| v.clone().into_any_element())
+                .unwrap_or_else(|| div().into_any_element()),
             SettingsTab::Themes => self
                 .themes
                 .as_ref()
@@ -276,6 +307,11 @@ impl Render for SettingsModal {
                 .unwrap_or_else(|| div().into_any_element()),
             SettingsTab::Backup => self
                 .backup
+                .as_ref()
+                .map(|v| v.clone().into_any_element())
+                .unwrap_or_else(|| div().into_any_element()),
+            SettingsTab::Mcp => self
+                .mcp
                 .as_ref()
                 .map(|v| v.clone().into_any_element())
                 .unwrap_or_else(|| div().into_any_element()),

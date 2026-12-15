@@ -13,7 +13,7 @@ struct EmbeddedIcons;
 /// Embedded official Lucide SVG icons & app logo served to GPUI (`svg().path(...)` / `img(...)`).
 pub struct KerminalAssets;
 
-const LOGO_BYTES: &[u8] = include_bytes!("../assets/images/logo_250.png");
+pub const LOGO_BYTES: &[u8] = include_bytes!("../assets/images/logo_250.png");
 pub const FIRA_CODE_NERD_FONT: &[u8] =
     include_bytes!("../assets/fonts/FiraCodeNerdFont.ttf");
 

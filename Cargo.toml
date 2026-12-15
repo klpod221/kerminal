@@ -4,6 +4,7 @@ members = [
     "crates/kerminal-core",
     "crates/kerminal-ui",
     "crates/kerminal-term",
+    "crates/kerminal-mcp",
     "crates/kerminal-app",
     "xtask",
 ]

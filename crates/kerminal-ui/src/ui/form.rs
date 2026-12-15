@@ -118,6 +118,42 @@ pub fn checkbox(
         )
 }
 
+/// Pill-style on/off toggle switch.
+pub fn toggle_switch(
+    id: impl Into<SharedString>,
+    checked: bool,
+    on_toggle: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id.into())
+        .flex_shrink_0()
+        .w(px(36.0))
+        .h(px(20.0))
+        .p(px(2.0))
+        .rounded_full()
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .bg(if checked {
+            rgb(ACCENT_BLUE)
+        } else {
+            rgb(BORDER_GRAY_700)
+        })
+        .when(checked, |el| el.justify_end())
+        .when(!checked, |el| el.justify_start())
+        .child(
+            div()
+                .w(px(16.0))
+                .h(px(16.0))
+                .rounded_full()
+                .bg(gpui::rgb(0xffffff)),
+        )
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            on_toggle(window, cx);
+            cx.stop_propagation();
+        })
+}
+
 pub fn alert_box(kind: AlertKind, text: impl Into<String>) -> impl IntoElement {
     let (bg, border, icon_name, icon_col, text_col) = match kind {
         AlertKind::Error => (

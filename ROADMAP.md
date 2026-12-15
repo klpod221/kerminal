@@ -54,8 +54,8 @@ Leveling up keyboard ergonomics, SSH resilience, and desktop integration.
 
 Extending Kerminal for modern AI-assisted workflows and everyday server operations.
 
-- [ ] **Dual-mode MCP Server (`kerminal-mcp`)**: Support both headless `stdio` and local Streamable HTTP so external AI coding agents can safely interact with PTY, SSH, and SFTP sessions
-- [ ] **Built-in AI Agent Panel**: Dock Claude Code, Codex, or custom CLI agents alongside the active terminal with bound session context
+- [x] **Dual-mode MCP Server (`kerminal-mcp`)**: Support both headless `stdio` and local Streamable HTTP so external AI coding agents can safely interact with PTY, SSH, and SFTP sessions
+- [ ] **Built-in AI Agent Panel**: Dock Claude Code, Codex, Antigravity or custom CLI agents alongside the active terminal with bound session context
 - [ ] **Telnet & Serial port support**: Native Telnet and Serial console sessions with a dedicated serial control toolbar for network and embedded workflows
 - [ ] **ZMODEM (`rz` / `sz`)**: Upload and download files directly inside SSH sessions
 - [ ] **Lightweight SSH Server Monitor**: Compact sidebar/drawer panel for CPU, memory, disk usage, and running processes

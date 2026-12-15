@@ -30,28 +30,52 @@ impl SyncManagerModal {
             .flex()
             .flex_col()
             .gap_4()
-            .child(checkbox(
-                "sync-set-active",
-                "Enable Multi-Device Sync",
-                self.sync_active,
-                move |_, cx| {
-                    ent_act.update(cx, |this, cx| {
-                        this.sync_active = !this.sync_active;
-                        cx.notify();
-                    });
-                },
-            ))
-            .child(checkbox(
-                "sync-set-auto",
-                "Enable Automatic Background Sync",
-                self.auto_sync_enabled,
-                move |_, cx| {
-                    ent_auto.update(cx, |this, cx| {
-                        this.auto_sync_enabled = !this.auto_sync_enabled;
-                        cx.notify();
-                    });
-                },
-            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(TEXT_SECONDARY))
+                            .child("Enable Multi-Device Sync"),
+                    )
+                    .child(crate::ui::toggle_switch(
+                        "sync-set-active",
+                        self.sync_active,
+                        move |_, cx| {
+                            ent_act.update(cx, |this, cx| {
+                                this.sync_active = !this.sync_active;
+                                cx.notify();
+                            });
+                        },
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(TEXT_SECONDARY))
+                            .child("Enable Automatic Background Sync"),
+                    )
+                    .child(crate::ui::toggle_switch(
+                        "sync-set-auto",
+                        self.auto_sync_enabled,
+                        move |_, cx| {
+                            ent_auto.update(cx, |this, cx| {
+                                this.auto_sync_enabled = !this.auto_sync_enabled;
+                                cx.notify();
+                            });
+                        },
+                    )),
+            )
             .child(div().w(px(220.0)).child(form_field(
                 "Sync Interval (minutes)",
                 self.interval_input.clone(),

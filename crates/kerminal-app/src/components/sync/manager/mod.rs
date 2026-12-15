@@ -4,7 +4,7 @@
 use crate::state::{app_store, ActiveModal, ToastKind};
 use crate::theme::ui_tokens::*;
 use crate::ui::{
-    alert_box, checkbox, confirm_delete_button, empty_state, form_field, icon, select_field,
+    alert_box, confirm_delete_button, empty_state, form_field, icon, select_field,
     AlertKind, Badge, Button, SelectOption, TextInput,
 };
 use gpui::prelude::FluentBuilder;

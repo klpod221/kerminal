@@ -4,7 +4,8 @@
 use crate::state::{app_store, ActiveModal, ToastKind};
 use crate::theme::ui_tokens::*;
 use crate::ui::{
-    chip, form_field, icon, select_field, Badge, Button, SelectOption, TextInput, TextInputAction,
+    form_field, icon, select_field, toggle_switch, Badge, Button, SelectOption, TextInput,
+    TextInputAction,
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -186,13 +187,8 @@ impl Render for MasterPasswordSettingsModal {
                                             }),
                                     ),
                             )
-                            .child(chip(
+                            .child(toggle_switch(
                                 "mp-auto-unlock-toggle",
-                                if self.auto_unlock {
-                                    "Enabled"
-                                } else {
-                                    "Disabled"
-                                },
                                 self.auto_unlock,
                                 move |_, cx| {
                                     entity_toggle.update(cx, |this, cx| {

@@ -27,6 +27,11 @@ const ARCH_RULES: &[ArchRule] = &[
         crate_name: "kerminal-term",
         forbidden: &["kerminal-core", "kerminal-app"],
     },
+    ArchRule {
+        manifest: "crates/kerminal-mcp/Cargo.toml",
+        crate_name: "kerminal-mcp",
+        forbidden: &["gpui", "kerminal-ui", "kerminal-term", "kerminal-app"],
+    },
 ];
 
 fn find_forbidden_deps(toml_content: &str, forbidden: &[&str]) -> Vec<String> {
