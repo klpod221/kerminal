@@ -69,10 +69,11 @@ pub struct TerminalElement<V: EntityInputHandler + 'static> {
     on_resize: Arc<dyn Fn(u16, u16)>,
     cursor_bounds_out: Arc<Mutex<Option<Bounds<Pixels>>>>,
     grid_metrics_out: Arc<Mutex<GridMetrics>>,
-    hovered_link: Option<(usize, usize, usize)>,
+    hovered_link: Vec<(usize, usize, usize)>,
     vi_cursor: Option<(usize, usize)>,
     vi_selection: Option<((usize, usize), (usize, usize))>,
     keyword_highlighting: bool,
+    ime_preedit: Option<String>,
 }
 
 impl<V: EntityInputHandler + 'static> TerminalElement<V> {
@@ -87,7 +88,7 @@ impl<V: EntityInputHandler + 'static> TerminalElement<V> {
         on_resize: Arc<dyn Fn(u16, u16)>,
         cursor_bounds_out: Arc<Mutex<Option<Bounds<Pixels>>>>,
         grid_metrics_out: Arc<Mutex<GridMetrics>>,
-        hovered_link: Option<(usize, usize, usize)>,
+        hovered_link: Vec<(usize, usize, usize)>,
     ) -> Self {
         Self {
             session,
@@ -103,6 +104,7 @@ impl<V: EntityInputHandler + 'static> TerminalElement<V> {
             vi_cursor: None,
             vi_selection: None,
             keyword_highlighting: false,
+            ime_preedit: None,
         }
     }
 
@@ -120,6 +122,16 @@ impl<V: EntityInputHandler + 'static> TerminalElement<V> {
         self.keyword_highlighting = enabled;
         self
     }
+
+    pub fn with_ime_preedit(mut self, preedit: Option<String>) -> Self {
+        self.ime_preedit = preedit.filter(|s| !s.is_empty());
+        self
+    }
+}
+
+fn clamp_preedit_x(cursor_x: Pixels, preedit_w: Pixels, bounds: Bounds<Pixels>) -> Pixels {
+    let max_x = (bounds.origin.x + bounds.size.width - preedit_w).max(bounds.origin.x);
+    cursor_x.min(max_x)
 }
 
 impl<V: EntityInputHandler + 'static> IntoElement for TerminalElement<V> {
@@ -463,9 +475,10 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                         strikeout: flags.contains(Flags::STRIKEOUT),
                     };
 
-                    // Wide chars, PUA/Nerd Font symbols, or combining-mark cells render individually
+                    // Wide chars, PUA/Nerd Font symbols, non-ASCII (e.g. Vietnamese diacritics), or combining-mark cells render individually
                     if flags.contains(Flags::WIDE_CHAR)
                         || is_pua_or_symbol(cell_char)
+                        || !cell_char.is_ascii()
                         || zerowidth.is_some()
                     {
                         flush_active(&mut runs, &mut active_text, &mut active_style, active_start_col);
@@ -582,7 +595,7 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                 }
             }
 
-            if let Some((link_row, link_start, link_end)) = self.hovered_link {
+            for &(link_row, link_start, link_end) in &self.hovered_link {
                 if link_row == row_idx && link_end > link_start {
                     let x = bounds.origin.x + cell_width * (link_start as f32);
                     let w = cell_width * ((link_end - link_start) as f32);
@@ -668,31 +681,70 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
             } else {
                 cell_width
             };
-            let cursor_rect = Bounds::new(point(cx_pos, cy_pos), size(cursor_width, line_height));
-            *self.cursor_bounds_out.lock() = Some(cursor_rect);
 
-            let cursor_color = palette.cursor;
-            match snapshot.cursor_shape {
-                CursorShape::Hidden => {}
-                CursorShape::Beam => {
-                    window.paint_quad(fill(
-                        Bounds::new(point(cx_pos, cy_pos), size(px(2.0), line_height)),
-                        cursor_color,
-                    ));
-                }
-                CursorShape::Underline => {
-                    window.paint_quad(fill(
-                        Bounds::new(
-                            point(cx_pos, cy_pos + line_height - px(2.0)),
-                            size(cursor_width, px(2.0)),
-                        ),
-                        cursor_color,
-                    ));
-                }
-                CursorShape::Block | CursorShape::HollowBlock => {
-                    let mut color = cursor_color;
-                    color.a = if snapshot.is_focused_cursor { 0.45 } else { 0.25 };
-                    window.paint_quad(fill(cursor_rect, color));
+            if let Some(ref preedit) = self.ime_preedit {
+                let shaped = window.text_system().shape_line(
+                    SharedString::from(preedit.clone()),
+                    font_size,
+                    &[TextRun {
+                        len: preedit.len(),
+                        font: font(font_family.clone()),
+                        color: palette.foreground,
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                    }],
+                    None,
+                );
+                let preedit_w = shaped.width.max(cell_width);
+                let preedit_x = clamp_preedit_x(cx_pos, preedit_w, bounds);
+                let preedit_rect =
+                    Bounds::new(point(preedit_x, cy_pos), size(preedit_w, line_height));
+                *self.cursor_bounds_out.lock() = Some(preedit_rect);
+
+                window.paint_quad(fill(preedit_rect, palette.background));
+                let _ = shaped.paint(point(preedit_x, cy_pos), line_height, window, cx);
+                window.paint_quad(fill(
+                    Bounds::new(
+                        point(preedit_x, cy_pos + line_height - px(2.0)),
+                        size(preedit_w, px(1.5)),
+                    ),
+                    palette.cursor,
+                ));
+                let caret_x =
+                    (preedit_x + preedit_w).min(bounds.origin.x + bounds.size.width - px(1.5));
+                window.paint_quad(fill(
+                    Bounds::new(point(caret_x, cy_pos), size(px(1.5), line_height)),
+                    palette.cursor,
+                ));
+            } else {
+                let cursor_rect =
+                    Bounds::new(point(cx_pos, cy_pos), size(cursor_width, line_height));
+                *self.cursor_bounds_out.lock() = Some(cursor_rect);
+
+                let cursor_color = palette.cursor;
+                match snapshot.cursor_shape {
+                    CursorShape::Hidden => {}
+                    CursorShape::Beam => {
+                        window.paint_quad(fill(
+                            Bounds::new(point(cx_pos, cy_pos), size(px(2.0), line_height)),
+                            cursor_color,
+                        ));
+                    }
+                    CursorShape::Underline => {
+                        window.paint_quad(fill(
+                            Bounds::new(
+                                point(cx_pos, cy_pos + line_height - px(2.0)),
+                                size(cursor_width, px(2.0)),
+                            ),
+                            cursor_color,
+                        ));
+                    }
+                    CursorShape::Block | CursorShape::HollowBlock => {
+                        let mut color = cursor_color;
+                        color.a = if snapshot.is_focused_cursor { 0.45 } else { 0.25 };
+                        window.paint_quad(fill(cursor_rect, color));
+                    }
                 }
             }
         } else {
@@ -718,5 +770,13 @@ mod tests {
         assert_eq!(row, 0);
         assert_eq!(col, 79);
         assert_eq!(side, Side::Right);
+    }
+
+    #[test]
+    fn clamp_preedit_x_keeps_text_within_terminal_bounds() {
+        let bounds = Bounds::new(point(px(10.0), px(20.0)), size(px(200.0), px(100.0)));
+        assert_eq!(clamp_preedit_x(px(50.0), px(40.0), bounds), px(50.0));
+        assert_eq!(clamp_preedit_x(px(195.0), px(40.0), bounds), px(170.0));
+        assert_eq!(clamp_preedit_x(px(195.0), px(250.0), bounds), px(10.0));
     }
 }

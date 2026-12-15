@@ -46,6 +46,8 @@ pub struct AppShell {
     active_drawer: Option<(ActiveDrawer, AnyView)>,
     active_modal: Option<(ActiveModal, AnyView)>,
     pending_focus: Option<FocusHandle>,
+    agent_panel_width: f32,
+    resizing_agent_panel: bool,
 }
 
 impl AppShell {
@@ -247,6 +249,8 @@ impl AppShell {
             active_drawer: None,
             active_modal: None,
             pending_focus: initial_focus,
+            agent_panel_width: 460.0,
+            resizing_agent_panel: false,
         }
     }
 
@@ -347,40 +351,23 @@ impl Render for AppShell {
         let main_content = match active_view {
             ActiveView::Workspace => div()
                 .flex_1()
+                .min_w_0()
                 .min_h_0()
-                .size_full()
-                .flex()
-                .flex_row()
-                .child(
+                .h_full()
+                .child(self.panel_manager.clone()),
+            ActiveView::Sftp => {
+                if let Some(sftp) = &self.sftp_view {
                     div()
                         .flex_1()
                         .min_w_0()
                         .min_h_0()
                         .h_full()
-                        .child(self.panel_manager.clone()),
-                )
-                .when_some(agent_panel_view, |el, panel| {
-                    el.child(
-                        div()
-                            .w(px(460.0))
-                            .flex_shrink_0()
-                            .h_full()
-                            .border_l_1()
-                            .border_color(rgb(BORDER_GRAY_800))
-                            .child(panel),
-                    )
-                }),
-            ActiveView::Sftp => {
-                if let Some(sftp) = &self.sftp_view {
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .size_full()
                         .child(sftp.clone())
                 } else {
                     div()
                         .flex_1()
-                        .size_full()
+                        .min_w_0()
+                        .h_full()
                         .flex()
                         .items_center()
                         .justify_center()
@@ -391,6 +378,54 @@ impl Render for AppShell {
                 }
             }
         };
+
+        let workspace_with_sidecar = div()
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .flex()
+            .flex_row()
+            .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, window, cx| {
+                if this.resizing_agent_panel {
+                    let vp_w = f32::from(window.viewport_size().width);
+                    let next_w = (vp_w - f32::from(ev.position.x)).clamp(320.0, 900.0);
+                    if (this.agent_panel_width - next_w).abs() >= 1.0 {
+                        this.agent_panel_width = next_w;
+                        cx.notify();
+                    }
+                }
+            }))
+            .on_mouse_up(gpui::MouseButton::Left, cx.listener(|this, _, _, _| {
+                this.resizing_agent_panel = false;
+            }))
+            .child(main_content)
+            .when_some(agent_panel_view, |el, panel| {
+                let w = self.agent_panel_width;
+                el.child(
+                    div()
+                        .id("agent-sidecar-resizer")
+                        .w(px(4.0))
+                        .flex_shrink_0()
+                        .h_full()
+                        .bg(rgb(BORDER_GRAY_800))
+                        .hover(|s| s.bg(rgb(ACCENT_BLUE)))
+                        .cursor_col_resize()
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.resizing_agent_panel = true;
+                                cx.stop_propagation();
+                            }),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(w))
+                        .flex_shrink_0()
+                        .h_full()
+                        .child(panel),
+                )
+            });
 
         let context_menu = render_context_menu_overlay(window, cx);
 
@@ -413,7 +448,7 @@ impl Render for AppShell {
                         .w_full()
                         .flex()
                         .flex_col()
-                        .child(main_content)
+                        .child(workspace_with_sidecar)
                         .when_some(drawer_view, |inner, drawer| inner.child(drawer)),
                 )
             })

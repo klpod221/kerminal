@@ -575,6 +575,75 @@ impl TerminalSession {
         out
     }
 
+    /// Finds a URL at `(viewport_row, viewport_col)`, joining soft-wrapped (`WRAPLINE`) rows
+    /// so long URLs spanning multiple lines are underlined and opened in full.
+    pub fn find_wrapped_url_at(
+        &self,
+        viewport_row: usize,
+        viewport_col: usize,
+    ) -> Option<(Vec<(usize, usize, usize)>, String)> {
+        let term = self.term.lock();
+        let screen_lines = term.screen_lines();
+        let cols = term.columns();
+        if viewport_row >= screen_lines || cols == 0 {
+            return None;
+        }
+        let display_offset = term.grid().display_offset();
+        let row_wraps = |r: usize| -> bool {
+            let p = viewport_to_point(display_offset, Point::new(r, Column(cols - 1)));
+            term.grid()[p.line][Column(cols - 1)]
+                .flags
+                .contains(alacritty_terminal::term::cell::Flags::WRAPLINE)
+        };
+
+        let mut start_row = viewport_row;
+        while start_row > 0 && row_wraps(start_row - 1) {
+            start_row -= 1;
+        }
+
+        let mut full_text = String::new();
+        let mut r = start_row;
+        loop {
+            let p = viewport_to_point(display_offset, Point::new(r, Column(0)));
+            let grid_row = &term.grid()[p.line];
+            for col in 0..cols {
+                let c = grid_row[Column(col)].c;
+                full_text.push(if c == '\0' { ' ' } else { c });
+            }
+            if !row_wraps(r) || r + 1 >= screen_lines {
+                break;
+            }
+            r += 1;
+        }
+
+        let logical_col = (viewport_row - start_row) * cols + viewport_col.min(cols - 1);
+        let found = crate::links::find_url_at_col(&full_text, logical_col)?;
+        if found.end_col <= found.start_col {
+            return None;
+        }
+
+        let first_r = found.start_col / cols;
+        let last_r = (found.end_col - 1) / cols;
+        let mut spans = Vec::with_capacity(last_r - first_r + 1);
+        for r_off in first_r..=last_r {
+            let row = start_row + r_off;
+            if row >= screen_lines {
+                break;
+            }
+            let row_base = r_off * cols;
+            let row_start = found.start_col.saturating_sub(row_base);
+            let row_end = (found.end_col - row_base).min(cols);
+            if row_end > row_start {
+                spans.push((row, row_start, row_end));
+            }
+        }
+        if spans.is_empty() {
+            None
+        } else {
+            Some((spans, found.url))
+        }
+    }
+
     /// Scrolls the viewport to the previous OSC 133 prompt line, if any.
     pub fn jump_to_prev_prompt(&self) -> bool {
         let mut term = self.term.lock();
@@ -778,5 +847,22 @@ mod tests {
         let session = TerminalSession::new(80, 24, tx, Arc::new(|_| {}));
         assert_eq!(session.line_text_at(24), "");
         assert_eq!(session.line_text_at(999), "");
+    }
+
+    #[test]
+    fn find_wrapped_url_at_spans_multiple_wrapped_rows() {
+        let (tx, _rx) = async_channel::unbounded();
+        let session = TerminalSession::new(40, 10, tx, Arc::new(|_| {}));
+        let url = "https://claude.ai/oauth/authorize?z=u2WTyGJwhAkbVfSe8SnNHLfHyAyY4zrTh2m3MNYGRUs";
+        session.advance_bytes(url.as_bytes());
+
+        let (spans_r0, found_r0) = session.find_wrapped_url_at(0, 10).expect("row 0 url");
+        assert_eq!(found_r0, url);
+        assert!(spans_r0.len() >= 2);
+        assert_eq!(spans_r0[0], (0, 0, 40));
+
+        let (spans_r1, found_r1) = session.find_wrapped_url_at(1, 5).expect("row 1 url");
+        assert_eq!(found_r1, url);
+        assert_eq!(spans_r1, spans_r0);
     }
 }

@@ -4,8 +4,8 @@
 use crate::protocol::{McpContext, ToolCallResult, ToolDefinition};
 use crate::tools::parse_args;
 use kerminal_core::models::terminal::{
-    CreateTerminalRequest, LocalConfig, ResizeTerminalRequest, TerminalConfig, TerminalType,
-    WriteTerminalRequest,
+    CreateTerminalRequest, LocalConfig, ResizeTerminalRequest, TerminalConfig, TerminalInfo,
+    TerminalType, WriteTerminalRequest,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -164,6 +164,31 @@ pub fn definitions() -> Vec<ToolDefinition> {
     ]
 }
 
+fn is_internal_agent_terminal(info: &TerminalInfo) -> bool {
+    info.config
+        .local_config
+        .as_ref()
+        .is_some_and(|cfg| cfg.internal_agent)
+}
+
+async fn ensure_mcp_accessible(
+    ctx: &McpContext,
+    terminal_id: &str,
+) -> Result<(), ToolCallResult> {
+    match ctx
+        .app_state
+        .terminal_manager
+        .get_terminal_info(terminal_id.to_string())
+        .await
+    {
+        Ok(info) if is_internal_agent_terminal(&info) => Err(ToolCallResult::err(format!(
+            "Terminal not found: {terminal_id}"
+        ))),
+        Ok(_) => Ok(()),
+        Err(e) => Err(ToolCallResult::err(format!("Terminal not found: {e}"))),
+    }
+}
+
 pub async fn list(ctx: &McpContext, args: Value) -> ToolCallResult {
     if let Err(e) = parse_args::<EmptyArgs>(args) {
         return e;
@@ -172,6 +197,7 @@ pub async fn list(ctx: &McpContext, args: Value) -> ToolCallResult {
         Ok(list) => {
             let items: Vec<Value> = list
                 .into_iter()
+                .filter(|t| !is_internal_agent_terminal(t))
                 .map(|t| {
                     json!({
                         "terminalId": t.id,
@@ -208,6 +234,8 @@ pub async fn create(ctx: &McpContext, args: Value) -> ToolCallResult {
                         working_dir: args.working_dir,
                         env_vars: args.env,
                         command: args.command,
+                        exit_on_command_end: false,
+                        internal_agent: false,
                     }),
                     ssh_profile_id: None,
                     ssh_config_host: None,
@@ -259,6 +287,10 @@ pub async fn write(ctx: &McpContext, args: Value) -> ToolCallResult {
         Err(e) => return e,
     };
 
+    if let Err(e) = ensure_mcp_accessible(ctx, &args.terminal_id).await {
+        return e;
+    }
+
     if let Err(e) = ctx
         .app_state
         .terminal_manager
@@ -296,13 +328,8 @@ pub async fn snapshot(ctx: &McpContext, args: Value) -> ToolCallResult {
         Err(e) => return e,
     };
 
-    if let Err(e) = ctx
-        .app_state
-        .terminal_manager
-        .get_terminal_info(args.terminal_id.clone())
-        .await
-    {
-        return ToolCallResult::err(format!("Terminal not found: {e}"));
+    if let Err(e) = ensure_mcp_accessible(ctx, &args.terminal_id).await {
+        return e;
     }
 
     let max_bytes = args
@@ -327,6 +354,10 @@ pub async fn resize(ctx: &McpContext, args: Value) -> ToolCallResult {
     };
     if args.cols < 2 || args.rows < 1 {
         return ToolCallResult::err("cols must be >= 2 and rows must be >= 1");
+    }
+
+    if let Err(e) = ensure_mcp_accessible(ctx, &args.terminal_id).await {
+        return e;
     }
 
     match ctx
@@ -355,6 +386,10 @@ pub async fn close(ctx: &McpContext, args: Value) -> ToolCallResult {
         Err(e) => return e,
     };
 
+    if let Err(e) = ensure_mcp_accessible(ctx, &args.terminal_id).await {
+        return e;
+    }
+
     match ctx
         .app_state
         .terminal_manager
@@ -369,5 +404,64 @@ pub async fn close(ctx: &McpContext, args: Value) -> ToolCallResult {
             }))
         }
         Err(e) => ToolCallResult::err(format!("Failed to close terminal: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_internal_agent_terminal;
+    use chrono::Utc;
+    use kerminal_core::models::terminal::{
+        LocalConfig, TerminalConfig, TerminalInfo, TerminalState, TerminalType,
+    };
+
+    fn make_terminal_info(
+        terminal_type: TerminalType,
+        local_config: Option<LocalConfig>,
+        title: Option<&str>,
+    ) -> TerminalInfo {
+        TerminalInfo {
+            id: "term-1".to_string(),
+            config: TerminalConfig {
+                terminal_type,
+                local_config,
+                ssh_profile_id: None,
+                terminal_profile_id: None,
+                ssh_config_host: None,
+                ssh_config_password: None,
+            },
+            state: TerminalState::Connected,
+            created_at: Utc::now(),
+            title: title.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn internal_agent_flag_identifies_sidecar_only() {
+        let sidecar = make_terminal_info(
+            TerminalType::Local,
+            Some(LocalConfig {
+                command: Some("agy".to_string()),
+                exit_on_command_end: true,
+                internal_agent: true,
+                ..Default::default()
+            }),
+            Some("AI: Antigravity CLI"),
+        );
+        assert!(is_internal_agent_terminal(&sidecar));
+
+        let user_running_agy = make_terminal_info(
+            TerminalType::Local,
+            Some(LocalConfig {
+                command: Some("agy".to_string()),
+                internal_agent: false,
+                ..Default::default()
+            }),
+            Some("AI: Antigravity CLI"),
+        );
+        assert!(!is_internal_agent_terminal(&user_running_agy));
+
+        let ssh_terminal = make_terminal_info(TerminalType::SSH, None, Some("prod-server"));
+        assert!(!is_internal_agent_terminal(&ssh_terminal));
     }
 }

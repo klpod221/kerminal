@@ -15,14 +15,17 @@ pub enum TerminalType {
 }
 
 /// Configuration for local terminal
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-#[derive(Default)]
 pub struct LocalConfig {
     pub shell: Option<String>,
     pub working_dir: Option<String>,
     pub env_vars: Option<HashMap<String, String>>,
     pub command: Option<String>,
+    #[serde(default)]
+    pub exit_on_command_end: bool,
+    #[serde(default)]
+    pub internal_agent: bool,
 }
 
 /// Terminal configuration that can be either Local or SSH with profile ID

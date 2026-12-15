@@ -250,7 +250,7 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                     cx,
                 ))
                 .child(
-                    Button::icon_only("top-ai-agent", "cpu")
+                    Button::icon_only("top-ai-agent", "bot")
                         .active(agent_panel_open)
                         .on_click(move |_, cx| {
                             store_agent.update(cx, |s, cx| s.toggle_agent_panel(cx));

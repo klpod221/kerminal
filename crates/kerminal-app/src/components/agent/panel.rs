@@ -2,38 +2,69 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::providers::{
-    probe_installed_providers, AgentPanelSettings, AgentProvider, AI_AGENT_SETTINGS_KEY,
+    probe_installed_providers, AgentPanelSettings, AgentProvider, AgentSessionRecord,
+    AI_AGENT_SESSIONS_KEY, AI_AGENT_SETTINGS_KEY,
 };
 use crate::components::terminal::TerminalView;
-use crate::state::{app_store, ToastKind};
+use crate::state::{app_store, SettingsTab, ToastKind};
 use crate::terminal::session::{PtyWriteCallback, TerminalSession};
 use crate::theme::ui_tokens::*;
-use crate::ui::{chip, form_field, icon, Badge, Button, TextInput, TextInputAction};
+use crate::ui::{
+    context_menu_store, form_field, icon, Button, ContextMenuItem, TextInput, TextInputAction,
+};
 use crate::workspace::workspace_store;
+use alacritty_terminal::term::TermMode;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight, IntoElement,
-    ParentElement, Render, Styled, Window,
+    div, px, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, Window,
 };
 use kerminal_core::models::terminal::{
-    CreateTerminalRequest, LocalConfig, TerminalConfig, TerminalType, WriteTerminalRequest,
+    CreateTerminalRequest, LocalConfig, TerminalConfig, TerminalState, TerminalType,
+    WriteTerminalRequest,
 };
 use kerminal_mcp::McpRuntimeState;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 const AGENT_CONTEXT_MAX_BYTES: usize = 4096;
+const MAX_STORED_SESSIONS: usize = 30;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContextMode {
+    Smart,
+    Selection,
+    LastOutput,
+    Screen,
+}
 
 pub struct AiAgentPanel {
     provider: AgentProvider,
+    auto_connect_mcp: bool,
     custom_cmd_input: Entity<TextInput>,
     installed: Vec<(AgentProvider, bool)>,
+    sessions: Vec<AgentSessionRecord>,
+    filter_current_tab: bool,
+    renaming_session_id: Option<String>,
+    rename_input: Entity<TextInput>,
     agent_terminal_id: Option<String>,
     agent_session: Option<Arc<TerminalSession>>,
     agent_view: Option<Entity<TerminalView>>,
+    temp_mcp_config: Option<PathBuf>,
     launching: bool,
+    pending_focus_agent: bool,
     error: Option<String>,
     focus_handle: FocusHandle,
+}
+
+impl Drop for AiAgentPanel {
+    fn drop(&mut self) {
+        if let Some(path) = self.temp_mcp_config.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 impl AiAgentPanel {
@@ -44,12 +75,13 @@ impl AiAgentPanel {
         let ws = workspace_store(cx);
         cx.observe(&ws, |_, _, cx| cx.notify()).detach();
 
-        let saved: AgentPanelSettings = store
-            .read(cx)
-            .app_state
-            .settings_store
-            .get(AI_AGENT_SETTINGS_KEY)
-            .unwrap_or_default();
+        let (saved, sessions): (AgentPanelSettings, Vec<AgentSessionRecord>) = {
+            let ss = &store.read(cx).app_state.settings_store;
+            (
+                ss.get(AI_AGENT_SETTINGS_KEY).unwrap_or_default(),
+                ss.get(AI_AGENT_SESSIONS_KEY).unwrap_or_default(),
+            )
+        };
 
         let self_weak = cx.entity().downgrade();
         let custom_cmd_input = cx.new(|cx| {
@@ -68,14 +100,39 @@ impl AiAgentPanel {
             input
         });
 
+        let rename_weak = cx.entity().downgrade();
+        let rename_input = cx.new(|cx| {
+            TextInput::new("Session name", cx).with_on_event(move |action, _, app| match action {
+                TextInputAction::Submit(_) => {
+                    let _ = rename_weak.update(app, |this, cx| {
+                        this.commit_rename(cx);
+                    });
+                }
+                TextInputAction::Escape => {
+                    let _ = rename_weak.update(app, |this, cx| {
+                        this.renaming_session_id = None;
+                        cx.notify();
+                    });
+                }
+                _ => {}
+            })
+        });
+
         Self {
             provider: saved.provider,
+            auto_connect_mcp: saved.auto_connect_mcp,
             custom_cmd_input,
             installed: probe_installed_providers(),
+            sessions,
+            filter_current_tab: false,
+            renaming_session_id: None,
+            rename_input,
             agent_terminal_id: None,
             agent_session: None,
             agent_view: None,
+            temp_mcp_config: None,
             launching: false,
+            pending_focus_agent: false,
             error: None,
             focus_handle: cx.focus_handle(),
         }
@@ -85,6 +142,7 @@ impl AiAgentPanel {
         let settings = AgentPanelSettings {
             provider: self.provider,
             custom_command: self.custom_cmd_input.read(cx).value().to_string(),
+            auto_connect_mcp: self.auto_connect_mcp,
         };
         let _ = app_store(cx)
             .read(cx)
@@ -93,15 +151,95 @@ impl AiAgentPanel {
             .set(AI_AGENT_SETTINGS_KEY, &settings);
     }
 
+    fn save_sessions(&self, cx: &App) {
+        let _ = app_store(cx)
+            .read(cx)
+            .app_state
+            .settings_store
+            .set(AI_AGENT_SESSIONS_KEY, &self.sessions);
+    }
+
+    fn record_session(
+        &mut self,
+        provider: AgentProvider,
+        bound_title: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let now = chrono::Utc::now().timestamp();
+        let id = format!("agent-{now}-{}", std::process::id());
+        let title = if bound_title.is_empty() {
+            format!("{} Session", provider.label())
+        } else {
+            format!("{} · {bound_title}", provider.label())
+        };
+        self.sessions.insert(
+            0,
+            AgentSessionRecord {
+                id,
+                title,
+                provider,
+                bound_title: bound_title.to_string(),
+                created_at: now,
+            },
+        );
+        self.sessions.truncate(MAX_STORED_SESSIONS);
+        self.save_sessions(cx);
+    }
+
+    fn start_rename(&mut self, id: String, current_title: String, cx: &mut Context<Self>) {
+        self.rename_input
+            .update(cx, |inp, cx| inp.set_value(current_title, cx));
+        self.renaming_session_id = Some(id);
+        cx.notify();
+    }
+
+    fn commit_rename(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.renaming_session_id.take() else {
+            return;
+        };
+        let next_title = self.rename_input.read(cx).value().trim().to_string();
+        if !next_title.is_empty() {
+            if let Some(item) = self.sessions.iter_mut().find(|s| s.id == id) {
+                item.title = next_title;
+            }
+            self.save_sessions(cx);
+        }
+        cx.notify();
+    }
+
+    fn delete_session(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.sessions.retain(|s| s.id != id);
+        if self.renaming_session_id.as_deref() == Some(id) {
+            self.renaming_session_id = None;
+        }
+        self.save_sessions(cx);
+        cx.notify();
+    }
+
     pub fn launch_agent(&mut self, cx: &mut Context<Self>) {
+        self.launch_agent_with_options(false, cx);
+    }
+
+    pub fn launch_agent_with_options(&mut self, resume: bool, cx: &mut Context<Self>) {
         if self.launching || self.agent_terminal_id.is_some() {
             return;
         }
-        let command = match self.provider {
-            AgentProvider::Custom => self.custom_cmd_input.read(cx).value().trim().to_string(),
-            p => p.default_command().to_string(),
-        };
-        if command.is_empty() {
+        if let Some(bin) = self.provider.binary() {
+            let installed = self
+                .installed
+                .iter()
+                .find(|(p, _)| *p == self.provider)
+                .is_some_and(|(_, ok)| *ok);
+            if !installed {
+                self.error = Some(format!(
+                    "'{bin}' was not found in PATH. Install it or choose Custom."
+                ));
+                cx.notify();
+                return;
+            }
+        }
+        let custom_cmd = self.custom_cmd_input.read(cx).value().trim().to_string();
+        if self.provider == AgentProvider::Custom && custom_cmd.is_empty() {
             self.error = Some("Enter a custom CLI command first.".to_string());
             cx.notify();
             return;
@@ -123,49 +261,87 @@ impl AiAgentPanel {
         };
 
         let mut env_vars = HashMap::new();
-        if let Some((bound_tid, bound_title)) = workspace_store(cx).read(cx).active_bound_terminal()
-        {
-            env_vars.insert("KERMINAL_BOUND_TERMINAL_ID".to_string(), bound_tid);
-            env_vars.insert("KERMINAL_BOUND_TERMINAL_TITLE".to_string(), bound_title);
-        }
-        let mcp_snap = mcp_ctrl.snapshot();
-        if mcp_snap.state == McpRuntimeState::Running {
-            if let Some(endpoint) = mcp_snap.endpoint {
-                env_vars.insert("KERMINAL_MCP_URL".to_string(), endpoint);
+        let bound_title_for_record =
+            if let Some((bound_tid, bound_title)) = workspace_store(cx).read(cx).active_bound_terminal()
+            {
+                env_vars.insert("KERMINAL_BOUND_TERMINAL_ID".to_string(), bound_tid);
                 env_vars.insert(
-                    "KERMINAL_MCP_TOKEN".to_string(),
-                    mcp_ctrl.access_token_plain(),
+                    "KERMINAL_BOUND_TERMINAL_TITLE".to_string(),
+                    bound_title.clone(),
                 );
-            }
-        }
+                bound_title
+            } else {
+                String::new()
+            };
 
-        let title = format!("AI: {}", self.provider.label());
-        let req = CreateTerminalRequest {
-            config: TerminalConfig {
-                terminal_type: TerminalType::Local,
-                local_config: Some(LocalConfig {
-                    shell: None,
-                    working_dir: None,
-                    env_vars: Some(env_vars),
-                    command: Some(command),
-                }),
-                ssh_profile_id: None,
-                ssh_config_host: None,
-                ssh_config_password: None,
-                terminal_profile_id: None,
-            },
-            title: Some(title),
-        };
-
-        let (tx, rx) = async_channel::bounded::<Result<String, String>>(1);
+        let provider = self.provider;
+        let auto_connect_mcp = self.auto_connect_mcp;
+        let title = format!("AI: {}", provider.label());
+        let (tx, rx) = async_channel::bounded::<Result<(String, Option<PathBuf>), String>>(1);
         let tm = app_state.terminal_manager.clone();
         let em = emitter.clone();
+
         tokio_rt.spawn(async move {
-            let res = tm
-                .create_terminal(req, Some(em))
-                .await
-                .map(|r| r.terminal_id)
-                .map_err(|e| e.to_string());
+            if auto_connect_mcp && mcp_ctrl.snapshot().state != McpRuntimeState::Running {
+                let _ = mcp_ctrl.set_enabled(true).await;
+            }
+            let mcp_snap = mcp_ctrl.snapshot();
+            let (mcp_url, mcp_token) = if mcp_snap.state == McpRuntimeState::Running {
+                let url = mcp_snap.endpoint;
+                let tok = url.as_ref().map(|_| mcp_ctrl.access_token_plain());
+                (url, tok)
+            } else {
+                (None, None)
+            };
+
+            if let Some(ref url) = mcp_url {
+                env_vars.insert("KERMINAL_MCP_URL".to_string(), url.clone());
+            }
+            if let Some(ref tok) = mcp_token {
+                env_vars.insert("KERMINAL_MCP_TOKEN".to_string(), tok.clone());
+            }
+
+            let (command, temp_cfg) = match provider.build_launch_command(
+                &custom_cmd,
+                mcp_url.as_deref(),
+                mcp_token.as_deref(),
+                resume,
+            ) {
+                Ok(v) => v,
+                Err(e) => {
+                    let _ = tx.send(Err(e)).await;
+                    return;
+                }
+            };
+
+            let req = CreateTerminalRequest {
+                config: TerminalConfig {
+                    terminal_type: TerminalType::Local,
+                    local_config: Some(LocalConfig {
+                        shell: None,
+                        working_dir: None,
+                        env_vars: Some(env_vars),
+                        command: Some(command),
+                        exit_on_command_end: true,
+                        internal_agent: true,
+                    }),
+                    ssh_profile_id: None,
+                    ssh_config_host: None,
+                    ssh_config_password: None,
+                    terminal_profile_id: None,
+                },
+                title: Some(title),
+            };
+
+            let res = match tm.create_terminal(req, Some(em)).await {
+                Ok(r) => Ok((r.terminal_id, temp_cfg)),
+                Err(e) => {
+                    if let Some(p) = temp_cfg {
+                        let _ = std::fs::remove_file(p);
+                    }
+                    Err(e.to_string())
+                }
+            };
             let _ = tx.send(res).await;
         });
 
@@ -178,7 +354,24 @@ impl AiAgentPanel {
                 let _ = this.update(cx, |panel, cx| {
                     panel.launching = false;
                     match res {
-                        Ok(tid) => {
+                        Ok((tid, temp_cfg)) => {
+                            if let Some(old) =
+                                panel.temp_mcp_config.replace(temp_cfg.unwrap_or_default())
+                            {
+                                if !old.as_os_str().is_empty() {
+                                    let _ = std::fs::remove_file(old);
+                                }
+                            }
+                            if panel
+                                .temp_mcp_config
+                                .as_ref()
+                                .is_some_and(|p| p.as_os_str().is_empty())
+                            {
+                                panel.temp_mcp_config = None;
+                            }
+                            if !resume {
+                                panel.record_session(provider, &bound_title_for_record, cx);
+                            }
                             panel.attach_terminal(&tid, cx);
                         }
                         Err(e) => {
@@ -219,6 +412,13 @@ impl AiAgentPanel {
         let session = TerminalSession::new(80, 24, wakeup_tx, pty_write_cb);
         emitter.register_session(terminal_id.to_string(), session.clone());
 
+        let buffered = emitter
+            .mcp_output_buffer()
+            .snapshot(terminal_id, 65536, false);
+        if !buffered.is_empty() {
+            session.advance_bytes(buffered.as_bytes());
+        }
+
         let tid_owned = terminal_id.to_string();
         let view = cx.new(|cx| {
             TerminalView::new(
@@ -230,11 +430,51 @@ impl AiAgentPanel {
                 wakeup_rx,
                 cx,
             )
+            .with_standalone(true)
         });
 
         self.agent_terminal_id = Some(terminal_id.to_string());
         self.agent_session = Some(session);
         self.agent_view = Some(view);
+        self.pending_focus_agent = true;
+
+        let tm_watch = app_state.terminal_manager.clone();
+        let tid_watch = terminal_id.to_string();
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(500))
+                .await;
+            let still_alive = cx
+                .update(|cx| {
+                    this.read_with(cx, |p, _| p.agent_terminal_id.as_deref() == Some(&tid_watch))
+                        .unwrap_or(false)
+                })
+                .unwrap_or(false);
+            if !still_alive {
+                break;
+            }
+            let ended = match tm_watch.get_terminal_info(tid_watch.clone()).await {
+                Ok(info) => matches!(
+                    info.state,
+                    TerminalState::Disconnected | TerminalState::Error(_)
+                ),
+                Err(_) => true,
+            };
+            if ended {
+                let _ = cx.update(|cx| {
+                    let _ = this.update(cx, |panel, cx| {
+                        if panel.agent_terminal_id.as_deref() == Some(&tid_watch) {
+                            panel.stop_agent(cx);
+                            app_store(cx).update(cx, |s, cx| {
+                                s.push_toast(ToastKind::Info, "AI Agent session ended", cx);
+                            });
+                        }
+                    });
+                });
+                break;
+            }
+        })
+        .detach();
     }
 
     pub fn stop_agent(&mut self, cx: &mut Context<Self>) {
@@ -243,6 +483,9 @@ impl AiAgentPanel {
         };
         self.agent_session = None;
         self.agent_view = None;
+        if let Some(path) = self.temp_mcp_config.take() {
+            let _ = std::fs::remove_file(path);
+        }
 
         let (emitter, tm, rt) = {
             let s = app_store(cx).read(cx);
@@ -259,11 +502,12 @@ impl AiAgentPanel {
         cx.notify();
     }
 
-    pub fn send_bound_context(&mut self, cx: &mut Context<Self>) {
+    pub fn send_bound_context(&mut self, mode: ContextMode, cx: &mut Context<Self>) {
         let Some(agent_tid) = self.agent_terminal_id.clone() else {
             return;
         };
-        let Some((bound_tid, bound_title)) = workspace_store(cx).read(cx).active_bound_terminal()
+        let Some((bound_tid, bound_title, bound_view)) =
+            workspace_store(cx).read(cx).active_bound_terminal_view()
         else {
             app_store(cx).update(cx, |s, cx| {
                 s.push_toast(ToastKind::Info, "No active terminal tab to capture", cx);
@@ -279,16 +523,70 @@ impl AiAgentPanel {
                 s.tokio_rt.clone(),
             )
         };
-        let snapshot = emitter
-            .mcp_output_buffer()
-            .snapshot(&bound_tid, AGENT_CONTEXT_MAX_BYTES, true);
 
-        let payload = if snapshot.trim().is_empty() {
+        let (source_label, content) = match mode {
+            ContextMode::Selection => (
+                "selection",
+                bound_view.read(cx).selected_text().unwrap_or_default(),
+            ),
+            ContextMode::LastOutput => (
+                "last command output",
+                bound_view
+                    .read(cx)
+                    .last_command_output()
+                    .unwrap_or_default(),
+            ),
+            ContextMode::Screen => (
+                "screen snapshot",
+                emitter
+                    .mcp_output_buffer()
+                    .snapshot(&bound_tid, AGENT_CONTEXT_MAX_BYTES, true),
+            ),
+            ContextMode::Smart => {
+                if let Some(sel) = bound_view.read(cx).selected_text() {
+                    ("selection", sel)
+                } else if let Some(last) = bound_view.read(cx).last_command_output() {
+                    ("last command output", last)
+                } else {
+                    (
+                        "screen snapshot",
+                        emitter.mcp_output_buffer().snapshot(
+                            &bound_tid,
+                            AGENT_CONTEXT_MAX_BYTES,
+                            true,
+                        ),
+                    )
+                }
+            }
+        };
+
+        if content.trim().is_empty() && mode != ContextMode::Smart {
+            app_store(cx).update(cx, |s, cx| {
+                s.push_toast(
+                    ToastKind::Info,
+                    format!("No {source_label} available in '{bound_title}'"),
+                    cx,
+                );
+            });
+            return;
+        }
+
+        let body = if content.trim().is_empty() {
             format!("[Kerminal Bound Terminal: {bound_title} (id: {bound_tid}) — no recent output]\n")
         } else {
             format!(
-                "[Kerminal Bound Terminal: {bound_title} (id: {bound_tid})]\n```\n{snapshot}\n```\n"
+                "[Kerminal Bound Terminal: {bound_title} (id: {bound_tid}) | {source_label}]\n```\n{content}\n```\n"
             )
+        };
+
+        let bracketed = self
+            .agent_session
+            .as_ref()
+            .is_some_and(|s| s.mode().contains(TermMode::BRACKETED_PASTE));
+        let payload = if bracketed {
+            format!("\x1b[200~{body}\x1b[201~")
+        } else {
+            body
         };
 
         rt.spawn(async move {
@@ -300,14 +598,27 @@ impl AiAgentPanel {
                 .await;
         });
 
+        self.pending_focus_agent = true;
+        cx.notify();
+
         app_store(cx).update(cx, |s, cx| {
             s.push_toast(
                 ToastKind::Success,
-                format!("Sent context from '{bound_title}' to AI Agent"),
+                format!("Sent {source_label} from '{bound_title}' to AI Agent"),
                 cx,
             );
         });
     }
+}
+
+fn format_session_time(ts: i64) -> String {
+    chrono::DateTime::from_timestamp(ts, 0)
+        .map(|dt| {
+            dt.with_timezone(&chrono::Local)
+                .format("%m/%d %H:%M")
+                .to_string()
+        })
+        .unwrap_or_default()
 }
 
 impl Focusable for AiAgentPanel {
@@ -321,7 +632,14 @@ impl Focusable for AiAgentPanel {
 }
 
 impl Render for AiAgentPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.pending_focus_agent {
+            self.pending_focus_agent = false;
+            if let Some(view) = &self.agent_view {
+                window.focus(&view.read(cx).focus_handle(cx));
+            }
+        }
+
         let bound = workspace_store(cx).read(cx).active_bound_terminal();
         let is_running = self.agent_view.is_some();
         let mcp_running = app_store(cx)
@@ -332,9 +650,14 @@ impl Render for AiAgentPanel {
             == McpRuntimeState::Running;
 
         let ent_send = cx.entity().clone();
+        let ent_send_menu = cx.entity().clone();
         let ent_stop = cx.entity().clone();
         let ent_launch = cx.entity().clone();
         let ent_refresh = cx.entity().clone();
+        let ent_mcp_toggle = cx.entity().clone();
+        let ent_provider_menu = cx.entity().clone();
+        let ent_filter_tab = cx.entity().clone();
+        let ent_filter_all = cx.entity().clone();
 
         let header = div()
             .w_full()
@@ -354,7 +677,7 @@ impl Render for AiAgentPanel {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(icon("cpu", 14.0, rgb(BLUE_400)))
+                    .child(icon("bot", 14.0, rgb(BLUE_400)))
                     .child(
                         div()
                             .text_xs()
@@ -362,19 +685,21 @@ impl Render for AiAgentPanel {
                             .text_color(rgb(TEXT_PRIMARY))
                             .child("AI Agent"),
                     )
-                    .when_some(bound.as_ref(), |el, (_, title)| {
-                        el.child(
-                            div()
-                                .min_w_0()
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded_sm()
-                                .bg(rgb(BG_TERTIARY))
-                                .text_xs()
-                                .text_color(rgb(TEXT_DIM))
-                                .truncate()
-                                .child(format!("Bound: {title}")),
-                        )
+                    .when(is_running, |el| {
+                        el.when_some(bound.as_ref(), |el, (_, title)| {
+                            el.child(
+                                div()
+                                    .min_w_0()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(rgb(BG_TERTIARY))
+                                    .text_xs()
+                                    .text_color(rgb(TEXT_DIM))
+                                    .truncate()
+                                    .child(format!("Bound: {title}")),
+                            )
+                        })
                     }),
             )
             .child(
@@ -385,11 +710,66 @@ impl Render for AiAgentPanel {
                     .gap_1()
                     .when(is_running && bound.is_some(), |el| {
                         el.child(
-                            Button::new("agent-send-ctx", "Send Context").on_click(move |_, cx| {
-                                ent_send.update(cx, |this, cx| {
-                                    this.send_bound_context(cx);
-                                });
-                            }),
+                            div()
+                                .on_mouse_down(MouseButton::Right, move |ev, _, cx| {
+                                    let e1 = ent_send_menu.clone();
+                                    let e2 = ent_send_menu.clone();
+                                    let e3 = ent_send_menu.clone();
+                                    let items = vec![
+                                        ContextMenuItem::new(
+                                            "ctx-send-sel",
+                                            "Send Selection",
+                                            move |_, cx| {
+                                                e1.update(cx, |this, cx| {
+                                                    this.send_bound_context(
+                                                        ContextMode::Selection,
+                                                        cx,
+                                                    );
+                                                });
+                                            },
+                                        )
+                                        .icon("copy"),
+                                        ContextMenuItem::new(
+                                            "ctx-send-last",
+                                            "Send Last Command Output",
+                                            move |_, cx| {
+                                                e2.update(cx, |this, cx| {
+                                                    this.send_bound_context(
+                                                        ContextMode::LastOutput,
+                                                        cx,
+                                                    );
+                                                });
+                                            },
+                                        )
+                                        .icon("terminal"),
+                                        ContextMenuItem::new(
+                                            "ctx-send-screen",
+                                            "Send Screen Snapshot",
+                                            move |_, cx| {
+                                                e3.update(cx, |this, cx| {
+                                                    this.send_bound_context(
+                                                        ContextMode::Screen,
+                                                        cx,
+                                                    );
+                                                });
+                                            },
+                                        )
+                                        .icon("file-text"),
+                                    ];
+                                    context_menu_store(cx).update(cx, |m, cx| {
+                                        m.show(ev.position, items, cx);
+                                    });
+                                    cx.stop_propagation();
+                                })
+                                .child(
+                                    Button::new("agent-send-ctx", "Send Context").on_click(
+                                        move |_, cx| {
+                                            ent_send.update(cx, |this, cx| {
+                                                this.send_bound_context(ContextMode::Smart, cx);
+                                            });
+                                        },
+                                    ),
+                                ),
                         )
                     })
                     .when(is_running, |el| {
@@ -418,105 +798,463 @@ impl Render for AiAgentPanel {
                 .child(view.clone())
                 .into_any_element()
         } else {
-            let provider_chips = self.installed.iter().map(|&(p, is_installed)| {
-                let selected = self.provider == p;
-                let ent_sel = cx.entity().clone();
-                let label = if p == AgentProvider::Custom {
-                    p.label().to_string()
-                } else if is_installed {
-                    format!("{} ✓", p.label())
-                } else {
-                    format!("{} (missing)", p.label())
-                };
-                chip(
-                    format!("agent-prov-{}", p.label()),
-                    label,
-                    selected,
-                    move |_, cx| {
-                        ent_sel.update(cx, |this, cx| {
-                            this.provider = p;
-                            this.error = None;
-                            this.save_settings(cx);
-                            cx.notify();
-                        });
-                    },
-                )
-            });
+            let current_bound_title = bound.as_ref().map(|(_, t)| t.as_str()).unwrap_or("");
+            let current_installed = self
+                .installed
+                .iter()
+                .find(|(p, _)| *p == self.provider)
+                .is_some_and(|(_, ok)| *ok);
+            let status_text = match self.provider.binary() {
+                Some(bin) if current_installed => format!("Ready · {bin}"),
+                Some(bin) => format!("Missing · {bin}"),
+                None => "Custom command".to_string(),
+            };
+            let status_color = if current_installed {
+                SUCCESS_TEXT
+            } else {
+                ROSE_TEXT
+            };
+
+            let total_count = self.sessions.len();
+            let current_tab_count = if current_bound_title.is_empty() {
+                0
+            } else {
+                self.sessions
+                    .iter()
+                    .filter(|s| s.bound_title == current_bound_title)
+                    .count()
+            };
+            let filtered_sessions: Vec<AgentSessionRecord> = self
+                .sessions
+                .iter()
+                .filter(|s| {
+                    !self.filter_current_tab
+                        || (!current_bound_title.is_empty()
+                            && s.bound_title == current_bound_title)
+                })
+                .cloned()
+                .collect();
+
+            let target_line = if let Some((_, title)) = &bound {
+                format!("Target · {title}")
+            } else {
+                "Target · No active terminal".to_string()
+            };
+
+            let installed_snapshot = self.installed.clone();
+            let selected_provider = self.provider;
+            let auto_mcp = self.auto_connect_mcp;
+
+            let sessions_list = if filtered_sessions.is_empty() {
+                div()
+                    .py_8()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_1p5()
+                    .child(icon("bot", 22.0, rgb(TEXT_DIM)))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(TEXT_MUTED))
+                            .child(if self.filter_current_tab {
+                                "No sessions for this tab yet"
+                            } else {
+                                "No recent agent sessions"
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(TEXT_DIM))
+                            .child("Click Launch above to start an AI session."),
+                    )
+                    .into_any_element()
+            } else {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .children(filtered_sessions.into_iter().enumerate().map(|(idx, sess)| {
+                        let is_renaming = self.renaming_session_id.as_deref() == Some(&sess.id);
+                        let id_rename = sess.id.clone();
+                        let title_rename = sess.title.clone();
+                        let id_del = sess.id.clone();
+                        let sess_provider = sess.provider;
+                        let ent_resume = cx.entity().clone();
+                        let ent_rename = cx.entity().clone();
+                        let ent_del = cx.entity().clone();
+                        let subtitle = format!(
+                            "{} · {}",
+                            sess.provider.label(),
+                            format_session_time(sess.created_at)
+                        );
+
+                        div()
+                            .id(SharedString::from(format!("agent-sess-{idx}")))
+                            .px_3()
+                            .py_2()
+                            .rounded_md()
+                            .bg(rgb(BG_SECONDARY))
+                            .border_1()
+                            .border_color(rgb(BORDER_GRAY_800))
+                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                            .cursor_pointer()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                if !is_renaming {
+                                    ent_resume.update(cx, |this, cx| {
+                                        this.provider = sess_provider;
+                                        this.save_settings(cx);
+                                        this.launch_agent_with_options(true, cx);
+                                    });
+                                }
+                            })
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(if is_renaming {
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                                cx.stop_propagation();
+                                            })
+                                            .child(self.rename_input.clone())
+                                            .into_any_element()
+                                    } else {
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .truncate()
+                                            .child(sess.title)
+                                            .into_any_element()
+                                    })
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .id(SharedString::from(format!(
+                                                        "agent-sess-ren-{idx}"
+                                                    )))
+                                                    .p_1()
+                                                    .rounded_sm()
+                                                    .hover(|s| s.bg(rgb(BG_TERTIARY)))
+                                                    .cursor_pointer()
+                                                    .child(icon("pencil", 12.0, rgb(TEXT_MUTED)))
+                                                    .on_mouse_down(
+                                                        MouseButton::Left,
+                                                        move |_, _, cx| {
+                                                            ent_rename.update(cx, |this, cx| {
+                                                                this.start_rename(
+                                                                    id_rename.clone(),
+                                                                    title_rename.clone(),
+                                                                    cx,
+                                                                );
+                                                            });
+                                                            cx.stop_propagation();
+                                                        },
+                                                    ),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id(SharedString::from(format!(
+                                                        "agent-sess-del-{idx}"
+                                                    )))
+                                                    .p_1()
+                                                    .rounded_sm()
+                                                    .hover(|s| s.bg(rgb(BG_TERTIARY)))
+                                                    .cursor_pointer()
+                                                    .child(icon("trash-2", 12.0, rgb(ROSE_TEXT)))
+                                                    .on_mouse_down(
+                                                        MouseButton::Left,
+                                                        move |_, _, cx| {
+                                                            ent_del.update(cx, |this, cx| {
+                                                                this.delete_session(&id_del, cx);
+                                                            });
+                                                            cx.stop_propagation();
+                                                        },
+                                                    ),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(TEXT_DIM))
+                                            .child(subtitle),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(TEXT_DIM))
+                                            .child("Click to resume"),
+                                    ),
+                            )
+                    }))
+                    .into_any_element()
+            };
 
             div()
                 .flex_1()
                 .min_h_0()
                 .w_full()
-                .p_4()
+                .p_3p5()
                 .flex()
                 .flex_col()
-                .gap_3p5()
+                .gap_3()
+                // Compact Target + Auto-MCP bar
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .justify_between()
+                        .gap_2()
                         .child(
                             div()
+                                .flex_1()
+                                .min_w_0()
                                 .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(TEXT_PRIMARY))
-                                .child("Choose AI CLI Provider"),
+                                .text_color(rgb(TEXT_DIM))
+                                .truncate()
+                                .child(target_line),
                         )
-                        .child(Button::new("agent-refresh-probe", "Rescan").ghost().on_click(
-                            move |_, cx| {
-                                ent_refresh.update(cx, |this, cx| {
-                                    this.installed = probe_installed_providers();
-                                    cx.notify();
-                                });
-                            },
-                        )),
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id("agent-mcp-pill")
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_full()
+                                        .bg(if mcp_running || auto_mcp {
+                                            rgb(BG_SECONDARY)
+                                        } else {
+                                            rgb(BG_PRIMARY)
+                                        })
+                                        .border_1()
+                                        .border_color(rgb(BORDER_GRAY_800))
+                                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                        .cursor_pointer()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .w(px(6.0))
+                                                .h(px(6.0))
+                                                .rounded_full()
+                                                .bg(rgb(if mcp_running {
+                                                    SUCCESS_TEXT
+                                                } else if auto_mcp {
+                                                    ACCENT_BLUE
+                                                } else {
+                                                    TEXT_DIM
+                                                })),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(rgb(if auto_mcp {
+                                                    TEXT_SECONDARY
+                                                } else {
+                                                    TEXT_DIM
+                                                }))
+                                                .child(if mcp_running {
+                                                    "MCP On"
+                                                } else if auto_mcp {
+                                                    "Auto-MCP"
+                                                } else {
+                                                    "MCP Off"
+                                                }),
+                                        )
+                                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                            ent_mcp_toggle.update(cx, |this, cx| {
+                                                this.auto_connect_mcp = !this.auto_connect_mcp;
+                                                this.save_settings(cx);
+                                                cx.notify();
+                                            });
+                                            cx.stop_propagation();
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .id("agent-mcp-info")
+                                        .p_1()
+                                        .rounded_sm()
+                                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                        .cursor_pointer()
+                                        .child(icon("info", 12.0, rgb(TEXT_DIM)))
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                            app_store(cx).update(cx, |s, cx| {
+                                                s.open_settings(SettingsTab::Mcp, cx);
+                                            });
+                                            cx.stop_propagation();
+                                        }),
+                                ),
+                        ),
                 )
+                // 1-row Provider dropdown + Launch button
                 .child(
                     div()
                         .flex()
-                        .flex_wrap()
+                        .items_center()
                         .gap_2()
-                        .children(provider_chips),
+                        .child(
+                            div()
+                                .id("agent-provider-select")
+                                .flex_1()
+                                .min_w_0()
+                                .px_2p5()
+                                .py_1p5()
+                                .rounded_md()
+                                .bg(rgb(BG_SECONDARY))
+                                .border_1()
+                                .border_color(rgb(BORDER_GRAY_800))
+                                .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .on_mouse_down(MouseButton::Left, move |ev, _, cx| {
+                                    let mut items: Vec<ContextMenuItem> = installed_snapshot
+                                        .iter()
+                                        .map(|&(p, ok)| {
+                                            let ent = ent_provider_menu.clone();
+                                            let suffix = match p.binary() {
+                                                Some(_) if ok => " (ready)",
+                                                Some(_) => " (missing)",
+                                                None => "",
+                                            };
+                                            let mut item = ContextMenuItem::new(
+                                                format!("prov-menu-{}", p.label()),
+                                                format!("{}{suffix}", p.label()),
+                                                move |_, cx| {
+                                                    ent.update(cx, |this, cx| {
+                                                        this.provider = p;
+                                                        this.error = None;
+                                                        this.save_settings(cx);
+                                                        cx.notify();
+                                                    });
+                                                },
+                                            );
+                                            if p == selected_provider {
+                                                item = item.icon("check");
+                                            }
+                                            item
+                                        })
+                                        .collect();
+                                    let ent_rescan = ent_provider_menu.clone();
+                                    items.push(
+                                        ContextMenuItem::new(
+                                            "prov-menu-rescan",
+                                            "Rescan PATH",
+                                            move |_, cx| {
+                                                ent_rescan.update(cx, |this, cx| {
+                                                    this.installed = probe_installed_providers();
+                                                    cx.notify();
+                                                });
+                                            },
+                                        )
+                                        .icon("refresh-cw")
+                                        .divider_before(),
+                                    );
+                                    context_menu_store(cx).update(cx, |m, cx| {
+                                        m.show(ev.position, items, cx);
+                                    });
+                                    cx.stop_propagation();
+                                })
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(icon("terminal", 14.0, rgb(TEXT_MUTED)))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .flex()
+                                                .flex_col()
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(rgb(TEXT_PRIMARY))
+                                                        .truncate()
+                                                        .child(self.provider.label()),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .flex()
+                                                        .items_center()
+                                                        .gap_1()
+                                                        .child(
+                                                            div()
+                                                                .w(px(6.0))
+                                                                .h(px(6.0))
+                                                                .rounded_full()
+                                                                .bg(rgb(status_color)),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .text_xs()
+                                                                .text_color(rgb(TEXT_DIM))
+                                                                .truncate()
+                                                                .child(status_text),
+                                                        ),
+                                                ),
+                                        ),
+                                )
+                                .child(icon("chevron-down", 13.0, rgb(TEXT_MUTED))),
+                        )
+                        .child(
+                            div().flex_shrink_0().child(
+                                Button::new(
+                                    "agent-launch-btn",
+                                    if self.launching {
+                                        "Launching..."
+                                    } else {
+                                        "Launch"
+                                    },
+                                )
+                                .primary()
+                                .on_click(move |_, cx| {
+                                    ent_launch.update(cx, |this, cx| {
+                                        this.launch_agent(cx);
+                                    });
+                                }),
+                            ),
+                        ),
                 )
                 .when(self.provider == AgentProvider::Custom, |el| {
                     el.child(form_field("Custom CLI Command", self.custom_cmd_input.clone()))
                 })
-                .child(
-                    div()
-                        .p_3()
-                        .rounded_md()
-                        .bg(rgb(BG_SECONDARY))
-                        .border_1()
-                        .border_color(rgb(BORDER_GRAY_800))
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(rgb(TEXT_PRIMARY))
-                                        .child("Session Context & MCP"),
-                                )
-                                .child(if mcp_running {
-                                    Badge::new("MCP Ready").success()
-                                } else {
-                                    Badge::new("MCP Off")
-                                }),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(TEXT_DIM))
-                                .child("Launches inside an interactive PTY with KERMINAL_BOUND_TERMINAL_* and KERMINAL_MCP_* env vars injected."),
-                        ),
-                )
                 .when_some(self.error.clone(), |el, err| {
                     el.child(
                         div()
@@ -531,21 +1269,121 @@ impl Render for AiAgentPanel {
                             .child(err),
                     )
                 })
+                // Sessions header + filter
                 .child(
-                    Button::new(
-                        "agent-launch-btn",
-                        if self.launching {
-                            "Launching..."
-                        } else {
-                            "Launch Agent"
-                        },
-                    )
-                    .primary()
-                    .on_click(move |_, cx| {
-                        ent_launch.update(cx, |this, cx| {
-                            this.launch_agent(cx);
-                        });
-                    }),
+                    div()
+                        .pt_1()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(TEXT_PRIMARY))
+                                        .child("Sessions"),
+                                )
+                                .child(
+                                    div()
+                                        .id("agent-sessions-refresh")
+                                        .p_1()
+                                        .rounded_sm()
+                                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                        .cursor_pointer()
+                                        .child(icon("refresh-cw", 12.0, rgb(TEXT_MUTED)))
+                                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                            ent_refresh.update(cx, |this, cx| {
+                                                this.installed = probe_installed_providers();
+                                                this.sessions = app_store(cx)
+                                                    .read(cx)
+                                                    .app_state
+                                                    .settings_store
+                                                    .get(AI_AGENT_SESSIONS_KEY)
+                                                    .unwrap_or_default();
+                                                cx.notify();
+                                            });
+                                            cx.stop_propagation();
+                                        }),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .p_0p5()
+                                .rounded_md()
+                                .bg(rgb(BG_SECONDARY))
+                                .border_1()
+                                .border_color(rgb(BORDER_GRAY_800))
+                                .child(
+                                    div()
+                                        .id("agent-filter-tab")
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .cursor_pointer()
+                                        .bg(if self.filter_current_tab {
+                                            rgb(BG_TERTIARY)
+                                        } else {
+                                            rgb(BG_SECONDARY)
+                                        })
+                                        .text_xs()
+                                        .text_color(rgb(if self.filter_current_tab {
+                                            TEXT_PRIMARY
+                                        } else {
+                                            TEXT_DIM
+                                        }))
+                                        .child(format!("Current Tab {current_tab_count}"))
+                                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                            ent_filter_tab.update(cx, |this, cx| {
+                                                this.filter_current_tab = true;
+                                                cx.notify();
+                                            });
+                                            cx.stop_propagation();
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .id("agent-filter-all")
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .cursor_pointer()
+                                        .bg(if !self.filter_current_tab {
+                                            rgb(BG_TERTIARY)
+                                        } else {
+                                            rgb(BG_SECONDARY)
+                                        })
+                                        .text_xs()
+                                        .text_color(rgb(if !self.filter_current_tab {
+                                            TEXT_PRIMARY
+                                        } else {
+                                            TEXT_DIM
+                                        }))
+                                        .child(format!("All {total_count}"))
+                                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                            ent_filter_all.update(cx, |this, cx| {
+                                                this.filter_current_tab = false;
+                                                cx.notify();
+                                            });
+                                            cx.stop_propagation();
+                                        }),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("agent-sessions-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(sessions_list),
                 )
                 .into_any_element()
         };

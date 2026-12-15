@@ -7,7 +7,6 @@ use crate::state::{app_store, PendingDangerousCommand, ToastKind};
 use crate::terminal::copy_mode::CopyModeState;
 use crate::terminal::element::{GridMetrics, TerminalElement};
 use crate::terminal::input::keystroke_to_escape;
-use crate::terminal::links::find_url_at_col;
 use crate::terminal::mouse::{encode_mouse_event, MouseButtonKind, MouseEventKind};
 use crate::terminal::session::TerminalSession;
 use crate::workspace::workspace_store;
@@ -59,13 +58,14 @@ pub struct TerminalView {
     cursor_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
     grid_metrics: Arc<Mutex<GridMetrics>>,
     is_selecting: bool,
-    hovered_link: Option<(usize, usize, usize, String)>,
+    hovered_link: Option<(Vec<(usize, usize, usize)>, String)>,
     line_buffer: CommandLineBuffer,
     write_tx: async_channel::Sender<(Vec<String>, String)>,
     copy_mode: CopyModeState,
     highlight_keywords: bool,
     recording_started_at: Option<std::time::Instant>,
     quick_select_matches: Vec<crate::terminal::quick_select::QuickSelectMatch>,
+    standalone: bool,
 }
 
 impl TerminalView {
@@ -142,7 +142,21 @@ impl TerminalView {
             highlight_keywords: true,
             recording_started_at: None,
             quick_select_matches: Vec::new(),
+            standalone: false,
         }
+    }
+
+    pub fn with_standalone(mut self, standalone: bool) -> Self {
+        self.standalone = standalone;
+        self
+    }
+
+    pub fn selected_text(&self) -> Option<String> {
+        self.session.selection_to_string()
+    }
+
+    pub fn last_command_output(&self) -> Option<String> {
+        self.session.last_command_output()
     }
 
     pub fn set_panel_id(&mut self, panel_id: String) {
@@ -633,16 +647,18 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus_handle);
-        let pid = self.panel_id.clone();
-        workspace_store(cx).update(cx, |w, cx| {
-            w.set_active_panel(&pid, cx);
-        });
-        let tid = self.terminal_id.clone();
-        app_store(cx).update(cx, |s, cx| {
-            if s.active_terminal_id.as_deref() != Some(&tid) {
-                s.set_active_terminal_id(Some(tid), cx);
-            }
-        });
+        if !self.standalone {
+            let pid = self.panel_id.clone();
+            workspace_store(cx).update(cx, |w, cx| {
+                w.set_active_panel(&pid, cx);
+            });
+            let tid = self.terminal_id.clone();
+            app_store(cx).update(cx, |s, cx| {
+                if s.active_terminal_id.as_deref() != Some(&tid) {
+                    s.set_active_terminal_id(Some(tid), cx);
+                }
+            });
+        }
 
         if !self.quick_select_matches.is_empty() && event.button == MouseButton::Left {
             self.quick_select_matches.clear();
@@ -680,7 +696,7 @@ impl TerminalView {
         match event.button {
             MouseButton::Left => {
                 if event.modifiers.control {
-                    if let Some((_, _, _, url)) = &self.hovered_link {
+                    if let Some((_, url)) = &self.hovered_link {
                         let _ = open::that(url);
                         return;
                     }
@@ -898,8 +914,7 @@ impl TerminalView {
         }
 
         let next_link = if event.modifiers.control {
-            let line = self.session.line_text_at(row);
-            find_url_at_col(&line, col).map(|u| (row, u.start_col, u.end_col, u.url))
+            self.session.find_wrapped_url_at(row, col)
         } else {
             None
         };
@@ -1020,8 +1035,10 @@ impl EntityInputHandler for TerminalView {
         self.marked_text.as_ref().map(|t| 0..t.encode_utf16().count())
     }
 
-    fn unmark_text(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
-        self.marked_text = None;
+    fn unmark_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.marked_text.take().is_some() {
+            cx.notify();
+        }
     }
 
     fn replace_text_in_range(
@@ -1031,11 +1048,13 @@ impl EntityInputHandler for TerminalView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.marked_text = None;
+        let had_marked = self.marked_text.take().is_some();
         if !new_text.is_empty() {
             self.session.scroll_to_bottom();
             self.session.clear_selection();
             self.send_user_input(new_text.to_string(), cx);
+        } else if had_marked {
+            cx.notify();
         }
     }
 
@@ -1101,18 +1120,13 @@ impl Render for TerminalView {
             });
         });
 
-        let preedit_badge = self
-            .marked_text
-            .as_ref()
-            .map(|t| format!("IME: {t}"))
-            .unwrap_or_default();
-
         let hovered_span = self
             .hovered_link
             .as_ref()
-            .map(|(r, s, e, _)| (*r, *s, *e));
+            .map(|(spans, _)| spans.clone())
+            .unwrap_or_default();
 
-        let cursor_style = if hovered_span.is_some() {
+        let cursor_style = if !hovered_span.is_empty() {
             CursorStyle::PointingHand
         } else {
             CursorStyle::IBeam
@@ -1214,17 +1228,6 @@ impl Render for TerminalView {
                         ),
                 )
             })
-            .when(!preedit_badge.is_empty(), |el| {
-                el.child(
-                    div()
-                        .px_2()
-                        .py_0p5()
-                        .bg(rgb(0x1e293b))
-                        .text_xs()
-                        .text_color(rgb(0x74c7ec))
-                        .child(preedit_badge),
-                )
-            })
             .child(
                 div()
                     .flex_1()
@@ -1261,7 +1264,8 @@ impl Render for TerminalView {
                                     hovered_span,
                                 )
                                 .with_vi_overlay(vi_cursor, vi_selection)
-                                .with_keyword_highlighting(highlight_keywords),
+                                .with_keyword_highlighting(highlight_keywords)
+                                .with_ime_preedit(self.marked_text.clone()),
                             )
                             .when(qs_active, |el| {
                                 el.children(qs_matches.into_iter().enumerate().map(

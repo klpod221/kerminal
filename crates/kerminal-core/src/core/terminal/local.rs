@@ -82,7 +82,9 @@ impl LocalTerminal {
 
         if let Some(command) = &self.local_config.command {
             if !command.is_empty() {
-                if shell.contains("zsh") || shell.contains("bash") || shell.ends_with("/sh") {
+                if !self.local_config.exit_on_command_end
+                    && (shell.contains("zsh") || shell.contains("bash") || shell.ends_with("/sh"))
+                {
                     let escaped_shell = shell.replace('\'', "'\\''");
                     let new_cmd = format!("{}; exec '{}' -l", command, escaped_shell);
                     cmd.arg("-c");

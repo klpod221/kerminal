@@ -727,7 +727,11 @@ impl WorkspaceStore {
     }
 
     pub fn set_active_panel(&mut self, panel_id: &str, cx: &mut Context<Self>) {
-        if self.active_panel_id.as_deref() != Some(panel_id) {
+        let exists = self
+            .layout
+            .as_ref()
+            .is_some_and(|l| l.find_panel(panel_id).is_some());
+        if exists && self.active_panel_id.as_deref() != Some(panel_id) {
             self.active_panel_id = Some(panel_id.to_string());
             self.sync_active_terminal_to_app_store(cx);
             cx.notify();
@@ -871,6 +875,21 @@ impl WorkspaceStore {
         let tab = panel.tabs.iter().find(|t| &t.id == tab_id)?;
         let entry = self.registry.get_by_tab(tab_id)?;
         Some((entry.backend_terminal_id.clone(), tab.title.clone()))
+    }
+
+    pub fn active_bound_terminal_view(
+        &self,
+    ) -> Option<(String, String, Entity<crate::components::terminal::TerminalView>)> {
+        let pid = self.active_panel_id.as_ref()?;
+        let panel = self.layout.as_ref()?.find_panel(pid)?;
+        let tab_id = panel.active_tab_id.as_ref()?;
+        let tab = panel.tabs.iter().find(|t| &t.id == tab_id)?;
+        let entry = self.registry.get_by_tab(tab_id)?;
+        Some((
+            entry.backend_terminal_id.clone(),
+            tab.title.clone(),
+            entry.view.clone(),
+        ))
     }
 
     pub fn is_tab_recording(&self, tab_id: &str, cx: &App) -> bool {
