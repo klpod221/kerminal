@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::components::agent::AiAgentPanel;
 use crate::components::auth::{
     MasterPasswordChangeModal, MasterPasswordGate, ResetConfirmModal,
 };
@@ -30,7 +31,7 @@ use crate::ui::{
 use crate::workspace::{workspace_store, PanelManagerView};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, AnyView, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
+    div, px, AnyView, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
     IntoElement, KeyDownEvent, ParentElement, Render, Styled, Window,
 };
 
@@ -39,6 +40,7 @@ use gpui::{
 pub struct AppShell {
     focus_handle: FocusHandle,
     panel_manager: Entity<PanelManagerView>,
+    agent_panel: Option<Entity<AiAgentPanel>>,
     sftp_view: Option<Entity<SftpBrowserView>>,
     auth_gate_view: Option<Entity<MasterPasswordGate>>,
     active_drawer: Option<(ActiveDrawer, AnyView)>,
@@ -82,6 +84,10 @@ impl AppShell {
                 next_focus = workspace_store(cx)
                     .read(cx)
                     .active_terminal_focus_handle(cx);
+            }
+
+            if store.read(cx).agent_panel_open && this.agent_panel.is_none() {
+                this.agent_panel = Some(cx.new(AiAgentPanel::new));
             }
 
             let desired_drawer = store.read(cx).active_drawer;
@@ -235,6 +241,7 @@ impl AppShell {
         Self {
             focus_handle: cx.focus_handle(),
             panel_manager,
+            agent_panel: None,
             sftp_view: None,
             auth_gate_view,
             active_drawer: None,
@@ -314,13 +321,14 @@ impl Render for AppShell {
             window.focus(&focus_handle);
         }
 
-        let (active_view, toasts, unlocked, appearance_mode) = {
+        let (active_view, toasts, unlocked, appearance_mode, agent_panel_open) = {
             let s = app_store(cx).read(cx);
             (
                 s.active_view,
                 s.toasts.clone(),
                 s.auth_gate == AuthGateState::Unlocked,
                 s.settings.appearance_mode,
+                s.agent_panel_open,
             )
         };
         let system_is_light = matches!(
@@ -330,12 +338,38 @@ impl Render for AppShell {
         let ui_colors = crate::theme::UiThemeColors::for_mode(appearance_mode, system_is_light);
         crate::theme::ui_tokens::set_light_theme(ui_colors.is_light);
 
+        let agent_panel_view = if agent_panel_open {
+            self.agent_panel.clone()
+        } else {
+            None
+        };
+
         let main_content = match active_view {
             ActiveView::Workspace => div()
                 .flex_1()
                 .min_h_0()
                 .size_full()
-                .child(self.panel_manager.clone()),
+                .flex()
+                .flex_row()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .h_full()
+                        .child(self.panel_manager.clone()),
+                )
+                .when_some(agent_panel_view, |el, panel| {
+                    el.child(
+                        div()
+                            .w(px(460.0))
+                            .flex_shrink_0()
+                            .h_full()
+                            .border_l_1()
+                            .border_color(rgb(BORDER_GRAY_800))
+                            .child(panel),
+                    )
+                }),
             ActiveView::Sftp => {
                 if let Some(sftp) = &self.sftp_view {
                     div()

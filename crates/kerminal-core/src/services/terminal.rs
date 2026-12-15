@@ -401,6 +401,32 @@ impl TerminalManager {
         Ok(())
     }
 
+    /// Gracefully disconnects all remaining terminals (e.g. AI Agent or MCP sessions) on exit.
+    pub async fn close_all(&self) {
+        let entries: Vec<Arc<Mutex<TerminalWrapper>>> = {
+            let mut terminals = self.terminals.write().await;
+            terminals.drain().map(|(_, t)| t).collect()
+        };
+        self.titles.write().await.clear();
+        self.created_at.write().await.clear();
+
+        if entries.is_empty() {
+            return;
+        }
+
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), async move {
+            let mut set = tokio::task::JoinSet::new();
+            for term in entries {
+                set.spawn(async move {
+                    let mut guard = term.lock().await;
+                    let _ = guard.disconnect().await;
+                });
+            }
+            while set.join_next().await.is_some() {}
+        })
+        .await;
+    }
+
     pub async fn get_terminal_info(&self, terminal_id: String) -> Result<TerminalInfo, AppError> {
         let terminal = {
             let terminals = self.terminals.read().await;

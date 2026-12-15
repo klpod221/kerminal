@@ -260,6 +260,7 @@ pub struct AppStore {
     pub pending_close_tab: Option<PendingCloseTab>,
     pub confirm_close_tab: bool,
     pub keep_running_in_background: bool,
+    pub agent_panel_open: bool,
     pub latest_update: Option<UpdateInfo>,
     pub toasts: Vec<ToastMessage>,
     next_toast_id: u64,
@@ -316,6 +317,7 @@ impl AppStore {
             pending_close_tab: None,
             confirm_close_tab,
             keep_running_in_background,
+            agent_panel_open: false,
             latest_update: None,
             toasts: Vec::new(),
             next_toast_id: 1,
@@ -706,6 +708,16 @@ impl AppStore {
             .app_state
             .settings_store
             .set("keep-running-in-background", &enabled);
+        cx.notify();
+    }
+
+    pub fn toggle_agent_panel(&mut self, cx: &mut Context<Self>) {
+        self.agent_panel_open = !self.agent_panel_open;
+        cx.notify();
+    }
+
+    pub fn set_agent_panel_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.agent_panel_open = open;
         cx.notify();
     }
 

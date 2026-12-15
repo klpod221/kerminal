@@ -863,6 +863,16 @@ impl WorkspaceStore {
         Some(entry.view.read(cx).focus_handle(cx))
     }
 
+    /// Returns `(backend_terminal_id, tab_title)` for the currently active workspace tab.
+    pub fn active_bound_terminal(&self) -> Option<(String, String)> {
+        let pid = self.active_panel_id.as_ref()?;
+        let panel = self.layout.as_ref()?.find_panel(pid)?;
+        let tab_id = panel.active_tab_id.as_ref()?;
+        let tab = panel.tabs.iter().find(|t| &t.id == tab_id)?;
+        let entry = self.registry.get_by_tab(tab_id)?;
+        Some((entry.backend_terminal_id.clone(), tab.title.clone()))
+    }
+
     pub fn is_tab_recording(&self, tab_id: &str, cx: &App) -> bool {
         self.registry
             .get_by_tab(tab_id)

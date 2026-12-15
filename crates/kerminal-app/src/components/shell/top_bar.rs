@@ -70,10 +70,12 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
     let active_modal = store.active_modal;
     let has_update = store.latest_update.as_ref().is_some_and(|u| u.available);
     let guard_enabled = store.settings.security_protection_enabled;
+    let agent_panel_open = store.agent_panel_open;
     let store_dash = store_entity.clone();
     let store_ssh = store_entity.clone();
     let store_tp = store_entity.clone();
     let store_sec = store_entity.clone();
+    let store_agent = store_entity.clone();
 
     let ws_entity = workspace_store(cx);
     let (broadcast_enabled, broadcast_scope, selected_bc_count, rec_count) = {
@@ -247,6 +249,13 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                     ActiveModal::SshKeyManager,
                     cx,
                 ))
+                .child(
+                    Button::icon_only("top-ai-agent", "cpu")
+                        .active(agent_panel_open)
+                        .on_click(move |_, cx| {
+                            store_agent.update(cx, |s, cx| s.toggle_agent_panel(cx));
+                        }),
+                )
                 .child(div().mx_1().w(px(1.0)).h(px(18.0)).bg(rgb(BORDER_GRAY_700)))
                 .child(
                     div()

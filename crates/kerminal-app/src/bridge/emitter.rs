@@ -82,6 +82,11 @@ impl NativeEventEmitter {
         self.early_buffers.remove(terminal_id);
         self.mcp_output_buffer.remove(terminal_id);
     }
+
+    /// Returns a reference to the shared MCP/AI output ring buffer.
+    pub fn mcp_output_buffer(&self) -> &Arc<McpOutputBuffer> {
+        &self.mcp_output_buffer
+    }
 }
 
 impl CoreEventEmitter for NativeEventEmitter {

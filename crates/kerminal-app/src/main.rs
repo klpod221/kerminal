@@ -90,6 +90,7 @@ fn shutdown_services(
     let mcp = mcp.clone();
     let rt = rt.clone();
     rt.block_on(async move {
+        st.terminal_manager.close_all().await;
         mcp.stop().await;
         st.tunnel_service.shutdown_all().await;
         st.sftp_transfer_manager.shutdown();
