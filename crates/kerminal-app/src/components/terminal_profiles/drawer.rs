@@ -10,7 +10,7 @@ use crate::ui::{
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    div, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString, Styled,
     Window,
 };
@@ -152,13 +152,7 @@ impl Render for TerminalProfileDrawer {
                                 .items_center()
                                 .gap_2p5()
                                 .min_w_0()
-                                .child(
-                                    div()
-                                        .w(px(10.0))
-                                        .h(px(10.0))
-                                        .rounded_full()
-                                        .bg(rgb(dot_color)),
-                                )
+                                .child(icon("terminal", 14.0, rgb(dot_color)))
                                 .child(
                                     div()
                                         .flex()

@@ -22,7 +22,7 @@ use crate::models::ssh::{
 pub struct TunnelService {
     database_service: Arc<Mutex<DatabaseService>>,
     active_tunnels: Arc<RwLock<HashMap<String, TunnelHandle>>>,
-    ssh_sessions: Arc<RwLock<HashMap<String, Arc<Mutex<Handle<SSHClientHandler>>>>>>,
+    ssh_sessions: Arc<RwLock<HashMap<String, Arc<RwLock<Handle<SSHClientHandler>>>>>>,
     forward_targets: Arc<RwLock<HashMap<String, Arc<RwLock<HashMap<u32, (String, u16)>>>>>>,
 }
 
@@ -331,16 +331,18 @@ impl TunnelService {
             handle.cancel_token.cancel();
             *handle.status.write().await = TunnelStatus::Stopped;
         }
-        let sessions: Vec<Arc<Mutex<Handle<SSHClientHandler>>>> = {
+        let sessions: Vec<Arc<RwLock<Handle<SSHClientHandler>>>> = {
             let mut sess = self.ssh_sessions.write().await;
             sess.drain().map(|(_, s)| s).collect()
         };
         self.forward_targets.write().await.clear();
         for s in sessions {
-            let guard = s.lock().await;
-            let _ = guard
-                .disconnect(russh::Disconnect::ByApplication, "", "en")
-                .await;
+            let guard = s.read().await;
+            let _ = tokio::time::timeout(
+                tokio::time::Duration::from_secs(3),
+                guard.disconnect(russh::Disconnect::ByApplication, "", "en"),
+            )
+            .await;
         }
     }
 
@@ -403,7 +405,7 @@ impl TunnelService {
         cancel_token: CancellationToken,
         status: Arc<RwLock<TunnelStatus>>,
         error_message: Arc<RwLock<Option<String>>>,
-        sessions: Arc<RwLock<HashMap<String, Arc<Mutex<Handle<SSHClientHandler>>>>>>,
+        sessions: Arc<RwLock<HashMap<String, Arc<RwLock<Handle<SSHClientHandler>>>>>>,
         forward_targets_map: Arc<RwLock<HashMap<String, Arc<RwLock<HashMap<u32, (String, u16)>>>>>>,
         known_hosts_path: std::path::PathBuf,
         database_service: Arc<Mutex<DatabaseService>>,
@@ -486,27 +488,29 @@ impl TunnelService {
     /// Get or create SSH session for a profile
     async fn get_or_create_ssh_session(
         profile: &SSHProfile,
-        sessions: Arc<RwLock<HashMap<String, Arc<Mutex<Handle<SSHClientHandler>>>>>>,
+        sessions: Arc<RwLock<HashMap<String, Arc<RwLock<Handle<SSHClientHandler>>>>>>,
         forward_targets_map: Arc<RwLock<HashMap<String, Arc<RwLock<HashMap<u32, (String, u16)>>>>>>,
         known_hosts_path: std::path::PathBuf,
         database_service: Arc<Mutex<DatabaseService>>,
-    ) -> Result<(Arc<Mutex<Handle<SSHClientHandler>>>, Arc<RwLock<HashMap<u32, (String, u16)>>>)> {
+    ) -> Result<(Arc<RwLock<Handle<SSHClientHandler>>>, Arc<RwLock<HashMap<u32, (String, u16)>>>)> {
         let session_key = format!("{}:{}@{}", profile.username, profile.port, profile.host);
 
-        {
+        let existing_session = {
             let sessions_guard = sessions.read().await;
-            if let Some(session) = sessions_guard.get(&session_key) {
-                let guard = session.lock().await;
-                if !guard.is_closed() {
-                    let targets = {
-                        let ft_guard = forward_targets_map.read().await;
-                        ft_guard
-                            .get(&session_key)
-                            .cloned()
-                            .unwrap_or_else(|| Arc::new(RwLock::new(HashMap::new())))
-                    };
-                    return Ok((session.clone(), targets));
-                }
+            sessions_guard.get(&session_key).cloned()
+        };
+        if let Some(session) = existing_session {
+            let guard = session.read().await;
+            if !guard.is_closed() {
+                drop(guard);
+                let targets = {
+                    let ft_guard = forward_targets_map.read().await;
+                    ft_guard
+                        .get(&session_key)
+                        .cloned()
+                        .unwrap_or_else(|| Arc::new(RwLock::new(HashMap::new())))
+                };
+                return Ok((session, targets));
             }
         }
 
@@ -558,7 +562,7 @@ impl TunnelService {
             ));
         }
 
-        let session_arc = Arc::new(Mutex::new(session));
+        let session_arc = Arc::new(RwLock::new(session));
         {
             let mut sessions_guard = sessions.write().await;
             sessions_guard.insert(session_key, session_arc.clone());
@@ -573,7 +577,7 @@ impl TunnelService {
         local_port: u16,
         remote_host: String,
         remote_port: u16,
-        session: Arc<Mutex<Handle<SSHClientHandler>>>,
+        session: Arc<RwLock<Handle<SSHClientHandler>>>,
         cancel_token: CancellationToken,
     ) -> Result<()> {
         let listener = TcpListener::bind(format!("{}:{}", local_host, local_port)).await?;
@@ -594,24 +598,32 @@ impl TunnelService {
                             // refused/slow target connection never stalls or kills the listener.
                             crate::utils::spawn(async move {
                                 let channel = {
-                                    let session_guard = session.lock().await;
-                                    session_guard
-                                        .channel_open_direct_tcpip(
+                                    let session_guard = session.read().await;
+                                    tokio::time::timeout(
+                                        tokio::time::Duration::from_secs(15),
+                                        session_guard.channel_open_direct_tcpip(
                                             &remote_host,
                                             remote_port as u32,
                                             &local_host,
                                             local_port as u32,
-                                        )
-                                        .await
+                                        ),
+                                    )
+                                    .await
                                 };
                                 match channel {
-                                    Ok(ch) => {
+                                    Ok(Ok(ch)) => {
                                         let _ = Self::proxy_stream_to_channel(stream, ch, cancel).await;
                                     }
-                                    Err(e) => {
+                                    Ok(Err(e)) => {
                                         error!(
                                             "Local forward failed to open channel to {}:{}: {}",
                                             remote_host, remote_port, e
+                                        );
+                                    }
+                                    Err(_) => {
+                                        error!(
+                                            "Local forward timed out opening channel to {}:{}",
+                                            remote_host, remote_port
                                         );
                                     }
                                 }
@@ -634,7 +646,7 @@ impl TunnelService {
         local_port: u16,
         remote_host: String,
         remote_port: u16,
-        session: Arc<Mutex<Handle<SSHClientHandler>>>,
+        session: Arc<RwLock<Handle<SSHClientHandler>>>,
         targets: Arc<RwLock<HashMap<u32, (String, u16)>>>,
         cancel_token: CancellationToken,
     ) -> Result<()> {
@@ -645,16 +657,23 @@ impl TunnelService {
         };
 
         let forwarded_port = {
-            let mut session_guard = session.lock().await;
-            match session_guard
-                .tcpip_forward(bind_address, remote_port as u32)
-                .await
+            let mut session_guard = session.write().await;
+            match tokio::time::timeout(
+                tokio::time::Duration::from_secs(15),
+                session_guard.tcpip_forward(bind_address, remote_port as u32),
+            )
+            .await
             {
-                Ok(port) => port,
-                Err(e) => {
+                Ok(Ok(port)) => port,
+                Ok(Err(e)) => {
                     return Err(anyhow::anyhow!(
                         "Failed to request remote port forwarding: {}",
                         e
+                    ));
+                }
+                Err(_) => {
+                    return Err(anyhow::anyhow!(
+                        "Timed out requesting remote port forwarding"
                     ));
                 }
             }
@@ -686,16 +705,23 @@ impl TunnelService {
                 _ = cancel_token.cancelled() => {
                     targets.write().await.remove(&(actual_port as u32));
                     let cancel_result = {
-                        let session_guard = session.lock().await;
-                        session_guard.cancel_tcpip_forward(&bind_address_clone, actual_port as u32).await
+                        let session_guard = session.read().await;
+                        tokio::time::timeout(
+                            tokio::time::Duration::from_secs(5),
+                            session_guard.cancel_tcpip_forward(&bind_address_clone, actual_port as u32),
+                        )
+                        .await
                     };
 
                     match cancel_result {
-                        Ok(_) => {
+                        Ok(Ok(_)) => {
                             info!("✅ Remote port forwarding cancelled: {}:{}", bind_address_clone, actual_port);
                         },
-                        Err(e) => {
+                        Ok(Err(e)) => {
                             error!("❌ Failed to cancel remote port forwarding: {}", e);
+                        }
+                        Err(_) => {
+                            error!("❌ Timed out cancelling remote port forwarding: {}:{}", bind_address_clone, actual_port);
                         }
                     }
                     break;
@@ -706,7 +732,7 @@ impl TunnelService {
                     // Health check every 5 minutes
                     if heartbeat_counter.is_multiple_of(heartbeat_interval * 5) {
                         let health_check_result = {
-                            let session_guard = session.lock().await;
+                            let session_guard = session.read().await;
                             tokio::time::timeout(
                                 tokio::time::Duration::from_secs(5),
                                 session_guard.channel_open_session()
@@ -740,7 +766,7 @@ impl TunnelService {
     async fn start_dynamic_forward(
         local_host: String,
         local_port: u16,
-        session: Arc<Mutex<Handle<SSHClientHandler>>>,
+        session: Arc<RwLock<Handle<SSHClientHandler>>>,
         cancel_token: CancellationToken,
     ) -> Result<()> {
         let listener = TcpListener::bind(format!("{}:{}", local_host, local_port)).await?;
@@ -787,7 +813,7 @@ impl TunnelService {
     /// Handle SOCKS5 proxy connection with bounded handshake reads and timeout.
     async fn handle_socks_connection(
         mut local_stream: tokio::net::TcpStream,
-        session: Arc<Mutex<Handle<SSHClientHandler>>>,
+        session: Arc<RwLock<Handle<SSHClientHandler>>>,
         cancel_token: CancellationToken,
     ) -> Result<()> {
         use std::net::{Ipv4Addr, Ipv6Addr};
@@ -850,20 +876,27 @@ impl TunnelService {
         };
 
         let channel_result = {
-            let session_guard = session.lock().await;
-            session_guard
-                .channel_open_direct_tcpip(&target_host, target_port as u32, "127.0.0.1", 0)
-                .await
+            let session_guard = session.read().await;
+            tokio::time::timeout(
+                tokio::time::Duration::from_secs(15),
+                session_guard.channel_open_direct_tcpip(&target_host, target_port as u32, "127.0.0.1", 0),
+            )
+            .await
         };
 
         match channel_result {
-            Ok(channel) => {
+            Ok(Ok(channel)) => {
                 let response = [0x05, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
                 local_stream.write_all(&response).await?;
                 Self::proxy_stream_to_channel(local_stream, channel, cancel_token).await?;
             }
-            Err(e) => {
+            Ok(Err(e)) => {
                 error!("Failed to establish SSH channel: {}", e);
+                let response = [0x05, 0x05, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+                let _ = local_stream.write_all(&response).await;
+            }
+            Err(_) => {
+                error!("Timed out establishing SSH channel to {}:{}", target_host, target_port);
                 let response = [0x05, 0x05, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
                 let _ = local_stream.write_all(&response).await;
             }

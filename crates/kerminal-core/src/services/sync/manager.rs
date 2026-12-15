@@ -56,6 +56,7 @@ impl SyncManager {
 
         let mut connections = self.active_connections.write().await;
         connections.insert(config.base.id.clone(), Arc::from(provider));
+        drop(connections); // Release lock early before acquiring database_service lock
 
         {
             let db_service = self.database_service.lock().await;

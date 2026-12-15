@@ -8,8 +8,9 @@ use crate::models::ssh::{AuthData, SSHProfile};
 use crate::models::terminal::{TerminalConfig, TerminalState};
 use log::warn;
 use russh::client::{DisconnectReason, Handle, Handler, Session};
-use russh::{client::Msg, Channel, ChannelId, Disconnect};
+use russh::{client::Msg, ChannelId, ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect};
 use russh::keys::PublicKey;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::{mpsc, Mutex};
 
@@ -18,8 +19,7 @@ use tokio::sync::{mpsc, Mutex};
 pub struct ClientHandler {
     output_sender: Arc<tokio::sync::Mutex<Option<Arc<dyn crate::events::CoreEventEmitter>>>>,
     exit_sender: Arc<Mutex<Option<mpsc::UnboundedSender<crate::models::terminal::TerminalExited>>>>,
-    title_sender: Arc<Mutex<Option<mpsc::UnboundedSender<String>>>>,
-    title_detector: Arc<Mutex<crate::core::title_detector::TitleDetector>>,
+    exited: Arc<AtomicBool>,
     terminal_id: String,
     host: String,
     port: u16,
@@ -31,13 +31,17 @@ impl ClientHandler {
         Self {
             output_sender: Arc::new(Mutex::new(None)),
             exit_sender: Arc::new(Mutex::new(None)),
-            title_sender: Arc::new(Mutex::new(None)),
-            title_detector: Arc::new(Mutex::new(crate::core::title_detector::TitleDetector::new())),
+            exited: Arc::new(AtomicBool::new(false)),
             terminal_id,
             host,
             port,
             known_hosts_path,
         }
+    }
+
+    /// Marks the session as exited once, returning `true` only on the first transition.
+    fn mark_exited(&self) -> bool {
+        !self.exited.swap(true, Ordering::AcqRel)
     }
 
     async fn set_output_sender(&self, sender: Option<Arc<dyn crate::events::CoreEventEmitter>>) {
@@ -49,10 +53,6 @@ impl ClientHandler {
         sender: mpsc::UnboundedSender<crate::models::terminal::TerminalExited>,
     ) {
         *self.exit_sender.lock().await = Some(sender);
-    }
-
-    async fn set_title_sender(&self, sender: mpsc::UnboundedSender<String>) {
-        *self.title_sender.lock().await = Some(sender);
     }
 }
 
@@ -71,63 +71,6 @@ impl Handler for ClientHandler {
         ))
     }
 
-    async fn data(
-        &mut self,
-        _channel: ChannelId,
-        data: &[u8],
-        _session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        if let Some(sender) = self.output_sender.lock().await.as_ref() {
-            sender.send_terminal_output(&self.terminal_id, data);
-        }
-        if let Some(sender) = self.title_sender.lock().await.as_ref() {
-            if let Some(new_title) = self.title_detector.lock().await.process_output(data) {
-                let _ = sender.send(new_title);
-            }
-        }
-        Ok(())
-    }
-
-    async fn extended_data(
-        &mut self,
-        _channel: ChannelId,
-        _code: u32,
-        data: &[u8],
-        _session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        if let Some(sender) = self.output_sender.lock().await.as_ref() {
-            sender.send_terminal_output(&self.terminal_id, data);
-        }
-        if let Some(sender) = self.title_sender.lock().await.as_ref() {
-            if let Some(new_title) = self.title_detector.lock().await.process_output(data) {
-                let _ = sender.send(new_title);
-            }
-        }
-        Ok(())
-    }
-
-    async fn channel_eof(
-        &mut self,
-        _channel: ChannelId,
-        _session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        if let Some(sender) = self.output_sender.lock().await.as_ref() {
-            let eof_msg = b"[SSH: Connection closed by remote host]\r\n";
-            sender.send_terminal_output(&self.terminal_id, eof_msg);
-        }
-
-        if let Some(sender) = self.exit_sender.lock().await.as_ref() {
-            let exit_event = crate::models::terminal::TerminalExited {
-                terminal_id: self.terminal_id.clone(),
-                exit_code: Some(0),
-                reason: Some("user-closed".to_string()),
-            };
-            let _ = sender.send(exit_event);
-        }
-
-        Ok(())
-    }
-
     async fn channel_close(
         &mut self,
         _channel: ChannelId,
@@ -140,43 +83,45 @@ impl Handler for ClientHandler {
         &mut self,
         reason: DisconnectReason<Self::Error>,
     ) -> Result<(), Self::Error> {
-        let (message, exit_code, reason_str) = match &reason {
-            DisconnectReason::ReceivedDisconnect(disconnect) => {
-                let msg = if disconnect.message.is_empty() {
-                    "[SSH: Connection disconnected by server]\r\n".to_string()
-                } else {
-                    format!(
-                        "[SSH: Connection disconnected - {}]\r\n",
-                        disconnect.message
-                    )
-                };
-                (msg, Some(1), "server-disconnect")
-            }
-            DisconnectReason::Error(e) => {
-                let msg = if format!("{:?}", e).contains("timeout")
-                    || format!("{:?}", e).contains("Timeout")
-                {
-                    "[SSH: Connection timeout - No response from server]\r\n".to_string()
-                } else {
-                    format!("[SSH: Connection error - {}]\r\n", e)
-                };
-                (msg, Some(1), "connection-error")
-            }
-        };
-
-        let output_sender = self.output_sender.lock().await;
-        if let Some(sender) = output_sender.as_ref() {
-            sender.send_terminal_output(&self.terminal_id, message.as_bytes());
-        }
-
-        let exit_sender = self.exit_sender.lock().await;
-        if let Some(sender) = exit_sender.as_ref() {
-            let exit_event = crate::models::terminal::TerminalExited {
-                terminal_id: self.terminal_id.clone(),
-                exit_code,
-                reason: Some(reason_str.to_string()),
+        if self.mark_exited() {
+            let (message, exit_code, reason_str) = match &reason {
+                DisconnectReason::ReceivedDisconnect(disconnect) => {
+                    let msg = if disconnect.message.is_empty() {
+                        "[SSH: Connection disconnected by server]\r\n".to_string()
+                    } else {
+                        format!(
+                            "[SSH: Connection disconnected - {}]\r\n",
+                            disconnect.message
+                        )
+                    };
+                    (msg, Some(1), "server-disconnect")
+                }
+                DisconnectReason::Error(e) => {
+                    let msg = if format!("{:?}", e).contains("timeout")
+                        || format!("{:?}", e).contains("Timeout")
+                    {
+                        "[SSH: Connection timeout - No response from server]\r\n".to_string()
+                    } else {
+                        format!("[SSH: Connection error - {}]\r\n", e)
+                    };
+                    (msg, Some(1), "connection-error")
+                }
             };
-            let _ = sender.send(exit_event);
+
+            let output_sender = self.output_sender.lock().await;
+            if let Some(sender) = output_sender.as_ref() {
+                sender.send_terminal_output(&self.terminal_id, message.as_bytes());
+            }
+
+            let exit_sender = self.exit_sender.lock().await;
+            if let Some(sender) = exit_sender.as_ref() {
+                let exit_event = crate::models::terminal::TerminalExited {
+                    terminal_id: self.terminal_id.clone(),
+                    exit_code,
+                    reason: Some(reason_str.to_string()),
+                };
+                let _ = sender.send(exit_event);
+            }
         }
 
         match reason {
@@ -193,7 +138,9 @@ pub struct SSHTerminal {
     state: TerminalState,
     session: Option<Arc<Handle<ClientHandler>>>,
     jump_sessions: Vec<Handle<ClientHandler>>,
-    channel: Option<Channel<Msg>>,
+    channel_reader: Option<ChannelReadHalf>,
+    channel_writer: Option<ChannelWriteHalf<Msg>>,
+    read_task: Option<tokio::task::AbortHandle>,
     handler: Arc<ClientHandler>,
     database_service: Option<Arc<tokio::sync::Mutex<crate::database::service::DatabaseService>>>,
     latency_task: Option<tokio::task::AbortHandle>,
@@ -222,7 +169,9 @@ impl SSHTerminal {
             state: TerminalState::Disconnected,
             session: None,
             jump_sessions: Vec::new(),
-            channel: None,
+            channel_reader: None,
+            channel_writer: None,
+            read_task: None,
             handler,
             database_service,
             latency_task: None,
@@ -377,8 +326,10 @@ impl SSHTerminal {
             })?;
         }
 
+        let (read_half, write_half) = channel.split();
         self.session = Some(Arc::new(session));
-        self.channel = Some(channel);
+        self.channel_reader = Some(read_half);
+        self.channel_writer = Some(write_half);
         self.state = TerminalState::Connected;
 
         Ok(())
@@ -702,13 +653,20 @@ impl SSHTerminal {
 
     /// Disconnect from the SSH terminal
     pub async fn disconnect(&mut self) -> Result<(), AppError> {
+        self.handler.mark_exited();
+
+        if let Some(task) = self.read_task.take() {
+            task.abort();
+        }
         if let Some(task) = self.latency_task.take() {
             task.abort();
         }
 
-        if let Some(channel) = self.channel.take() {
-            let _ = channel.eof().await;
-            let _ = channel.close().await;
+        drop(self.channel_reader.take());
+
+        if let Some(writer) = self.channel_writer.take() {
+            let _ = writer.eof().await;
+            let _ = writer.close().await;
         }
 
         if let Some(session) = self.session.take() {
@@ -737,8 +695,8 @@ impl SSHTerminal {
             }
         }
 
-        if let Some(channel) = &mut self.channel {
-            channel.data(data).await.map_err(|e| {
+        if let Some(writer) = &self.channel_writer {
+            writer.data(data).await.map_err(|e| {
                 self.state = TerminalState::Disconnected;
                 AppError::terminal_error(format!("Failed to write to SSH channel: {}", e))
             })?;
@@ -751,8 +709,8 @@ impl SSHTerminal {
     }
     /// Resize the SSH terminal
     pub async fn resize(&mut self, cols: u16, rows: u16) -> Result<(), AppError> {
-        if let Some(channel) = &mut self.channel {
-            channel
+        if let Some(writer) = &self.channel_writer {
+            writer
                 .window_change(cols as u32, rows as u32, 0, 0)
                 .await
                 .map_err(|e| {
@@ -785,23 +743,76 @@ impl SSHTerminal {
         exit_sender: Option<mpsc::UnboundedSender<crate::models::terminal::TerminalExited>>,
         _latency_sender: Option<mpsc::UnboundedSender<crate::models::terminal::TerminalLatency>>,
     ) -> Result<(), AppError> {
-        self.handler.set_output_sender(emitter).await;
-        if let Some(title_sender) = title_sender {
-            self.handler.set_title_sender(title_sender).await;
-        }
-        if let Some(exit_sender) = exit_sender {
-            self.handler.set_exit_sender(exit_sender).await;
+        self.handler.set_output_sender(emitter.clone()).await;
+        if let Some(ref exit_sender) = exit_sender {
+            self.handler.set_exit_sender(exit_sender.clone()).await;
         }
 
+        if let Some(task) = self.read_task.take() {
+            task.abort();
+        }
         if let Some(task) = self.latency_task.take() {
             task.abort();
         }
+
+        let mut read_half = self.channel_reader.take().ok_or_else(|| {
+            AppError::terminal_error("SSH channel reader not available".to_string())
+        })?;
+
+        let terminal_id = self.handler.terminal_id.clone();
+        let handler = self.handler.clone();
+
+        let handle = crate::utils::spawn(async move {
+            let mut title_detector = crate::core::title_detector::TitleDetector::new();
+            let mut exit_code: Option<i32> = None;
+
+            while let Some(msg) = read_half.wait().await {
+                match msg {
+                    ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                        if let Some(ref em) = emitter {
+                            em.send_terminal_output(&terminal_id, &data);
+                        }
+                        if let Some(ref t_tx) = title_sender {
+                            if let Some(new_title) = title_detector.process_output(&data) {
+                                let _ = t_tx.send(new_title);
+                            }
+                        }
+                    }
+                    ChannelMsg::ExitStatus { exit_status } => {
+                        exit_code = Some(exit_status as i32);
+                    }
+                    ChannelMsg::Eof | ChannelMsg::Close => {
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+
+            if handler.mark_exited() {
+                if let Some(ref em) = emitter {
+                    let eof_msg = b"[SSH: Connection closed by remote host]\r\n";
+                    em.send_terminal_output(&terminal_id, eof_msg);
+                }
+                if let Some(ref e_tx) = exit_sender {
+                    let _ = e_tx.send(crate::models::terminal::TerminalExited {
+                        terminal_id,
+                        exit_code: exit_code.or(Some(0)),
+                        reason: Some("user-closed".to_string()),
+                    });
+                }
+            }
+        });
+
+        self.read_task = Some(handle.abort_handle());
         Ok(())
     }
 }
 
 impl Drop for SSHTerminal {
     fn drop(&mut self) {
+        if let Some(task) = self.read_task.take() {
+            task.abort();
+        }
         if let Some(task) = self.latency_task.take() {
             task.abort();
         }

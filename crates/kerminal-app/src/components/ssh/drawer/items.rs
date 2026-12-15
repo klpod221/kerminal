@@ -8,7 +8,7 @@ use crate::ui::{confirm_delete_button, icon, parse_hex_color, Badge};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, AnyElement, Context, FontWeight, InteractiveElement, IntoElement,
+    div, AnyElement, Context, FontWeight, InteractiveElement, IntoElement,
     MouseButton, ParentElement, SharedString, Styled,
 };
 use kerminal_core::models::ssh::{SSHConfigHost, SSHGroup, SSHProfile};
@@ -54,7 +54,7 @@ impl SshProfileDrawer {
                     .items_center()
                     .gap_2p5()
                     .min_w_0()
-                    .child(div().w(px(9.0)).h(px(9.0)).rounded_full().bg(rgb(dot_col)))
+                    .child(icon("server", 14.0, rgb(dot_col)))
                     .child(
                         div()
                             .flex()
@@ -186,7 +186,15 @@ impl SshProfileDrawer {
                                 13.0,
                                 rgb(TEXT_MUTED),
                             ))
-                            .child(div().w(px(7.0)).h(px(7.0)).rounded_full().bg(rgb(grp_color)))
+                            .child(icon(
+                                if is_collapsed {
+                                    "folder"
+                                } else {
+                                    "folder-open"
+                                },
+                                13.0,
+                                rgb(grp_color),
+                            ))
                             .child(
                                 div()
                                     .text_xs()

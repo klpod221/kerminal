@@ -205,7 +205,7 @@ pub fn render_tab_bar(
                                         .top_0()
                                         .left_0()
                                         .right_0()
-                                        .h(px(2.0))
+                                        .h(px(1.0))
                                         .bg(rgb(color_u32)),
                                 )
                             },
@@ -217,7 +217,7 @@ pub fn render_tab_bar(
                                     .top_0()
                                     .left_0()
                                     .right_0()
-                                    .h(px(2.0))
+                                    .h(px(1.0))
                                     .bg(rgb(DANGER_SOLID)),
                             )
                         })
@@ -228,7 +228,7 @@ pub fn render_tab_bar(
                                     .bottom_0()
                                     .left_0()
                                     .right_0()
-                                    .h(px(2.0))
+                                    .h(px(1.0))
                                     .bg(rgb(TAB_ACTIVE_INDICATOR)),
                             )
                         })
@@ -313,9 +313,6 @@ pub fn render_tab_bar(
                                     .rounded_full()
                                     .bg(rgb(DANGER_SOLID)),
                             )
-                        })
-                        .when_some(custom_color, |el, col| {
-                            el.child(div().w(px(7.0)).h(px(7.0)).rounded_full().bg(rgb(col)))
                         })
                         .child(
                             div()

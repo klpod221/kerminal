@@ -605,11 +605,22 @@ impl WorkspaceStore {
         let emitter = store.emitter.clone();
         let manager = store.app_state.terminal_manager.clone();
         let rt = store.tokio_rt.clone();
-        for entry in entries {
+        for entry in &entries {
             emitter.unregister_session(&entry.backend_terminal_id);
-            let m = manager.clone();
-            let tid = entry.backend_terminal_id;
-            let _ = rt.block_on(m.close_terminal(tid));
         }
+        rt.block_on(async move {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(2), async move {
+                let mut set = tokio::task::JoinSet::new();
+                for entry in entries {
+                    let m = manager.clone();
+                    let tid = entry.backend_terminal_id;
+                    set.spawn(async move {
+                        let _ = m.close_terminal(tid).await;
+                    });
+                }
+                while set.join_next().await.is_some() {}
+            })
+            .await;
+        });
     }
 }
