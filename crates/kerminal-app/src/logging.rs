@@ -14,8 +14,11 @@ use tracing_subscriber::{fmt, EnvFilter};
 pub fn init() -> Option<WorkerGuard> {
     let _ = tracing_log::LogTracer::init();
 
-    let env_filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("info"));
+    let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        EnvFilter::new(
+            "warn,kerminal=info,kerminal_core=info,kerminal_mcp=info,kerminal_term=info,kerminal_ui=info",
+        )
+    });
 
     let log_dir = dirs::data_dir()
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")))

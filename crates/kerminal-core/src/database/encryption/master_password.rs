@@ -3,7 +3,7 @@
 
 use base64::{engine::general_purpose, Engine as _};
 use chrono::{DateTime, Utc};
-use log::{error, warn};
+use log::{debug, error, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -597,7 +597,7 @@ impl EncryptionService for MasterPasswordManager {
             if let Ok(data) = manager.decrypt_with_device(encrypted_data, Some(device_id)) {
                 return Ok(data);
             } else {
-                warn!("decrypt: Failed to decrypt with device: {}", device_id);
+                debug!("decrypt: Failed to decrypt with device: {}", device_id);
             }
         }
 

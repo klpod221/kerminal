@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::providers::{
-    extra_bin_dirs, probe_installed_providers, AgentPanelSettings, AgentProvider,
-    AgentSessionRecord, AI_AGENT_SESSIONS_KEY, AI_AGENT_SETTINGS_KEY,
+    cleanup_agy_mcp_async, extra_bin_dirs, probe_installed_providers, AgentPanelSettings,
+    AgentProvider, AgentSessionRecord, AI_AGENT_SESSIONS_KEY, AI_AGENT_SETTINGS_KEY,
 };
 use super::skill::{
     check_skill_status, inject_skill, SkillStatus, KERMINAL_CTL_SKILL_VERSION,
@@ -57,6 +57,7 @@ pub struct AiAgentPanel {
     agent_session: Option<Arc<TerminalSession>>,
     agent_view: Option<Entity<TerminalView>>,
     temp_mcp_config: Option<PathBuf>,
+    injected_agy_mcp: bool,
     launching: bool,
     installing: Option<AgentProvider>,
     pending_focus_agent: bool,
@@ -68,6 +69,10 @@ impl Drop for AiAgentPanel {
     fn drop(&mut self) {
         if let Some(path) = self.temp_mcp_config.take() {
             let _ = std::fs::remove_file(path);
+        }
+        if self.injected_agy_mcp {
+            self.injected_agy_mcp = false;
+            cleanup_agy_mcp_async();
         }
     }
 }
@@ -136,6 +141,7 @@ impl AiAgentPanel {
             agent_session: None,
             agent_view: None,
             temp_mcp_config: None,
+            injected_agy_mcp: false,
             launching: false,
             installing: None,
             pending_focus_agent: false,
@@ -476,7 +482,7 @@ impl AiAgentPanel {
         let provider = self.provider;
         let has_ipc = ipc_socket_path.is_some();
         let title = format!("AI: {}", provider.label());
-        let (tx, rx) = async_channel::bounded::<Result<(String, Option<PathBuf>), String>>(1);
+        let (tx, rx) = async_channel::bounded::<Result<(String, Option<PathBuf>, bool), String>>(1);
         let tm = app_state.terminal_manager.clone();
         let em = emitter.clone();
 
@@ -498,6 +504,9 @@ impl AiAgentPanel {
             if let Some(ref tok) = mcp_token {
                 env_vars.insert("KERMINAL_MCP_TOKEN".to_string(), tok.clone());
             }
+
+            let agy_injected =
+                provider == AgentProvider::Antigravity && mcp_url.is_some() && mcp_token.is_some();
 
             let (command, temp_cfg) = match provider.build_launch_command(
                 &custom_cmd,
@@ -533,7 +542,7 @@ impl AiAgentPanel {
             };
 
             let res = match tm.create_terminal(req, Some(em)).await {
-                Ok(r) => Ok((r.terminal_id, temp_cfg)),
+                Ok(r) => Ok((r.terminal_id, temp_cfg, agy_injected)),
                 Err(e) => {
                     if let Some(p) = temp_cfg {
                         let _ = std::fs::remove_file(p);
@@ -553,7 +562,8 @@ impl AiAgentPanel {
                 let _ = this.update(cx, |panel, cx| {
                     panel.launching = false;
                     match res {
-                        Ok((tid, temp_cfg)) => {
+                        Ok((tid, temp_cfg, agy_injected)) => {
+                            panel.injected_agy_mcp = agy_injected;
                             if let Some(old) =
                                 panel.temp_mcp_config.replace(temp_cfg.unwrap_or_default())
                             {
@@ -684,6 +694,10 @@ impl AiAgentPanel {
         self.agent_view = None;
         if let Some(path) = self.temp_mcp_config.take() {
             let _ = std::fs::remove_file(path);
+        }
+        if self.injected_agy_mcp {
+            self.injected_agy_mcp = false;
+            cleanup_agy_mcp_async();
         }
 
         let (emitter, tm, rt) = {

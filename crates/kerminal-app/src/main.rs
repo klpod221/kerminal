@@ -60,7 +60,7 @@ fn open_main_window(cx: &mut App, tray_available: bool) {
                 cx.hide();
                 #[cfg(not(target_os = "macos"))]
                 window.minimize_window();
-                log::info!(
+                log::debug!(
                     "Window close intercepted; keeping Kerminal running in background (system tray)."
                 );
                 return false;
@@ -241,7 +241,7 @@ fn main() {
                     let keep_bg =
                         tray_available && app_store(cx).read(cx).keep_running_in_background;
                     if keep_bg {
-                        log::info!("Window closed; keeping Kerminal running in system tray.");
+                        log::debug!("Window closed; keeping Kerminal running in system tray.");
                         return;
                     }
                     shutdown_services(cx, &shutdown_state, &shutdown_mcp, &shutdown_ipc, &shutdown_rt);

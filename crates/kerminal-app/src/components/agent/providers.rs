@@ -108,7 +108,10 @@ impl AgentProvider {
                         None,
                     ))
                 } else {
-                    Ok((exec_cmd.to_string(), None))
+                    Ok((
+                        format!("agy mcp remove kerminal >/dev/null 2>&1; {exec_cmd}"),
+                        None,
+                    ))
                 }
             }
             AgentProvider::Claude => {
@@ -234,42 +237,67 @@ pub fn extra_bin_dirs() -> Vec<PathBuf> {
 
 /// Checks whether an executable `bin` exists in `PATH` or common user bin directories.
 pub fn is_binary_in_path(bin: &str) -> bool {
+    find_binary_path(bin).is_some()
+}
+
+/// Resolves the full path to `bin` across `PATH` and common user bin directories.
+pub fn find_binary_path(bin: &str) -> Option<PathBuf> {
     if bin.trim().is_empty() {
-        return false;
+        return None;
     }
     if let Some(path_var) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path_var) {
-            if has_executable_in_dir(&dir, bin) {
-                return true;
+            if let Some(found) = find_executable_in_dir(&dir, bin) {
+                return Some(found);
             }
         }
     }
     for dir in extra_bin_dirs() {
-        if has_executable_in_dir(&dir, bin) {
-            return true;
+        if let Some(found) = find_executable_in_dir(&dir, bin) {
+            return Some(found);
         }
     }
-    false
+    None
 }
 
-fn has_executable_in_dir(dir: &Path, bin: &str) -> bool {
+/// Removes the auto-injected `kerminal` MCP server entry from Antigravity CLI config asynchronously.
+pub fn cleanup_agy_mcp_async() {
+    let Some(agy_bin) = find_binary_path("agy") else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let _ = std::process::Command::new(agy_bin)
+            .args(["mcp", "remove", "kerminal"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    });
+}
+
+fn find_executable_in_dir(dir: &Path, bin: &str) -> Option<PathBuf> {
     #[cfg(windows)]
     {
         for ext in ["", ".exe", ".cmd", ".bat"] {
             let candidate = dir.join(format!("{bin}{ext}"));
             if candidate.is_file() {
-                return true;
+                return Some(candidate);
             }
         }
-        false
+        None
     }
     #[cfg(not(windows))]
     {
         use std::os::unix::fs::PermissionsExt;
         let candidate = dir.join(bin);
-        candidate
+        if candidate
             .metadata()
             .is_ok_and(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
+        {
+            Some(candidate)
+        } else {
+            None
+        }
     }
 }
 
@@ -316,7 +344,10 @@ mod tests {
         let (agy_resume, _) = AgentProvider::Antigravity
             .build_launch_command("", false, None, None, true)
             .unwrap();
-        assert_eq!(agy_resume, "exec agy --continue");
+        assert_eq!(
+            agy_resume,
+            "agy mcp remove kerminal >/dev/null 2>&1; exec agy --continue"
+        );
 
         let (codex_cmd, _) = AgentProvider::Codex
             .build_launch_command("", true, Some("http://127.0.0.1:19480/mcp"), Some("tok"), true)
