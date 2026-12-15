@@ -15,7 +15,7 @@ use crate::ui::{
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, App, AppContext, ClipboardItem, Context, FocusHandle, Focusable, FontWeight,
+    div, px, App, ClipboardItem, Context, FocusHandle, Focusable, FontWeight,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };

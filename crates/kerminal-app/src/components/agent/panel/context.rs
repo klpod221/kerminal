@@ -4,7 +4,6 @@
 use crate::state::{app_store, ToastKind};
 use crate::workspace::workspace_store;
 use alacritty_terminal::term::TermMode;
-use gpui::prelude::FluentBuilder;
 use gpui::Context;
 use kerminal_core::models::terminal::WriteTerminalRequest;
 

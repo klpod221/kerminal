@@ -5,7 +5,7 @@ use crate::state::{app_store, ToastKind};
 use crate::terminal::element::TerminalElement;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, rgb, ClipboardItem, Context, CursorStyle, Focusable, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString, Styled, Window,
+    div, px, rgb, ClipboardItem, Context, CursorStyle, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString, Styled, Window,
 };
 use kerminal_core::models::terminal::ResizeTerminalRequest;
 use std::sync::Arc;

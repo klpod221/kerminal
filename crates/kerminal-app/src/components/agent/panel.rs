@@ -16,11 +16,7 @@ use crate::ui::{
     TextInput, TextInputAction,
 };
 use crate::workspace::workspace_store;
-use gpui::prelude::FluentBuilder;
-use gpui::{
-    App, AppContext, Context, Entity, FocusHandle, Focusable,
-    InteractiveElement, Styled,
-};
+use gpui::{App, AppContext, Context, Entity, FocusHandle};
 use kerminal_core::models::terminal::WriteTerminalRequest;
 use std::path::PathBuf;
 use std::sync::Arc;

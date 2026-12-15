@@ -9,10 +9,7 @@ use crate::ipc::{BOUND_TERMINAL_ENV, IPC_SOCKET_ENV};
 use crate::state::{app_store, ToastKind};
 use crate::terminal::session::{PtyWriteCallback, TerminalSession};
 use crate::workspace::workspace_store;
-use gpui::prelude::FluentBuilder;
-use gpui::{
-    AppContext, Context, ParentElement,
-};
+use gpui::{AppContext, Context};
 use kerminal_core::models::terminal::{
     CreateTerminalRequest, LocalConfig, TerminalConfig, TerminalState, TerminalType,
     WriteTerminalRequest,

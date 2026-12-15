@@ -7,11 +7,10 @@ use crate::terminal::mouse::{encode_mouse_event, MouseButtonKind, MouseEventKind
 use crate::workspace::workspace_store;
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::TermMode;
-use gpui::prelude::FluentBuilder;
 use gpui::{
-    Bounds, ClipboardItem, Context, EntityInputHandler, FocusHandle, Focusable, InteractiveElement, KeyDownEvent, MouseButton,
+    Bounds, ClipboardItem, Context, EntityInputHandler, FocusHandle, Focusable, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollDelta,
-    ScrollWheelEvent, Styled, UTF16Selection, Window,
+    ScrollWheelEvent, UTF16Selection, Window,
 };
 use std::ops::Range;
 

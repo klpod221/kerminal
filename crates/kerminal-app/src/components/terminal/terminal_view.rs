@@ -9,10 +9,7 @@ use crate::terminal::element::GridMetrics;
 use crate::terminal::session::TerminalSession;
 use crate::workspace::workspace_store;
 use alacritty_terminal::term::TermMode;
-use gpui::prelude::FluentBuilder;
-use gpui::{
-    Bounds, ClipboardItem, Context, FocusHandle, Focusable, Pixels,
-};
+use gpui::{Bounds, ClipboardItem, Context, FocusHandle, Pixels};
 use kerminal_core::models::terminal::WriteTerminalRequest;
 use kerminal_core::services::terminal::TerminalManager;
 use parking_lot::Mutex;

@@ -11,7 +11,7 @@ use crate::ui::{
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, AnyElement, AppContext, Context, ExternalPaths,
+    div, px, AnyElement, Context, ExternalPaths,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
