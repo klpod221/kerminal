@@ -445,6 +445,7 @@ impl Render for AppShell {
             .on_key_down(cx.listener(Self::on_global_key_down))
             .when(unlocked, |el| {
                 let drawer_view = self.active_drawer.as_ref().map(|(_, v)| v.clone());
+                let modal_view = self.active_modal.as_ref().map(|(_, v)| v.clone());
                 el.child(render_top_bar(ui_colors, cx)).child(
                     div()
                         .relative()
@@ -454,7 +455,8 @@ impl Render for AppShell {
                         .flex()
                         .flex_col()
                         .child(workspace_with_sidecar)
-                        .when_some(drawer_view, |inner, drawer| inner.child(drawer)),
+                        .when_some(drawer_view, |inner, drawer| inner.child(drawer))
+                        .when_some(modal_view, |inner, modal| inner.child(modal)),
                 )
             })
             .when_some(
@@ -465,9 +467,14 @@ impl Render for AppShell {
                 },
                 |el, gate| el.child(gate),
             )
-            .when_some(self.active_modal.as_ref().map(|(_, v)| v.clone()), |el, modal| {
-                el.child(modal)
-            })
+            .when_some(
+                if !unlocked {
+                    self.active_modal.as_ref().map(|(_, v)| v.clone())
+                } else {
+                    None
+                },
+                |el, modal| el.child(modal),
+            )
             .when_some(context_menu, |el, menu| el.child(menu))
             .when(!toasts.is_empty(), |el| {
                 let store = app_store(cx);

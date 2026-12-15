@@ -71,6 +71,7 @@ impl gpui::RenderOnce for Modal {
         div()
             .absolute()
             .inset_0()
+            .occlude()
             .flex()
             .items_center()
             .justify_center()
@@ -79,7 +80,12 @@ impl gpui::RenderOnce for Modal {
                 if let Some(cb) = &on_close_bg {
                     cb(window, cx);
                 }
+                cx.stop_propagation();
             })
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
+            .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
             .child(
                 div()
                     .w(self.width)
@@ -88,6 +94,7 @@ impl gpui::RenderOnce for Modal {
                         el.h(self.max_height).max_h(gpui::relative(0.9))
                     })
                     .when(!self.fixed_height, |el| el.max_h(self.max_height))
+                    .occlude()
                     .flex()
                     .flex_col()
                     .bg(rgb(BG_TERTIARY))
@@ -99,6 +106,8 @@ impl gpui::RenderOnce for Modal {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                         cx.stop_propagation();
                     })
+                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
                     .on_scroll_wheel(|_, _, cx| {
                         cx.stop_propagation();
                     })

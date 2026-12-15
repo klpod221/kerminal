@@ -84,6 +84,7 @@ impl gpui::RenderOnce for Drawer {
         let panel = div()
             .w(self.width)
             .h_full()
+            .occlude()
             .flex()
             .flex_col()
             .bg(rgb(BG_SECONDARY))
@@ -95,6 +96,8 @@ impl gpui::RenderOnce for Drawer {
             })
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
             .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
             .child(
                 div()
@@ -174,6 +177,7 @@ impl gpui::RenderOnce for Drawer {
         div()
             .absolute()
             .inset_0()
+            .occlude()
             .flex()
             .when(self.position == DrawerPosition::Right, |el| {
                 el.justify_end()
@@ -183,7 +187,12 @@ impl gpui::RenderOnce for Drawer {
                 if let Some(cb) = &on_close_bg {
                     cb(window, cx);
                 }
+                cx.stop_propagation();
             })
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
+            .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
             .child(panel)
     }
 }
