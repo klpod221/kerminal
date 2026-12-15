@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::components::agent::AiAgentPanel;
+use crate::components::agent::{AgentSkillModal, AiAgentPanel};
 use crate::components::auth::{
     MasterPasswordChangeModal, MasterPasswordGate, ResetConfirmModal,
 };
@@ -222,6 +222,11 @@ impl AppShell {
                     }
                     ActiveModal::CloseTabConfirm => {
                         let entity = cx.new(CloseTabConfirmModal::new);
+                        next_focus = Some(entity.read(cx).focus_handle(cx));
+                        Some((desired_modal, AnyView::from(entity)))
+                    }
+                    ActiveModal::AgentSkillGuide => {
+                        let entity = cx.new(AgentSkillModal::new);
                         next_focus = Some(entity.read(cx).focus_handle(cx));
                         Some((desired_modal, AnyView::from(entity)))
                     }

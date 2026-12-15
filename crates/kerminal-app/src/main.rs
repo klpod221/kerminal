@@ -6,6 +6,7 @@
 mod assets;
 mod bridge;
 mod components;
+mod ipc;
 mod logging;
 mod notifications;
 mod security;
@@ -82,15 +83,20 @@ fn shutdown_services(
     cx: &mut App,
     state: &Arc<AppState>,
     mcp: &Arc<McpRuntimeController>,
+    ipc_server: &Arc<tokio::sync::Mutex<Option<ipc::server::IpcServerHandle>>>,
     rt: &Arc<TokioRuntime>,
 ) {
     let ws = workspace_store(cx);
     ws.update(cx, |w, cx| w.close_all_terminals(cx));
     let st = state.clone();
     let mcp = mcp.clone();
+    let ipc_server = ipc_server.clone();
     let rt = rt.clone();
     rt.block_on(async move {
         st.terminal_manager.close_all().await;
+        if let Some(handle) = ipc_server.lock().await.take() {
+            handle.stop().await;
+        }
         mcp.stop().await;
         st.tunnel_service.shutdown_all().await;
         st.sftp_transfer_manager.shutdown();
@@ -99,6 +105,10 @@ fn shutdown_services(
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("ctl") {
+        std::process::exit(ipc::cli::run(&args[2..]));
+    }
     // WSLg Weston exposes xdg_wm_base v1 while gpui 0.2.2 Wayland requires v2..=5;
     // transparently fall back to WSLg's XWayland DISPLAY so `cargo run` works out of the box.
     if (std::env::var_os("WSL_DISTRO_NAME").is_some() || std::path::Path::new("/mnt/wslg").exists())
@@ -137,6 +147,22 @@ fn main() {
     let emitter = NativeEventEmitter::new(ui_tx, mcp_output_buffer.clone());
     tokio_rt.block_on(app_state.start_background_services(emitter.clone()));
 
+    let (ipc_handle, ipc_socket_path) = match tokio_rt.block_on(ipc::server::start(
+        app_state.clone(),
+        mcp_output_buffer.clone(),
+        emitter.clone(),
+    )) {
+        Ok(handle) => {
+            let path = handle.socket_path().to_path_buf();
+            (Some(handle), Some(path))
+        }
+        Err(e) => {
+            log::warn!("Failed to start local IPC server: {e}");
+            (None, None)
+        }
+    };
+    let ipc_server = Arc::new(tokio::sync::Mutex::new(ipc_handle));
+
     let mcp_controller = Arc::new(McpRuntimeController::new(
         app_state.clone(),
         mcp_output_buffer,
@@ -155,6 +181,8 @@ fn main() {
     let app_state_for_app = app_state.clone();
     let emitter_for_app = emitter.clone();
     let mcp_for_app = mcp_controller.clone();
+    let ipc_for_app = ipc_server.clone();
+    let ipc_path_for_app = ipc_socket_path.clone();
 
     Application::new()
         .with_assets(assets::KerminalAssets)
@@ -171,6 +199,7 @@ fn main() {
                     cx.set_global(TrayGlobal(handle));
                     let tray_state = app_state_for_app.clone();
                     let tray_mcp = mcp_for_app.clone();
+                    let tray_ipc = ipc_for_app.clone();
                     let tray_rt = rt_for_app.clone();
                     cx.spawn(async move |cx| {
                         while let Ok(action) = tray_rx.recv().await {
@@ -188,7 +217,7 @@ fn main() {
                                     }
                                 }
                                 TrayAction::Quit => {
-                                    shutdown_services(cx, &tray_state, &tray_mcp, &tray_rt);
+                                    shutdown_services(cx, &tray_state, &tray_mcp, &tray_ipc, &tray_rt);
                                     cx.quit();
                                 }
                             });
@@ -205,6 +234,7 @@ fn main() {
 
             let shutdown_state = app_state_for_app.clone();
             let shutdown_mcp = mcp_for_app.clone();
+            let shutdown_ipc = ipc_for_app.clone();
             let shutdown_rt = rt_for_app.clone();
             cx.on_window_closed(move |cx| {
                 if cx.windows().is_empty() {
@@ -214,7 +244,7 @@ fn main() {
                         log::info!("Window closed; keeping Kerminal running in system tray.");
                         return;
                     }
-                    shutdown_services(cx, &shutdown_state, &shutdown_mcp, &shutdown_rt);
+                    shutdown_services(cx, &shutdown_state, &shutdown_mcp, &shutdown_ipc, &shutdown_rt);
                     cx.spawn(async move |cx| {
                         let _ = cx.update(|cx| cx.quit());
                     })
@@ -225,9 +255,10 @@ fn main() {
 
             let quit_state = app_state_for_app.clone();
             let quit_mcp = mcp_for_app.clone();
+            let quit_ipc = ipc_for_app.clone();
             let quit_rt = rt_for_app.clone();
             cx.on_action(move |_: &Quit, cx: &mut App| {
-                shutdown_services(cx, &quit_state, &quit_mcp, &quit_rt);
+                shutdown_services(cx, &quit_state, &quit_mcp, &quit_ipc, &quit_rt);
                 cx.quit();
             });
 
@@ -242,6 +273,7 @@ fn main() {
                     rt_for_app.clone(),
                     emitter_for_app.clone(),
                     mcp_for_app.clone(),
+                    ipc_path_for_app.clone(),
                 )
             });
             store.update(cx, |s, cx| s.check_auth_status(cx));

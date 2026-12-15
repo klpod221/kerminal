@@ -27,10 +27,16 @@ pub struct McpServerSettings {
     pub port: u16,
     #[serde(default)]
     pub enable_management_tools: bool,
+    #[serde(default = "default_true")]
+    pub auto_inject_to_agent: bool,
 }
 
 fn default_port() -> u16 {
     DEFAULT_MCP_PORT
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for McpServerSettings {
@@ -39,6 +45,7 @@ impl Default for McpServerSettings {
             enabled: false,
             port: DEFAULT_MCP_PORT,
             enable_management_tools: false,
+            auto_inject_to_agent: true,
         }
     }
 }
@@ -118,6 +125,12 @@ impl McpRuntimeController {
         self.enable_management.store(enabled, Ordering::Release);
         let mut s = self.settings.lock();
         s.enable_management_tools = enabled;
+        self.app_state.settings_store.set(MCP_SETTINGS_KEY, &*s)
+    }
+
+    pub fn set_auto_inject_to_agent(&self, enabled: bool) -> Result<(), String> {
+        let mut s = self.settings.lock();
+        s.auto_inject_to_agent = enabled;
         self.app_state.settings_store.set(MCP_SETTINGS_KEY, &*s)
     }
 

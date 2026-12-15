@@ -189,3 +189,26 @@ Kerminal comes packed with features designed to enhance your terminal experience
 - Comprehensive keyboard navigation
 - Customizable shortcuts
 - Quick command palette
+
+## 🤖 AI Agent, Direct IPC & MCP
+
+### Built-in AI Agent Sidecar
+- Open the resizable sidecar from the TopBar bot icon to run **Antigravity CLI (`agy`)**, **Claude Code (`claude`)**, **Codex CLI (`codex`)**, or any **Custom** CLI alongside your terminal
+- Automatically binds to your active terminal tab and exports `KERMINAL_IPC_SOCKET` and `KERMINAL_BOUND_TERMINAL_ID`
+- **Send Context**: Left-click for Smart context (Selection → Last Command Output → Screen Snapshot), or right-click to choose a specific mode
+- **Session History**: Filter by Current Tab or All, rename, delete, or click to resume recent sessions
+
+### Direct Local IPC (`kerminal ctl`)
+- Kerminal runs a lightweight local IPC server (`$TMPDIR/kerminal-<user>/kerminal.sock` with `0700`/`0600` permissions on Unix; authenticated `127.0.0.1` loopback on Windows)
+- Both the AI Agent sidecar and external scripts can control Kerminal directly and pipe clean plain-text output through standard Unix tools (`grep`, `tail`, `awk`):
+  - `kerminal ctl tabs` / `snapshot` / `send --enter <cmd>` / `create` / `resize` / `close` / `profiles`
+  - `kerminal ctl ssh-list` / `ssh-groups` / `ssh-keys` / `ssh-exec` / `ssh-upsert` / `ssh-delete` / `ssh-group-upsert`
+  - `kerminal ctl sftp <ls|stat|read|write|mkdir|mv|rm|transfer> ...`
+  - `kerminal ctl tunnel <list|start|stop|create|delete> ...`
+  - `kerminal ctl saved-cmd <list|upsert|delete> ...` & `sync <status|trigger> ...`
+  - `kerminal ctl help` for the full command reference
+- Use the **Inject Skill** / **Update Skill** button on the AI Agent panel to install or upgrade the versioned `kerminal-ctl` skill (or copy `SKILL.md` / System Prompt for custom CLIs)
+
+### External MCP Server (`kerminal-mcp`)
+- Enable in **Settings → MCP Server** to expose live PTY, SSH, SFTP, and Tunnel tools to external clients (Cursor, Claude Desktop, Antigravity IDE) over local Streamable HTTP (`127.0.0.1` with Bearer auth) or headless `kerminal-mcp --stdio`
+- Automatically strips ANSI sequences, redacts secrets, isolates internal Agent Sidecar PTYs, and gates destructive CRUD/sync management tools behind a dedicated toggle

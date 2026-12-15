@@ -17,7 +17,7 @@ kerminal-ui = { path = "../kerminal-ui" }
 kerminal-term = { path = "../kerminal-term" }
 gpui.workspace = true
 alacritty_terminal.workspace = true
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "net", "io-util"] }
 async-channel.workspace = true
 parking_lot.workspace = true
 dashmap = "5.5"

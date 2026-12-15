@@ -196,3 +196,26 @@ Kerminal được trang bị đầy đủ các tính năng được thiết kế
 - Điều hướng bàn phím toàn diện
 - Phím tắt có thể tùy chỉnh
 - Command palette nhanh
+
+## 🤖 AI Agent, Direct IPC & MCP
+
+### AI Agent Sidecar tích hợp
+- Mở sidecar có thể kéo chỉnh độ rộng từ biểu tượng bot trên TopBar để chạy **Antigravity CLI (`agy`)**, **Claude Code (`claude`)**, **Codex CLI (`codex`)**, hoặc bất kỳ **Custom** CLI nào ngay cạnh terminal
+- Tự động gắn với tab terminal đang active và truyền sẵn `KERMINAL_IPC_SOCKET`, `KERMINAL_BOUND_TERMINAL_ID`
+- **Send Context**: Nhấp trái để gửi ngữ cảnh thông minh (Selection → Last Command Output → Screen Snapshot), hoặc nhấp phải để chọn chế độ cụ thể
+- **Lịch sử Session**: Lọc theo Current Tab hoặc All, đổi tên, xóa hoặc nhấp để resume phiên gần đây
+
+### Direct Local IPC (`kerminal ctl`)
+- Kerminal chạy một IPC server nội bộ gọn nhẹ (`$TMPDIR/kerminal-<user>/kerminal.sock` quyền `0700`/`0600` trên Unix; loopback `127.0.0.1` có nonce xác thực trên Windows)
+- Cả AI Agent sidecar lẫn shell script bên ngoài đều có thể điều khiển Kerminal trực tiếp và pipe output plain-text qua `grep`, `tail`, `awk`:
+  - `kerminal ctl tabs` / `snapshot` / `send --enter <cmd>` / `create` / `resize` / `close` / `profiles`
+  - `kerminal ctl ssh-list` / `ssh-groups` / `ssh-keys` / `ssh-exec` / `ssh-upsert` / `ssh-delete` / `ssh-group-upsert`
+  - `kerminal ctl sftp <ls|stat|read|write|mkdir|mv|rm|transfer> ...`
+  - `kerminal ctl tunnel <list|start|stop|create|delete> ...`
+  - `kerminal ctl saved-cmd <list|upsert|delete> ...` & `sync <status|trigger> ...`
+  - Chạy `kerminal ctl help` để xem danh sách đầy đủ
+- Dùng nút **Inject Skill** / **Update Skill** trên AI Agent panel để cài đặt hoặc nâng cấp skill `kerminal-ctl` theo phiên bản (hoặc mở modal copy `SKILL.md` / System Prompt cho Custom CLI)
+
+### MCP Server cho IDE ngoài (`kerminal-mcp`)
+- Bật trong **Settings → MCP Server** để cung cấp công cụ PTY, SSH, SFTP và Tunnel cho các client bên ngoài (Cursor, Claude Desktop, Antigravity IDE) qua Streamable HTTP nội bộ (`127.0.0.1` kèm Bearer auth) hoặc `kerminal-mcp --stdio`
+- Tự động loại bỏ mã ANSI, che secret, cô lập PTY nội bộ của Agent Sidecar và tách riêng nhóm management tools (CRUD/Sync) bằng nút bật/tắt độc lập

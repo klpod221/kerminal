@@ -16,6 +16,7 @@ use kerminal_core::services::updater::{check_for_updates, UpdateInfo};
 use kerminal_core::state::AppState;
 use kerminal_mcp::McpRuntimeController;
 pub use kerminal_ui::ui::{ToastKind, ToastMessage};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -79,6 +80,7 @@ pub enum ActiveModal {
     ConflictResolution,
     MultilinePaste,
     CloseTabConfirm,
+    AgentSkillGuide,
 }
 
 #[derive(Debug, Clone)]
@@ -234,6 +236,7 @@ pub struct AppStore {
     pub tokio_rt: Arc<TokioRuntime>,
     pub emitter: Arc<NativeEventEmitter>,
     pub mcp_controller: Arc<McpRuntimeController>,
+    pub ipc_socket_path: Option<PathBuf>,
     pub settings: SettingsState,
     pub shortcuts: ShortcutRegistry,
     pub auth_gate: AuthGateState,
@@ -275,6 +278,7 @@ impl AppStore {
         tokio_rt: Arc<TokioRuntime>,
         emitter: Arc<NativeEventEmitter>,
         mcp_controller: Arc<McpRuntimeController>,
+        ipc_socket_path: Option<PathBuf>,
     ) -> Self {
         let settings = SettingsState::load(&app_state.settings_store);
         let shortcuts = ShortcutRegistry::load(&app_state.settings_store);
@@ -291,6 +295,7 @@ impl AppStore {
             tokio_rt,
             emitter,
             mcp_controller,
+            ipc_socket_path,
             settings,
             shortcuts,
             auth_gate: AuthGateState::Unlocked,

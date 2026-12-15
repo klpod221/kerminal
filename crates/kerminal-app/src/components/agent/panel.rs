@@ -2,11 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::providers::{
-    probe_installed_providers, AgentPanelSettings, AgentProvider, AgentSessionRecord,
-    AI_AGENT_SESSIONS_KEY, AI_AGENT_SETTINGS_KEY,
+    extra_bin_dirs, probe_installed_providers, AgentPanelSettings, AgentProvider,
+    AgentSessionRecord, AI_AGENT_SESSIONS_KEY, AI_AGENT_SETTINGS_KEY,
+};
+use super::skill::{
+    check_skill_status, inject_skill, SkillStatus, KERMINAL_CTL_SKILL_VERSION,
 };
 use crate::components::terminal::TerminalView;
-use crate::state::{app_store, SettingsTab, ToastKind};
+use crate::ipc::{BOUND_TERMINAL_ENV, IPC_SOCKET_ENV};
+use crate::state::{app_store, ActiveModal, ToastKind};
 use crate::terminal::session::{PtyWriteCallback, TerminalSession};
 use crate::theme::ui_tokens::*;
 use crate::ui::{
@@ -16,7 +20,7 @@ use crate::workspace::workspace_store;
 use alacritty_terminal::term::TermMode;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    div, px, App, AppContext, ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
@@ -42,9 +46,9 @@ pub enum ContextMode {
 
 pub struct AiAgentPanel {
     provider: AgentProvider,
-    auto_connect_mcp: bool,
     custom_cmd_input: Entity<TextInput>,
     installed: Vec<(AgentProvider, bool)>,
+    skill_status: SkillStatus,
     sessions: Vec<AgentSessionRecord>,
     filter_current_tab: bool,
     renaming_session_id: Option<String>,
@@ -54,6 +58,7 @@ pub struct AiAgentPanel {
     agent_view: Option<Entity<TerminalView>>,
     temp_mcp_config: Option<PathBuf>,
     launching: bool,
+    installing: Option<AgentProvider>,
     pending_focus_agent: bool,
     error: Option<String>,
     focus_handle: FocusHandle,
@@ -120,9 +125,9 @@ impl AiAgentPanel {
 
         Self {
             provider: saved.provider,
-            auto_connect_mcp: saved.auto_connect_mcp,
             custom_cmd_input,
             installed: probe_installed_providers(),
+            skill_status: check_skill_status(saved.provider),
             sessions,
             filter_current_tab: false,
             renaming_session_id: None,
@@ -132,6 +137,7 @@ impl AiAgentPanel {
             agent_view: None,
             temp_mcp_config: None,
             launching: false,
+            installing: None,
             pending_focus_agent: false,
             error: None,
             focus_handle: cx.focus_handle(),
@@ -142,7 +148,6 @@ impl AiAgentPanel {
         let settings = AgentPanelSettings {
             provider: self.provider,
             custom_command: self.custom_cmd_input.read(cx).value().to_string(),
-            auto_connect_mcp: self.auto_connect_mcp,
         };
         let _ = app_store(cx)
             .read(cx)
@@ -216,6 +221,174 @@ impl AiAgentPanel {
         cx.notify();
     }
 
+    fn reinject_skill(&mut self, cx: &mut Context<Self>) {
+        match inject_skill(self.provider) {
+            Ok(path) => {
+                self.skill_status = check_skill_status(self.provider);
+                app_store(cx).update(cx, |s, cx| {
+                    s.push_toast(
+                        ToastKind::Success,
+                        format!(
+                            "Re-wrote kerminal-ctl skill v{KERMINAL_CTL_SKILL_VERSION} ({})",
+                            path.display()
+                        ),
+                        cx,
+                    );
+                });
+                cx.notify();
+            }
+            Err(e) => {
+                app_store(cx).update(cx, |s, cx| {
+                    s.push_toast(ToastKind::Error, e, cx);
+                });
+            }
+        }
+    }
+
+    fn handle_skill_action(&mut self, cx: &mut Context<Self>) {
+        match &self.skill_status {
+            SkillStatus::CustomPrompt | SkillStatus::UpToDate => {
+                app_store(cx).update(cx, |s, cx| {
+                    s.active_modal = ActiveModal::AgentSkillGuide;
+                    cx.notify();
+                });
+            }
+            SkillStatus::NotInstalled | SkillStatus::Outdated { .. } => {
+                let was_outdated = matches!(self.skill_status, SkillStatus::Outdated { .. });
+                match inject_skill(self.provider) {
+                    Ok(path) => {
+                        self.skill_status = check_skill_status(self.provider);
+                        let verb = if was_outdated { "Updated" } else { "Injected" };
+                        app_store(cx).update(cx, |s, cx| {
+                            s.push_toast(
+                                ToastKind::Success,
+                                format!(
+                                    "{verb} kerminal-ctl skill v{KERMINAL_CTL_SKILL_VERSION} ({})",
+                                    path.display()
+                                ),
+                                cx,
+                            );
+                        });
+                        cx.notify();
+                    }
+                    Err(e) => {
+                        app_store(cx).update(cx, |s, cx| {
+                            s.push_toast(ToastKind::Error, e, cx);
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    fn install_selected_provider(&mut self, cx: &mut Context<Self>) {
+        let provider = self.provider;
+        let Some(cmd) = provider.install_command() else {
+            return;
+        };
+
+        let prev_tid = workspace_store(cx)
+            .read(cx)
+            .active_bound_terminal()
+            .map(|(id, _)| id);
+        workspace_store(cx).update(cx, |w, cx| {
+            w.add_tab(None, None, cx);
+        });
+
+        self.installing = Some(provider);
+        self.error = None;
+        cx.notify();
+
+        let (tm, rt) = {
+            let s = app_store(cx).read(cx);
+            (s.app_state.terminal_manager.clone(), s.tokio_rt.clone())
+        };
+
+        // Wait briefly for the newly opened local terminal tab to connect, then send the install command.
+        let cmd_to_run = format!("{cmd}\r");
+        cx.spawn(async move |_, cx| {
+            for _ in 0..30 {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(150))
+                    .await;
+                let ready_tid = cx
+                    .update(|cx| {
+                        workspace_store(cx)
+                            .read(cx)
+                            .active_bound_terminal()
+                            .map(|(id, _)| id)
+                    })
+                    .ok()
+                    .flatten();
+                if let Some(tid) = ready_tid {
+                    if prev_tid.as_deref() != Some(tid.as_str()) {
+                        rt.spawn(async move {
+                            let _ = tm
+                                .write_to_terminal(WriteTerminalRequest {
+                                    terminal_id: tid,
+                                    data: cmd_to_run,
+                                })
+                                .await;
+                        });
+                        break;
+                    }
+                }
+            }
+        })
+        .detach();
+
+        // Poll PATH until the newly installed binary appears (up to 2 minutes).
+        cx.spawn(async move |this, cx| {
+            for _ in 0..60 {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(2))
+                    .await;
+                let still_waiting = cx
+                    .update(|cx| {
+                        this.read_with(cx, |p, _| p.installing == Some(provider))
+                            .unwrap_or(false)
+                    })
+                    .unwrap_or(false);
+                if !still_waiting {
+                    return;
+                }
+                let probed = probe_installed_providers();
+                let is_now_ready = probed
+                    .iter()
+                    .find(|(p, _)| *p == provider)
+                    .is_some_and(|(_, ok)| *ok);
+                if is_now_ready {
+                    let _ = cx.update(|cx| {
+                        let _ = this.update(cx, |panel, cx| {
+                            panel.installed = probed;
+                            panel.installing = None;
+                            panel.skill_status = check_skill_status(panel.provider);
+                            panel.error = None;
+                            app_store(cx).update(cx, |s, cx| {
+                                s.push_toast(
+                                    ToastKind::Success,
+                                    format!("{} is installed and ready!", provider.label()),
+                                    cx,
+                                );
+                            });
+                            cx.notify();
+                        });
+                    });
+                    return;
+                }
+            }
+            let _ = cx.update(|cx| {
+                let _ = this.update(cx, |panel, cx| {
+                    if panel.installing == Some(provider) {
+                        panel.installing = None;
+                        cx.notify();
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
     pub fn launch_agent(&mut self, cx: &mut Context<Self>) {
         self.launch_agent_with_options(false, cx);
     }
@@ -250,13 +423,14 @@ impl AiAgentPanel {
         self.error = None;
         cx.notify();
 
-        let (app_state, tokio_rt, emitter, mcp_ctrl) = {
+        let (app_state, tokio_rt, emitter, mcp_ctrl, ipc_socket_path) = {
             let s = app_store(cx).read(cx);
             (
                 s.app_state.clone(),
                 s.tokio_rt.clone(),
                 s.emitter.clone(),
                 s.mcp_controller.clone(),
+                s.ipc_socket_path.clone(),
             )
         };
 
@@ -264,7 +438,7 @@ impl AiAgentPanel {
         let bound_title_for_record =
             if let Some((bound_tid, bound_title)) = workspace_store(cx).read(cx).active_bound_terminal()
             {
-                env_vars.insert("KERMINAL_BOUND_TERMINAL_ID".to_string(), bound_tid);
+                env_vars.insert(BOUND_TERMINAL_ENV.to_string(), bound_tid);
                 env_vars.insert(
                     "KERMINAL_BOUND_TERMINAL_TITLE".to_string(),
                     bound_title.clone(),
@@ -274,19 +448,43 @@ impl AiAgentPanel {
                 String::new()
             };
 
+        if let Some(ref sock) = ipc_socket_path {
+            env_vars.insert(
+                IPC_SOCKET_ENV.to_string(),
+                sock.to_string_lossy().into_owned(),
+            );
+        }
+        {
+            let existing = std::env::var_os("PATH").unwrap_or_default();
+            let mut paths = Vec::new();
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(exe_dir) = exe.parent() {
+                    paths.push(exe_dir.to_path_buf());
+                }
+            }
+            for dir in extra_bin_dirs() {
+                if dir.is_dir() {
+                    paths.push(dir);
+                }
+            }
+            paths.extend(std::env::split_paths(&existing));
+            if let Ok(joined) = std::env::join_paths(paths) {
+                env_vars.insert("PATH".to_string(), joined.to_string_lossy().into_owned());
+            }
+        }
+
         let provider = self.provider;
-        let auto_connect_mcp = self.auto_connect_mcp;
+        let has_ipc = ipc_socket_path.is_some();
         let title = format!("AI: {}", provider.label());
         let (tx, rx) = async_channel::bounded::<Result<(String, Option<PathBuf>), String>>(1);
         let tm = app_state.terminal_manager.clone();
         let em = emitter.clone();
 
         tokio_rt.spawn(async move {
-            if auto_connect_mcp && mcp_ctrl.snapshot().state != McpRuntimeState::Running {
-                let _ = mcp_ctrl.set_enabled(true).await;
-            }
             let mcp_snap = mcp_ctrl.snapshot();
-            let (mcp_url, mcp_token) = if mcp_snap.state == McpRuntimeState::Running {
+            let (mcp_url, mcp_token) = if mcp_snap.state == McpRuntimeState::Running
+                && mcp_snap.settings.auto_inject_to_agent
+            {
                 let url = mcp_snap.endpoint;
                 let tok = url.as_ref().map(|_| mcp_ctrl.access_token_plain());
                 (url, tok)
@@ -303,6 +501,7 @@ impl AiAgentPanel {
 
             let (command, temp_cfg) = match provider.build_launch_command(
                 &custom_cmd,
+                has_ipc,
                 mcp_url.as_deref(),
                 mcp_token.as_deref(),
                 resume,
@@ -572,10 +771,12 @@ impl AiAgentPanel {
         }
 
         let body = if content.trim().is_empty() {
-            format!("[Kerminal Bound Terminal: {bound_title} (id: {bound_tid}) — no recent output]\n")
+            format!(
+                "[Kerminal Bound Terminal: {bound_title} (id: {bound_tid}) — no recent output | ctl: `kerminal ctl help`]\n"
+            )
         } else {
             format!(
-                "[Kerminal Bound Terminal: {bound_title} (id: {bound_tid}) | {source_label}]\n```\n{content}\n```\n"
+                "[Kerminal Bound Terminal: {bound_title} (id: {bound_tid}) | {source_label} | ctl: `kerminal ctl help`]\n```\n{content}\n```\n"
             )
         };
 
@@ -642,19 +843,15 @@ impl Render for AiAgentPanel {
 
         let bound = workspace_store(cx).read(cx).active_bound_terminal();
         let is_running = self.agent_view.is_some();
-        let mcp_running = app_store(cx)
-            .read(cx)
-            .mcp_controller
-            .snapshot()
-            .state
-            == McpRuntimeState::Running;
 
         let ent_send = cx.entity().clone();
         let ent_send_menu = cx.entity().clone();
         let ent_stop = cx.entity().clone();
         let ent_launch = cx.entity().clone();
+        let ent_install = cx.entity().clone();
         let ent_refresh = cx.entity().clone();
-        let ent_mcp_toggle = cx.entity().clone();
+        let ent_skill = cx.entity().clone();
+        let ent_reinject = cx.entity().clone();
         let ent_provider_menu = cx.entity().clone();
         let ent_filter_tab = cx.entity().clone();
         let ent_filter_all = cx.entity().clone();
@@ -841,9 +1038,20 @@ impl Render for AiAgentPanel {
                 "Target · No active terminal".to_string()
             };
 
+            let install_cmd = self.provider.install_command();
+            let is_installing_current = self.installing == Some(self.provider);
+            let current_label = self.provider.label();
             let installed_snapshot = self.installed.clone();
             let selected_provider = self.provider;
-            let auto_mcp = self.auto_connect_mcp;
+            let skill_badge = match &self.skill_status {
+                SkillStatus::CustomPrompt => (ACCENT_BLUE, "Skill / Prompt".to_string()),
+                SkillStatus::NotInstalled => (ACCENT_BLUE, "Inject Skill".to_string()),
+                SkillStatus::Outdated { .. } => (AMBER_TEXT, "Update Skill".to_string()),
+                SkillStatus::UpToDate => (
+                    SUCCESS_TEXT,
+                    format!("Skill v{KERMINAL_CTL_SKILL_VERSION}"),
+                ),
+            };
 
             let sessions_list = if filtered_sessions.is_empty() {
                 div()
@@ -1037,84 +1245,74 @@ impl Render for AiAgentPanel {
                                 .truncate()
                                 .child(target_line),
                         )
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .id("agent-mcp-pill")
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded_full()
-                                        .bg(if mcp_running || auto_mcp {
-                                            rgb(BG_SECONDARY)
-                                        } else {
-                                            rgb(BG_PRIMARY)
-                                        })
-                                        .border_1()
-                                        .border_color(rgb(BORDER_GRAY_800))
-                                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
-                                        .cursor_pointer()
-                                        .flex()
-                                        .items_center()
-                                        .gap_1()
-                                        .child(
+                        .when(current_installed, |el| {
+                            let (dot_color, label) = skill_badge;
+                            let is_up_to_date = self.skill_status == SkillStatus::UpToDate;
+                            el.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .id("agent-skill-btn")
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_full()
+                                            .bg(rgb(BG_SECONDARY))
+                                            .border_1()
+                                            .border_color(rgb(BORDER_GRAY_800))
+                                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                            .cursor_pointer()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .w(px(6.0))
+                                                    .h(px(6.0))
+                                                    .rounded_full()
+                                                    .bg(rgb(dot_color)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(rgb(TEXT_SECONDARY))
+                                                    .child(label),
+                                            )
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                move |_, _, cx| {
+                                                    ent_skill.update(cx, |this, cx| {
+                                                        this.handle_skill_action(cx);
+                                                    });
+                                                    cx.stop_propagation();
+                                                },
+                                            ),
+                                    )
+                                    .when(is_up_to_date, |el| {
+                                        el.child(
                                             div()
-                                                .w(px(6.0))
-                                                .h(px(6.0))
-                                                .rounded_full()
-                                                .bg(rgb(if mcp_running {
-                                                    SUCCESS_TEXT
-                                                } else if auto_mcp {
-                                                    ACCENT_BLUE
-                                                } else {
-                                                    TEXT_DIM
-                                                })),
+                                                .id("agent-skill-reinject")
+                                                .p_1()
+                                                .rounded_sm()
+                                                .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                                .cursor_pointer()
+                                                .child(icon("refresh-cw", 12.0, rgb(TEXT_MUTED)))
+                                                .on_mouse_down(
+                                                    MouseButton::Left,
+                                                    move |_, _, cx| {
+                                                        ent_reinject.update(cx, |this, cx| {
+                                                            this.reinject_skill(cx);
+                                                        });
+                                                        cx.stop_propagation();
+                                                    },
+                                                ),
                                         )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(rgb(if auto_mcp {
-                                                    TEXT_SECONDARY
-                                                } else {
-                                                    TEXT_DIM
-                                                }))
-                                                .child(if mcp_running {
-                                                    "MCP On"
-                                                } else if auto_mcp {
-                                                    "Auto-MCP"
-                                                } else {
-                                                    "MCP Off"
-                                                }),
-                                        )
-                                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                                            ent_mcp_toggle.update(cx, |this, cx| {
-                                                this.auto_connect_mcp = !this.auto_connect_mcp;
-                                                this.save_settings(cx);
-                                                cx.notify();
-                                            });
-                                            cx.stop_propagation();
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .id("agent-mcp-info")
-                                        .p_1()
-                                        .rounded_sm()
-                                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
-                                        .cursor_pointer()
-                                        .child(icon("info", 12.0, rgb(TEXT_DIM)))
-                                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                            app_store(cx).update(cx, |s, cx| {
-                                                s.open_settings(SettingsTab::Mcp, cx);
-                                            });
-                                            cx.stop_propagation();
-                                        }),
-                                ),
-                        ),
+                                    }),
+                            )
+                        }),
                 )
                 // 1-row Provider dropdown + Launch button
                 .child(
@@ -1156,6 +1354,7 @@ impl Render for AiAgentPanel {
                                                     ent.update(cx, |this, cx| {
                                                         this.provider = p;
                                                         this.error = None;
+                                                        this.skill_status = check_skill_status(p);
                                                         this.save_settings(cx);
                                                         cx.notify();
                                                     });
@@ -1175,6 +1374,8 @@ impl Render for AiAgentPanel {
                                             move |_, cx| {
                                                 ent_rescan.update(cx, |this, cx| {
                                                     this.installed = probe_installed_providers();
+                                                    this.skill_status =
+                                                        check_skill_status(this.provider);
                                                     cx.notify();
                                                 });
                                             },
@@ -1255,6 +1456,102 @@ impl Render for AiAgentPanel {
                 .when(self.provider == AgentProvider::Custom, |el| {
                     el.child(form_field("Custom CLI Command", self.custom_cmd_input.clone()))
                 })
+                .when(!current_installed, |el| {
+                    el.when_some(install_cmd, |el, cmd| {
+                        let cmd_copy = cmd.to_string();
+                        el.child(
+                            div()
+                                .p_3()
+                                .rounded_md()
+                                .bg(rgb(BG_SECONDARY))
+                                .border_1()
+                                .border_color(rgb(BORDER_GRAY_800))
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(rgb(TEXT_PRIMARY))
+                                                .child(if is_installing_current {
+                                                    format!("Installing {current_label}...")
+                                                } else {
+                                                    format!("Install {current_label}")
+                                                }),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(rgb(TEXT_DIM))
+                                                .child(if is_installing_current {
+                                                    "Detecting binary..."
+                                                } else {
+                                                    "Not found in PATH"
+                                                }),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .px_2p5()
+                                        .py_1p5()
+                                        .rounded_sm()
+                                        .bg(rgb(BG_PRIMARY))
+                                        .border_1()
+                                        .border_color(rgb(BORDER_GRAY_800))
+                                        .text_xs()
+                                        .text_color(rgb(TEXT_SECONDARY))
+                                        .truncate()
+                                        .child(cmd),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_end()
+                                        .gap_2()
+                                        .child(
+                                            Button::new("agent-install-copy", "Copy").on_click(
+                                                move |_, cx| {
+                                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                                        cmd_copy.clone(),
+                                                    ));
+                                                    app_store(cx).update(cx, |s, cx| {
+                                                        s.push_toast(
+                                                            ToastKind::Success,
+                                                            "Copied install command",
+                                                            cx,
+                                                        );
+                                                    });
+                                                },
+                                            ),
+                                        )
+                                        .child(
+                                            Button::new(
+                                                "agent-install-run",
+                                                if is_installing_current {
+                                                    "Installing..."
+                                                } else {
+                                                    "Install in Terminal"
+                                                },
+                                            )
+                                            .primary()
+                                            .on_click(move |_, cx| {
+                                                ent_install.update(cx, |this, cx| {
+                                                    this.install_selected_provider(cx);
+                                                });
+                                            }),
+                                        ),
+                                ),
+                        )
+                    })
+                })
                 .when_some(self.error.clone(), |el, err| {
                     el.child(
                         div()
@@ -1300,6 +1597,8 @@ impl Render for AiAgentPanel {
                                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                             ent_refresh.update(cx, |this, cx| {
                                                 this.installed = probe_installed_providers();
+                                                this.skill_status =
+                                                    check_skill_status(this.provider);
                                                 this.sessions = app_store(cx)
                                                     .read(cx)
                                                     .app_state

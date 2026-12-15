@@ -32,6 +32,7 @@ Perfect for developers, DevOps engineers, system administrators, and anyone who 
   - [📡 SSH Management \& Tunneling](#-ssh-management--tunneling)
   - [💾 Session \& File Management](#-session--file-management)
   - [🔄 Security \& Synchronization](#-security--synchronization)
+  - [🤖 AI Agent, Direct IPC \& MCP](#-ai-agent-direct-ipc--mcp)
   - [🎨 User Interface](#-user-interface)
 - [📦 Installation Guide](#-installation-guide)
   - [Flatpak (Linux)](#flatpak-linux)
@@ -97,6 +98,11 @@ Perfect for developers, DevOps engineers, system administrators, and anyone who 
 - AES-256-GCM encryption with master password
 - Device-specific keys and OS keychain integration
 - Configurable session auto-lock
+
+### 🤖 AI Agent, Direct IPC & MCP
+- **Built-in AI Agent Sidecar**: Toggleable, resizable sidecar pane (`Antigravity CLI`, `Claude Code`, `Codex CLI`, or any `Custom` CLI) with one-click **Install in Terminal**, **Inject / Update Skill** (`v1.0.0`), session history (rename, filter, resume), and **Send Context** (Selection, Last Command Output, or Screen Snapshot)
+- **Direct Local IPC (`kerminal ctl`)**: Built-in Unix domain socket (`$TMPDIR/kerminal-<user>/kerminal.sock`, `0700`/`0600`) / Windows loopback IPC exposing all 33 terminal, SSH, SFTP, tunnel, saved command, and sync tools directly (`kerminal ctl help`)
+- **External MCP Server**: Dual-mode Model Context Protocol server (`kerminal-mcp --stdio` and local Streamable HTTP on `127.0.0.1` with Bearer auth & secret redaction) in **Settings → MCP Server**, with an **Auto-Inject into AI Agent Sidecar** toggle for native MCP tool discovery — see the [AI Agent & MCP Guide](docs/guide/ai-agent.md) for templates and prompts
 
 ### 🎨 User Interface
 - 28 built-in terminal themes, `.itermcolors` import, custom fonts, and UI scaling

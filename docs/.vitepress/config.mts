@@ -48,7 +48,8 @@ export default defineConfig({
             {
               text: 'Productivity',
               items: [
-                { text: 'Saved Commands', link: '/guide/saved-commands' }
+                { text: 'Saved Commands', link: '/guide/saved-commands' },
+                { text: 'AI Agent & MCP', link: '/guide/ai-agent' }
               ]
             },
             {
@@ -105,7 +106,8 @@ export default defineConfig({
             {
               text: 'Năng suất',
               items: [
-                { text: 'Lệnh đã lưu', link: '/vi/guide/saved-commands' }
+                { text: 'Lệnh đã lưu', link: '/vi/guide/saved-commands' },
+                { text: 'AI Agent & MCP', link: '/vi/guide/ai-agent' }
               ]
             },
             {

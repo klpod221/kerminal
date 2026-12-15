@@ -44,6 +44,33 @@ impl AgentProvider {
         }
     }
 
+    pub fn install_command(&self) -> Option<&'static str> {
+        match self {
+            AgentProvider::Antigravity => {
+                #[cfg(windows)]
+                {
+                    Some("irm https://antigravity.google/cli/install.ps1 | iex")
+                }
+                #[cfg(not(windows))]
+                {
+                    Some("curl -fsSL https://antigravity.google/cli/install.sh | bash")
+                }
+            }
+            AgentProvider::Claude => {
+                #[cfg(windows)]
+                {
+                    Some("irm https://claude.ai/install.ps1 | iex")
+                }
+                #[cfg(not(windows))]
+                {
+                    Some("curl -fsSL https://claude.ai/install.sh | bash")
+                }
+            }
+            AgentProvider::Codex => Some("npm install -g @openai/codex"),
+            AgentProvider::Custom => None,
+        }
+    }
+
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn default_command(&self) -> &'static str {
         match self {
@@ -54,12 +81,13 @@ impl AgentProvider {
         }
     }
 
-    /// Builds the shell command to launch this agent inside a PTY, automatically wiring
+    /// Builds the shell command to launch this agent inside a PTY, optionally wiring
     /// Kerminal's local MCP server when `mcp_endpoint` and `mcp_token` are provided.
     /// Returns `(shell_command, optional_temp_config_file)`.
     pub fn build_launch_command(
         &self,
         custom_cmd: &str,
+        has_ipc: bool,
         mcp_endpoint: Option<&str>,
         mcp_token: Option<&str>,
         resume: bool,
@@ -85,6 +113,11 @@ impl AgentProvider {
             }
             AgentProvider::Claude => {
                 let cont = if resume { " --continue" } else { "" };
+                let sys_flag = if has_ipc {
+                    " --append-system-prompt 'You are running inside Kerminal. Use `kerminal ctl help` via Bash to inspect or control open terminal tabs, SSH sessions, SFTP, and tunnels directly (defaults --id to $KERMINAL_BOUND_TERMINAL_ID).'"
+                } else {
+                    ""
+                };
                 if let (Some(url), Some(token)) = (mcp_endpoint, mcp_token) {
                     let nanos = SystemTime::now()
                         .duration_since(UNIX_EPOCH)
@@ -105,22 +138,13 @@ impl AgentProvider {
                     });
                     let body = serde_json::to_string_pretty(&cfg)
                         .map_err(|e| format!("Failed to serialize MCP config: {e}"))?;
-                    std::fs::write(&path, body)
-                        .map_err(|e| format!("Failed to write temporary MCP config: {e}"))?;
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::PermissionsExt;
-                        let _ = std::fs::set_permissions(
-                            &path,
-                            std::fs::Permissions::from_mode(0o600),
-                        );
-                    }
+                    write_secret_temp_file(&path, body.as_bytes())?;
                     Ok((
-                        format!("exec claude{cont} --mcp-config '{}'", path.display()),
+                        format!("exec claude{cont}{sys_flag} --mcp-config '{}'", path.display()),
                         Some(path),
                     ))
                 } else {
-                    Ok((format!("exec claude{cont}"), None))
+                    Ok((format!("exec claude{cont}{sys_flag}"), None))
                 }
             }
             AgentProvider::Codex => {
@@ -147,8 +171,21 @@ impl AgentProvider {
     }
 }
 
-fn default_true() -> bool {
-    true
+fn write_secret_temp_file(path: &Path, body: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts
+        .open(path)
+        .map_err(|e| format!("Failed to create temporary MCP config: {e}"))?;
+    file.write_all(body)
+        .map_err(|e| format!("Failed to write temporary MCP config: {e}"))?;
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -157,8 +194,6 @@ pub struct AgentPanelSettings {
     pub provider: AgentProvider,
     #[serde(default)]
     pub custom_command: String,
-    #[serde(default = "default_true")]
-    pub auto_connect_mcp: bool,
 }
 
 impl Default for AgentPanelSettings {
@@ -166,7 +201,6 @@ impl Default for AgentPanelSettings {
         Self {
             provider: AgentProvider::Antigravity,
             custom_command: String::new(),
-            auto_connect_mcp: true,
         }
     }
 }
@@ -182,15 +216,35 @@ pub struct AgentSessionRecord {
     pub created_at: i64,
 }
 
-/// Checks whether an executable `bin` exists in any directory of `PATH`.
+/// Common user-level bin directories that GUI-launched apps may miss from `PATH`.
+pub fn extra_bin_dirs() -> Vec<PathBuf> {
+    let mut dirs_out = Vec::new();
+    if let Some(home) = dirs::home_dir() {
+        dirs_out.push(home.join(".local/bin"));
+        dirs_out.push(home.join(".npm-global/bin"));
+        dirs_out.push(home.join(".cargo/bin"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        dirs_out.push(PathBuf::from("/opt/homebrew/bin"));
+        dirs_out.push(PathBuf::from("/usr/local/bin"));
+    }
+    dirs_out
+}
+
+/// Checks whether an executable `bin` exists in `PATH` or common user bin directories.
 pub fn is_binary_in_path(bin: &str) -> bool {
     if bin.trim().is_empty() {
         return false;
     }
-    let Some(path_var) = std::env::var_os("PATH") else {
-        return false;
-    };
-    for dir in std::env::split_paths(&path_var) {
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            if has_executable_in_dir(&dir, bin) {
+                return true;
+            }
+        }
+    }
+    for dir in extra_bin_dirs() {
         if has_executable_in_dir(&dir, bin) {
             return true;
         }
@@ -248,35 +302,35 @@ mod tests {
         let parsed: AgentPanelSettings =
             serde_json::from_str(r#"{"provider":"gemini","customCommand":""}"#).unwrap();
         assert_eq!(parsed.provider, AgentProvider::Antigravity);
-        assert!(parsed.auto_connect_mcp);
     }
 
     #[test]
-    fn launch_command_wires_mcp_and_resume_for_supported_providers() {
+    fn launch_command_builds_provider_commands_with_resume_and_ipc() {
         let (agy_cmd, agy_tmp) = AgentProvider::Antigravity
-            .build_launch_command("", Some("http://127.0.0.1:19480/mcp"), Some("tok"), false)
+            .build_launch_command("", true, Some("http://127.0.0.1:19480/mcp"), Some("tok"), false)
             .unwrap();
         assert!(agy_cmd.contains("agy mcp add"));
         assert!(agy_cmd.contains("exec agy"));
-        assert!(!agy_cmd.contains("--continue"));
         assert!(agy_tmp.is_none());
 
         let (agy_resume, _) = AgentProvider::Antigravity
-            .build_launch_command("", None, None, true)
+            .build_launch_command("", false, None, None, true)
             .unwrap();
         assert_eq!(agy_resume, "exec agy --continue");
 
         let (codex_cmd, _) = AgentProvider::Codex
-            .build_launch_command("", Some("http://127.0.0.1:19480/mcp"), Some("tok"), true)
+            .build_launch_command("", true, Some("http://127.0.0.1:19480/mcp"), Some("tok"), true)
             .unwrap();
         assert!(codex_cmd.contains("exec codex resume --last"));
         assert!(codex_cmd.contains("mcp_servers.kerminal.url"));
 
         let (claude_cmd, claude_tmp) = AgentProvider::Claude
-            .build_launch_command("", Some("http://127.0.0.1:19480/mcp"), Some("tok"), true)
+            .build_launch_command("", true, Some("http://127.0.0.1:19480/mcp"), Some("tok"), true)
             .unwrap();
         let tmp = claude_tmp.expect("claude temp mcp config");
-        assert!(claude_cmd.contains("exec claude --continue --mcp-config"));
+        assert!(claude_cmd.starts_with("exec claude --continue --append-system-prompt"));
+        assert!(claude_cmd.contains("kerminal ctl help"));
+        assert!(claude_cmd.contains("--mcp-config"));
         let contents = std::fs::read_to_string(&tmp).unwrap();
         assert!(contents.contains("Bearer tok"));
         let _ = std::fs::remove_file(&tmp);

@@ -393,6 +393,54 @@ impl Render for McpSettingsModal {
                             )),
                     )
                     .child(div().h(px(1.0)).w_full().bg(rgb(BORDER_GRAY_800)))
+                    .child({
+                        let auto_inject = snap.settings.auto_inject_to_agent;
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .child("Auto-Inject into AI Agent Sidecar"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(TEXT_DIM))
+                                            .child("Automatically wire this MCP server into Antigravity, Claude, and Codex when running."),
+                                    ),
+                            )
+                            .child(toggle_switch(
+                                "mcp-toggle-auto-inject",
+                                auto_inject,
+                                move |_, cx| {
+                                    let s = app_store(cx);
+                                    let res = s
+                                        .read(cx)
+                                        .mcp_controller
+                                        .set_auto_inject_to_agent(!auto_inject);
+                                    s.update(cx, |st, cx| {
+                                        if let Err(e) = res {
+                                            st.push_toast(ToastKind::Error, e, cx);
+                                        }
+                                        cx.notify();
+                                    });
+                                },
+                            ))
+                    })
+                    .child(div().h(px(1.0)).w_full().bg(rgb(BORDER_GRAY_800)))
                     .child(
                         div()
                             .w_full()
