@@ -37,6 +37,12 @@ pub enum UiEvent {
     SftpTransferError {
         error: String,
     },
+    LaunchRequest {
+        cwd: Option<String>,
+        command: Option<String>,
+        title: Option<String>,
+        new_window: bool,
+    },
 }
 
 const MAX_EARLY_BUFFER_BYTES: usize = 512 * 1024;
@@ -86,6 +92,11 @@ impl NativeEventEmitter {
     /// Returns a reference to the shared MCP/AI output ring buffer.
     pub fn mcp_output_buffer(&self) -> &Arc<McpOutputBuffer> {
         &self.mcp_output_buffer
+    }
+
+    /// Emits a UI-level event (e.g. from local IPC `window_open`) to the GPUI workspace loop.
+    pub fn emit_ui_event(&self, event: UiEvent) {
+        let _ = self.ui_tx.try_send(event);
     }
 }
 

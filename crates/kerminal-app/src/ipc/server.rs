@@ -4,9 +4,10 @@
 //! Local IPC server running inside Kerminal to handle `kerminal ctl` requests.
 
 use super::{default_socket_path, IpcRequest, IpcResponse};
-use kerminal_core::events::CoreEventEmitter;
+use crate::bridge::emitter::{NativeEventEmitter, UiEvent};
 use kerminal_core::state::AppState;
 use kerminal_mcp::{tools, McpContext, McpOutputBuffer};
+use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -50,7 +51,7 @@ impl Drop for IpcServerHandle {
 pub async fn start(
     app_state: Arc<AppState>,
     output_buffer: Arc<McpOutputBuffer>,
-    emitter: Arc<dyn CoreEventEmitter>,
+    emitter: Arc<NativeEventEmitter>,
 ) -> Result<IpcServerHandle, String> {
     start_at(default_socket_path(), app_state, output_buffer, emitter).await
 }
@@ -60,7 +61,7 @@ pub async fn start_at(
     socket_path: PathBuf,
     app_state: Arc<AppState>,
     output_buffer: Arc<McpOutputBuffer>,
-    emitter: Arc<dyn CoreEventEmitter>,
+    emitter: Arc<NativeEventEmitter>,
 ) -> Result<IpcServerHandle, String> {
     if let Some(parent) = socket_path.parent() {
         std::fs::create_dir_all(parent)
@@ -75,7 +76,7 @@ pub async fn start_at(
     let ctx = Arc::new(McpContext {
         app_state,
         output_buffer,
-        emitter,
+        emitter: emitter.clone(),
         enable_management_tools: Arc::new(AtomicBool::new(true)),
     });
 
@@ -101,8 +102,9 @@ pub async fn start_at(
                         match accept_res {
                             Ok((stream, _)) => {
                                 let ctx = ctx.clone();
+                                let em = emitter.clone();
                                 tokio::spawn(async move {
-                                    handle_stream(stream, ctx, None).await;
+                                    handle_stream(stream, ctx, em, None).await;
                                 });
                             }
                             Err(e) => {
@@ -156,9 +158,10 @@ pub async fn start_at(
                         match accept_res {
                             Ok((stream, _)) => {
                                 let ctx = ctx.clone();
+                                let em = emitter.clone();
                                 let nonce = expected_nonce.clone();
                                 tokio::spawn(async move {
-                                    handle_stream(stream, ctx, nonce).await;
+                                    handle_stream(stream, ctx, em, nonce).await;
                                 });
                             }
                             Err(e) => {
@@ -183,8 +186,12 @@ pub async fn start_at(
     }
 }
 
-async fn handle_stream<S>(stream: S, ctx: Arc<McpContext>, expected_nonce: Option<String>)
-where
+async fn handle_stream<S>(
+    stream: S,
+    ctx: Arc<McpContext>,
+    emitter: Arc<NativeEventEmitter>,
+    expected_nonce: Option<String>,
+) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
     let (reader, mut writer) = tokio::io::split(stream);
@@ -205,7 +212,7 @@ where
         }
     }
 
-    let resp = dispatch_line(line.trim(), &ctx, expected_nonce.as_deref()).await;
+    let resp = dispatch_line(line.trim(), &ctx, &emitter, expected_nonce.as_deref()).await;
     write_response(&mut writer, &resp).await;
 }
 
@@ -220,9 +227,23 @@ where
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WindowOpenArgs {
+    #[serde(default)]
+    cwd: Option<String>,
+    #[serde(default)]
+    command: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    new_window: bool,
+}
+
 async fn dispatch_line(
     raw: &str,
     ctx: &McpContext,
+    emitter: &NativeEventEmitter,
     expected_nonce: Option<&str>,
 ) -> IpcResponse {
     let req: IpcRequest = match serde_json::from_str(raw) {
@@ -234,6 +255,20 @@ async fn dispatch_line(
         if req.nonce.as_deref() != Some(expected) {
             return IpcResponse::failure("Unauthorized IPC request");
         }
+    }
+
+    if req.tool == "window_open" {
+        let args: WindowOpenArgs = match serde_json::from_value(req.args) {
+            Ok(a) => a,
+            Err(e) => return IpcResponse::failure(format!("Invalid window_open args: {e}")),
+        };
+        emitter.emit_ui_event(UiEvent::LaunchRequest {
+            cwd: args.cwd,
+            command: args.command,
+            title: args.title,
+            new_window: args.new_window,
+        });
+        return IpcResponse::success("ok".to_string());
     }
 
     let result = tools::dispatch(ctx, &req.tool, req.args).await;

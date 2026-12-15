@@ -187,6 +187,8 @@ Kerminal is organized as a Pure Rust Cargo Workspace under `crates/`:
 - **`crates/kerminal-core`**: Core business domain (PTY, SSH/`russh`, SFTP, multi-engine Database, Encryption, Sync, History, Saved Commands, Updater) without UI dependencies.
 - **`crates/kerminal-ui`**: Reusable GPUI UI kit and theme system (28 presets, `Modal`, `Drawer`, `Button`, `TextInput`, `Select`, `CodeEditor`, `ContextMenu`, `Toast`).
 - **`crates/kerminal-term`**: GPUI terminal renderer & emulation (`alacritty_terminal` session, `TerminalElement`, SGR/X10 mouse, URL links, inline image decoders, Kitty keyboard, OSC 133, session recorder).
+- **`crates/kerminal-mcp`**: Dual-mode MCP server (`stdio` and Streamable HTTP) for external AI coding agents.
+- **`crates/kerminal-cli`**: Unified CLI parser, IPC client (`kerminal ctl`), and headless CLI (`ssh`, `sftp`, `tunnel`, `cmd`, `sync` on Linux & macOS) without UI dependencies.
 - **`crates/kerminal-app`**: Main desktop binary (`kerminal`) composing `AppShell`, `TopBar`, split-pane workspace, SFTP browser, SSH/Tunnel/Sync/Settings modals.
 - **`xtask`**: Developer tooling (`cargo xtask arch` enforces crate dependency boundaries, `cargo xtask ci` runs the full local CI).
 
@@ -224,6 +226,7 @@ Contributions are welcome! Please follow these guidelines:
 ## ❗ Known Issues
 
 - Limited support for some SSH authentication methods
+- **Windows CLI limitations**: To keep Kerminal as a single clean desktop binary without an extra console shim, Windows focuses on the GUI launcher (`kerminal [path]`, `--cwd`, `-e <cmd>`) and `kerminal ctl` (over local IPC). Full headless CLI subcommands (`ssh`, `sftp`, `tunnel`, `cmd`, `sync`) and direct terminal stdout/stderr output are supported on **Linux and macOS**.
 - MacOS version is **not signed/notarized yet** due to Apple Developer Program restrictions (it takes **99 USD/year!**) So please build from source if you want to use on MacOS or run unsigned app with `xattr -rd com.apple.quarantine /path/to/Kerminal.app` after first launch.
 
 ## 📝 License

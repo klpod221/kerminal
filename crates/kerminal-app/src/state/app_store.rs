@@ -263,6 +263,7 @@ pub struct AppStore {
     pub pending_close_tab: Option<PendingCloseTab>,
     pub confirm_close_tab: bool,
     pub keep_running_in_background: bool,
+    pub show_ssh_config_hosts: bool,
     pub agent_panel_open: bool,
     pub latest_update: Option<UpdateInfo>,
     pub toasts: Vec<ToastMessage>,
@@ -290,6 +291,10 @@ impl AppStore {
             .settings_store
             .get::<bool>("keep-running-in-background")
             .unwrap_or(false);
+        let show_ssh_config_hosts = app_state
+            .settings_store
+            .get::<bool>("show-ssh-config-hosts")
+            .unwrap_or(true);
         Self {
             app_state,
             tokio_rt,
@@ -322,6 +327,7 @@ impl AppStore {
             pending_close_tab: None,
             confirm_close_tab,
             keep_running_in_background,
+            show_ssh_config_hosts,
             agent_panel_open: false,
             latest_update: None,
             toasts: Vec::new(),
@@ -713,6 +719,15 @@ impl AppStore {
             .app_state
             .settings_store
             .set("keep-running-in-background", &enabled);
+        cx.notify();
+    }
+
+    pub fn set_show_ssh_config_hosts(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.show_ssh_config_hosts = enabled;
+        let _ = self
+            .app_state
+            .settings_store
+            .set("show-ssh-config-hosts", &enabled);
         cx.notify();
     }
 

@@ -72,6 +72,8 @@ kerminal/
 │   ├── kerminal-core/          # Domain lõi: PTY, SSH/russh, SFTP, DB, Mã hóa, Sync, Updater
 │   ├── kerminal-ui/            # UI kit GPUI tái sử dụng & 28 theme tích hợp
 │   ├── kerminal-term/          # Terminal renderer & emulation (alacritty_terminal, inline images, Kitty keyboard, OSC 133, recorder)
+│   ├── kerminal-mcp/           # MCP server hai chế độ (stdio + Streamable HTTP)
+│   ├── kerminal-cli/           # Bộ parse CLI, client IPC `kerminal ctl` và headless CLI (Linux & macOS)
 │   └── kerminal-app/           # Binary desktop chính (AppShell, TopBar, Workspace, SFTP, Modals)
 ├── xtask/                      # Tooling dev `cargo xtask arch|ci`
 ├── docs/                       # Trang tài liệu VitePress

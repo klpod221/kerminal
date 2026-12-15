@@ -1,6 +1,6 @@
 # Kerminal Roadmap
 
-This document outlines the planned direction and upcoming improvements for **Kerminal**. Our goal is to build a fast, lightweight, and secure native terminal emulator and SSH manager in Pure Rust and GPUI.
+This document outlines the planned direction and upcoming improvements for **Kerminal** v3.x.x . Our goal is to build a fast, lightweight, and secure native terminal emulator and SSH manager in Pure Rust and GPUI.
 
 > [!NOTE]
 > Priorities and target versions are flexible and may evolve based on community feedback and real-world usage.
@@ -47,6 +47,16 @@ Leveling up keyboard ergonomics, SSH resilience, and desktop integration.
 - [x] **Asciicast recording & Keyword highlighting**: Record terminal sessions to `.cast` files (`Ctrl+Shift+R`) and highlight severity keywords (`Ctrl+Shift+H` toggle)
 - [x] **Desktop integration**: Single-instance activation and OS notifications for completed file transfers
 - [x] **Appearance & theming**: Light / Dark / System mode and `.itermcolors` theme import
+
+---
+
+## Command-Line Experience (CLI)
+
+First-class terminal ergonomics for launching Kerminal from any shell and operating on your encrypted vault headlessly.
+
+- [x] **Live GUI remote control (`kerminal ctl`)**: Inspect and control open tabs, SSH sessions, SFTP, tunnels, and saved commands over local IPC
+- [x] **CLI launcher & single-instance forwarding**: Open Kerminal from any shell via `kerminal [path]`, `--cwd`, `-e` / `-- <cmd>`, `--title`, `--new-window`, `--help`, and `--version`, forwarding to an existing window via IPC when already running (Linux, macOS, and Windows)
+- [x] **Headless CLI for SSH, SFTP, Tunnels & Sync (Linux & macOS)**: Run `kerminal ssh`, `kerminal sftp`, `kerminal tunnel`, `kerminal cmd`, and `kerminal sync` directly in the terminal without opening the GUI, reusing `kerminal-core` and OS keychain auto-unlock *(Windows stays focused on the GUI launcher to keep a single clean binary)*
 
 ---
 

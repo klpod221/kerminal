@@ -72,6 +72,8 @@ kerminal/
 │   ├── kerminal-core/          # Core domain: PTY, SSH/russh, SFTP, DB, Encryption, Sync, Updater
 │   ├── kerminal-ui/            # Reusable GPUI UI kit & 28 theme presets
 │   ├── kerminal-term/          # GPUI terminal renderer & emulation (alacritty_terminal, inline images, Kitty keyboard, OSC 133, recorder)
+│   ├── kerminal-mcp/           # Dual-mode MCP server (stdio + Streamable HTTP)
+│   ├── kerminal-cli/           # Unified CLI parser, `kerminal ctl` IPC client, and headless CLI (Linux & macOS)
 │   └── kerminal-app/           # Main desktop binary (AppShell, TopBar, Workspace, SFTP, Modals)
 ├── xtask/                      # `cargo xtask arch|ci` developer tooling
 ├── docs/                       # VitePress documentation site

@@ -92,6 +92,37 @@ impl AgentProvider {
         mcp_token: Option<&str>,
         resume: bool,
     ) -> Result<(String, Option<PathBuf>), String> {
+        #[cfg(windows)]
+        {
+            self.build_launch_command_windows(
+                custom_cmd,
+                has_ipc,
+                mcp_endpoint,
+                mcp_token,
+                resume,
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            self.build_launch_command_posix(
+                custom_cmd,
+                has_ipc,
+                mcp_endpoint,
+                mcp_token,
+                resume,
+            )
+        }
+    }
+
+    #[cfg(any(not(windows), test))]
+    fn build_launch_command_posix(
+        &self,
+        custom_cmd: &str,
+        has_ipc: bool,
+        mcp_endpoint: Option<&str>,
+        mcp_token: Option<&str>,
+        resume: bool,
+    ) -> Result<(String, Option<PathBuf>), String> {
         let has_mcp = mcp_endpoint.is_some() && mcp_token.is_some();
         match self {
             AgentProvider::Antigravity => {
@@ -122,26 +153,7 @@ impl AgentProvider {
                     ""
                 };
                 if let (Some(url), Some(token)) = (mcp_endpoint, mcp_token) {
-                    let nanos = SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .map(|d| d.as_nanos())
-                        .unwrap_or(0);
-                    let path = std::env::temp_dir()
-                        .join(format!("kerminal-claude-mcp-{}-{nanos}.json", std::process::id()));
-                    let cfg = serde_json::json!({
-                        "mcpServers": {
-                            "kerminal": {
-                                "type": "http",
-                                "url": url,
-                                "headers": {
-                                    "Authorization": format!("Bearer {token}")
-                                }
-                            }
-                        }
-                    });
-                    let body = serde_json::to_string_pretty(&cfg)
-                        .map_err(|e| format!("Failed to serialize MCP config: {e}"))?;
-                    write_secret_temp_file(&path, body.as_bytes())?;
+                    let path = write_claude_mcp_config(url, token)?;
                     Ok((
                         format!("exec claude{cont}{sys_flag} --mcp-config '{}'", path.display()),
                         Some(path),
@@ -171,6 +183,127 @@ impl AgentProvider {
                 Ok((trimmed.to_string(), None))
             }
         }
+    }
+
+    #[cfg(any(windows, test))]
+    fn build_launch_command_windows(
+        &self,
+        custom_cmd: &str,
+        has_ipc: bool,
+        mcp_endpoint: Option<&str>,
+        mcp_token: Option<&str>,
+        resume: bool,
+    ) -> Result<(String, Option<PathBuf>), String> {
+        let has_mcp = mcp_endpoint.is_some() && mcp_token.is_some();
+        match self {
+            AgentProvider::Antigravity => {
+                let run_cmd = if resume {
+                    "& agy --continue"
+                } else {
+                    "& agy"
+                };
+                if has_mcp {
+                    Ok((
+                        format!(
+                            "agy mcp add --type http --header \"Authorization: Bearer $env:KERMINAL_MCP_TOKEN\" kerminal \"$env:KERMINAL_MCP_URL\" *>$null; {run_cmd}"
+                        ),
+                        None,
+                    ))
+                } else {
+                    Ok((
+                        format!("agy mcp remove kerminal *>$null; {run_cmd}"),
+                        None,
+                    ))
+                }
+            }
+            AgentProvider::Claude => {
+                let cont = if resume { " --continue" } else { "" };
+                let sys_flag = if has_ipc {
+                    let prompt = ps_single_quote(
+                        "You are running inside Kerminal. Use `kerminal ctl help` via Bash to inspect or control open terminal tabs, SSH sessions, SFTP, and tunnels directly (defaults --id to $KERMINAL_BOUND_TERMINAL_ID).",
+                    );
+                    format!(" --append-system-prompt {prompt}")
+                } else {
+                    String::new()
+                };
+                if let (Some(url), Some(token)) = (mcp_endpoint, mcp_token) {
+                    let path = write_claude_mcp_config(url, token)?;
+                    let cfg_arg = ps_single_quote(&path.display().to_string());
+                    Ok((
+                        format!("& claude{cont}{sys_flag} --mcp-config {cfg_arg}"),
+                        Some(path),
+                    ))
+                } else {
+                    Ok((format!("& claude{cont}{sys_flag}"), None))
+                }
+            }
+            AgentProvider::Codex => {
+                let sub = if resume { " resume --last" } else { "" };
+                if let Some(url) = mcp_endpoint {
+                    let url_arg = ps_single_quote(&format!("mcp_servers.kerminal.url=\"{url}\""));
+                    Ok((
+                        format!(
+                            "& codex{sub} -c {url_arg} -c 'mcp_servers.kerminal.bearer_token_env_var=\"KERMINAL_MCP_TOKEN\"'"
+                        ),
+                        None,
+                    ))
+                } else {
+                    Ok((format!("& codex{sub}"), None))
+                }
+            }
+            AgentProvider::Custom => {
+                let trimmed = custom_cmd.trim();
+                if trimmed.is_empty() {
+                    return Err("Enter a custom CLI command first.".to_string());
+                }
+                Ok((trimmed.to_string(), None))
+            }
+        }
+    }
+}
+
+#[cfg(any(windows, test))]
+fn ps_single_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+fn write_claude_mcp_config(url: &str, token: &str) -> Result<PathBuf, String> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let path = std::env::temp_dir()
+        .join(format!("kerminal-claude-mcp-{}-{nanos}.json", std::process::id()));
+    let cfg = serde_json::json!({
+        "mcpServers": {
+            "kerminal": {
+                "type": "http",
+                "url": url,
+                "headers": {
+                    "Authorization": format!("Bearer {token}")
+                }
+            }
+        }
+    });
+    let body = serde_json::to_string_pretty(&cfg)
+        .map_err(|e| format!("Failed to serialize MCP config: {e}"))?;
+    write_secret_temp_file(&path, body.as_bytes())?;
+    Ok(path)
+}
+
+/// Returns the preferred shell for launching AI agents (PowerShell on Windows, default on Unix).
+pub fn default_agent_shell() -> Option<String> {
+    #[cfg(windows)]
+    {
+        if is_binary_in_path("pwsh") {
+            Some("pwsh.exe".to_string())
+        } else {
+            Some("powershell.exe".to_string())
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        None
     }
 }
 
@@ -231,6 +364,12 @@ pub fn extra_bin_dirs() -> Vec<PathBuf> {
     {
         dirs_out.push(PathBuf::from("/opt/homebrew/bin"));
         dirs_out.push(PathBuf::from("/usr/local/bin"));
+    }
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            dirs_out.push(PathBuf::from(appdata).join("npm"));
+        }
     }
     dirs_out
 }
@@ -365,6 +504,43 @@ mod tests {
         let contents = std::fs::read_to_string(&tmp).unwrap();
         assert!(contents.contains("Bearer tok"));
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn windows_launch_command_uses_powershell_syntax() {
+        let (agy_cmd, _) = AgentProvider::Antigravity
+            .build_launch_command_windows(
+                "",
+                true,
+                Some("http://127.0.0.1:19480/mcp"),
+                Some("tok"),
+                false,
+            )
+            .unwrap();
+        assert!(!agy_cmd.contains("exec "));
+        assert!(!agy_cmd.contains("/dev/null"));
+        assert!(agy_cmd.contains("$env:KERMINAL_MCP_TOKEN"));
+        assert!(agy_cmd.contains("*>$null; & agy"));
+
+        let (claude_cmd, claude_tmp) = AgentProvider::Claude
+            .build_launch_command_windows(
+                "",
+                true,
+                Some("http://127.0.0.1:19480/mcp"),
+                Some("tok"),
+                true,
+            )
+            .unwrap();
+        let tmp = claude_tmp.expect("claude temp mcp config");
+        assert!(claude_cmd.starts_with("& claude --continue --append-system-prompt"));
+        assert!(claude_cmd.contains("--mcp-config"));
+        let _ = std::fs::remove_file(&tmp);
+
+        let (codex_cmd, _) = AgentProvider::Codex
+            .build_launch_command_windows("", false, Some("http://127.0.0.1:19480/mcp"), None, true)
+            .unwrap();
+        assert!(codex_cmd.starts_with("& codex resume --last"));
+        assert!(codex_cmd.contains("mcp_servers.kerminal.url"));
     }
 
     #[test]

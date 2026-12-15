@@ -35,6 +35,7 @@ export default defineConfig({
               text: 'Terminal',
               items: [
                 { text: 'Terminal Basics', link: '/guide/terminal-basics' },
+                { text: 'Command-Line (CLI)', link: '/guide/cli' },
                 { text: 'Keyboard Shortcuts', link: '/guide/keyboard-shortcuts' }
               ]
             },
@@ -93,6 +94,7 @@ export default defineConfig({
               text: 'Terminal',
               items: [
                 { text: 'Cơ bản Terminal', link: '/vi/guide/terminal-basics' },
+                { text: 'Dòng lệnh (CLI)', link: '/vi/guide/cli' },
                 { text: 'Phím tắt', link: '/vi/guide/keyboard-shortcuts' }
               ]
             },

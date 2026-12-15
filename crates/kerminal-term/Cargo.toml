@@ -7,7 +7,6 @@ authors.workspace = true
 edition.workspace = true
 
 [dependencies]
-kerminal-ui = { path = "../kerminal-ui" }
 gpui.workspace = true
 alacritty_terminal.workspace = true
 async-channel.workspace = true

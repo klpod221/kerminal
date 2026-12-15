@@ -82,17 +82,12 @@ impl LocalTerminal {
 
         if let Some(command) = &self.local_config.command {
             if !command.is_empty() {
-                if !self.local_config.exit_on_command_end
-                    && (shell.contains("zsh") || shell.contains("bash") || shell.ends_with("/sh"))
-                {
-                    let escaped_shell = shell.replace('\'', "'\\''");
-                    let new_cmd = format!("{}; exec '{}' -l", command, escaped_shell);
-                    cmd.arg("-c");
-                    cmd.arg(&new_cmd);
-                } else {
-                    cmd.arg("-c");
-                    cmd.arg(command);
-                }
+                apply_shell_command_args(
+                    &mut cmd,
+                    &shell,
+                    command,
+                    self.local_config.exit_on_command_end,
+                );
             }
         }
 
@@ -360,5 +355,102 @@ impl Drop for LocalTerminal {
             drop(pty_master);
             reap_process_tree(&mut child);
         }
+    }
+}
+
+/// Builds the shell-specific arguments needed to execute `command` and optionally stay interactive.
+fn build_shell_command_args(
+    shell: &str,
+    command: &str,
+    exit_on_command_end: bool,
+) -> Vec<String> {
+    let bin = shell
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(shell)
+        .to_ascii_lowercase();
+
+    if bin == "cmd" || bin == "cmd.exe" {
+        let flag = if exit_on_command_end { "/C" } else { "/K" };
+        return vec![flag.to_string(), command.to_string()];
+    }
+
+    if matches!(
+        bin.as_str(),
+        "powershell" | "powershell.exe" | "pwsh" | "pwsh.exe"
+    ) {
+        let mut args = vec!["-NoLogo".to_string()];
+        if !exit_on_command_end {
+            args.push("-NoExit".to_string());
+        }
+        args.push("-Command".to_string());
+        args.push(command.to_string());
+        return args;
+    }
+
+    if !exit_on_command_end
+        && (shell.contains("zsh") || shell.contains("bash") || shell.ends_with("/sh"))
+    {
+        let escaped_shell = shell.replace('\'', "'\\''");
+        let new_cmd = format!("{command}; exec '{escaped_shell}' -l");
+        vec!["-c".to_string(), new_cmd]
+    } else {
+        vec!["-c".to_string(), command.to_string()]
+    }
+}
+
+fn apply_shell_command_args(
+    cmd: &mut CommandBuilder,
+    shell: &str,
+    command: &str,
+    exit_on_command_end: bool,
+) {
+    for arg in build_shell_command_args(shell, command, exit_on_command_end) {
+        cmd.arg(arg);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_shell_command_args;
+
+    #[test]
+    fn cmd_exe_uses_slash_c_or_slash_k() {
+        assert_eq!(
+            build_shell_command_args(r"C:\Windows\System32\cmd.exe", "echo hi", true),
+            vec!["/C", "echo hi"]
+        );
+        assert_eq!(
+            build_shell_command_args("cmd", "echo hi", false),
+            vec!["/K", "echo hi"]
+        );
+    }
+
+    #[test]
+    fn powershell_and_pwsh_use_command_and_optional_noexit() {
+        assert_eq!(
+            build_shell_command_args("powershell.exe", "& claude", true),
+            vec!["-NoLogo", "-Command", "& claude"]
+        );
+        assert_eq!(
+            build_shell_command_args(r"C:\Program Files\PowerShell\7\pwsh.exe", "ls", false),
+            vec!["-NoLogo", "-NoExit", "-Command", "ls"]
+        );
+    }
+
+    #[test]
+    fn posix_shells_use_dash_c_and_exec_when_persistent() {
+        assert_eq!(
+            build_shell_command_args("/bin/bash", "top", true),
+            vec!["-c", "top"]
+        );
+        assert_eq!(
+            build_shell_command_args("/bin/zsh", "ls", false),
+            vec!["-c", "ls; exec '/bin/zsh' -l"]
+        );
+        assert_eq!(
+            build_shell_command_args("/bin/sh", "pwd", false),
+            vec!["-c", "pwd; exec '/bin/sh' -l"]
+        );
     }
 }

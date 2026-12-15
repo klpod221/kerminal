@@ -14,3 +14,4 @@ pub mod osc_filter;
 pub mod quick_select;
 pub mod session;
 pub mod shell_integration;
+pub use colors::TerminalPalette;

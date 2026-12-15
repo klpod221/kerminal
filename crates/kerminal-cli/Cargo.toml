@@ -1,0 +1,22 @@
+[package]
+name = "kerminal-cli"
+version.workspace = true
+description = "Unified CLI parser, IPC client, remote control (`ctl`), and headless operations for Kerminal"
+license.workspace = true
+authors.workspace = true
+edition.workspace = true
+
+[lib]
+name = "kerminal_cli"
+path = "src/lib.rs"
+
+[dependencies]
+kerminal-core = { path = "../kerminal-core" }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "net", "io-util", "signal"] }
+serde.workspace = true
+serde_json.workspace = true
+dirs = "5.0"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+russh = "0.54"

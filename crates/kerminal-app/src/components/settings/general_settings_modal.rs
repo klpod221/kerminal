@@ -32,9 +32,13 @@ impl Focusable for GeneralSettingsModal {
 impl Render for GeneralSettingsModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let store = app_store(cx);
-        let (keep_bg, confirm_close) = {
+        let (keep_bg, confirm_close, show_ssh_config) = {
             let s = store.read(cx);
-            (s.keep_running_in_background, s.confirm_close_tab)
+            (
+                s.keep_running_in_background,
+                s.confirm_close_tab,
+                s.show_ssh_config_hosts,
+            )
         };
 
         div()
@@ -159,6 +163,45 @@ impl Render for GeneralSettingsModal {
                                 move |_, cx| {
                                     app_store(cx).update(cx, |s, cx| {
                                         s.set_confirm_close_tab(!confirm_close, cx);
+                                    });
+                                },
+                            )),
+                    )
+                    .child(div().h(px(1.0)).w_full().bg(rgb(BORDER_GRAY_800)))
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .child("Show ~/.ssh/config Hosts"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(TEXT_DIM))
+                                            .child("Display hosts imported from ~/.ssh/config in the SSH Profiles drawer."),
+                                    ),
+                            )
+                            .child(toggle_switch(
+                                "gen-toggle-ssh-config",
+                                show_ssh_config,
+                                move |_, cx| {
+                                    app_store(cx).update(cx, |s, cx| {
+                                        s.set_show_ssh_config_hosts(!show_ssh_config, cx);
                                     });
                                 },
                             )),

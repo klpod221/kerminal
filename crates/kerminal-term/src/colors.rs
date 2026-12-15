@@ -1,9 +1,19 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use kerminal_ui::theme::ThemePalette;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
 use gpui::{Hsla, Rgba};
+
+/// Pre-resolved `Hsla` color palette for `TerminalElement` rendering.
+#[derive(Debug, Clone)]
+pub struct TerminalPalette {
+    pub background: Hsla,
+    pub foreground: Hsla,
+    pub cursor: Hsla,
+    pub accent: Hsla,
+    pub ansi: [Hsla; 16],
+    pub is_light: bool,
+}
 
 #[inline]
 fn rgb_to_hsla(rgb: Rgb) -> Hsla {
@@ -16,8 +26,8 @@ fn rgb_to_hsla(rgb: Rgb) -> Hsla {
     .into()
 }
 
-/// Converts an `alacritty_terminal` ANSI color into `gpui::Hsla` using the active `ThemePalette`.
-pub fn ansi_to_hsla(color: Color, palette: &ThemePalette) -> Hsla {
+/// Converts an `alacritty_terminal` ANSI color into `gpui::Hsla` using the active `TerminalPalette`.
+pub fn ansi_to_hsla(color: Color, palette: &TerminalPalette) -> Hsla {
     match color {
         Color::Spec(rgb) => rgb_to_hsla(rgb),
         Color::Named(named) => named_color_hsla(named, palette),
@@ -27,7 +37,7 @@ pub fn ansi_to_hsla(color: Color, palette: &ThemePalette) -> Hsla {
 
 /// Converts a foreground ANSI color into `gpui::Hsla`, promoting standard 0..7 colors
 /// to bright 8..15 when `bold` is set (matching xterm.js `drawBoldTextInBrightColors`).
-pub fn ansi_fg_to_hsla(color: Color, bold: bool, palette: &ThemePalette) -> Hsla {
+pub fn ansi_fg_to_hsla(color: Color, bold: bool, palette: &TerminalPalette) -> Hsla {
     if !bold {
         return ansi_to_hsla(color, palette);
     }
@@ -48,7 +58,7 @@ pub fn ansi_fg_to_hsla(color: Color, bold: bool, palette: &ThemePalette) -> Hsla
     }
 }
 
-fn named_color_hsla(named: NamedColor, palette: &ThemePalette) -> Hsla {
+fn named_color_hsla(named: NamedColor, palette: &TerminalPalette) -> Hsla {
     match named {
         NamedColor::Black | NamedColor::DimBlack => palette.ansi[0],
         NamedColor::Red | NamedColor::DimRed => palette.ansi[1],
@@ -74,7 +84,7 @@ fn named_color_hsla(named: NamedColor, palette: &ThemePalette) -> Hsla {
     }
 }
 
-fn indexed_to_hsla(idx: u8, palette: &ThemePalette) -> Hsla {
+fn indexed_to_hsla(idx: u8, palette: &TerminalPalette) -> Hsla {
     match idx {
         0..=15 => palette.ansi[idx as usize],
         16..=231 => {

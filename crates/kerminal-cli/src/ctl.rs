@@ -3,7 +3,7 @@
 
 //! Synchronous `kerminal ctl` CLI client for controlling a running Kerminal instance.
 
-use super::{resolve_socket_path, send_request, BOUND_TERMINAL_ENV};
+use crate::ipc::{resolve_socket_path, send_request, BOUND_TERMINAL_ENV};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 

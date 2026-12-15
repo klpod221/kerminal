@@ -106,9 +106,28 @@ fn shutdown_services(
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some("ctl") {
-        std::process::exit(ipc::cli::run(&args[2..]));
-    }
+    let launch_opts = match kerminal_cli::parse_args(&args[1..]) {
+        Ok(kerminal_cli::CliAction::Help) => {
+            println!("{}", kerminal_cli::help_text());
+            return;
+        }
+        Ok(kerminal_cli::CliAction::Version) => {
+            println!("{}", kerminal_cli::version_text());
+            return;
+        }
+        Ok(kerminal_cli::CliAction::Ctl(ctl_args)) => {
+            std::process::exit(kerminal_cli::ctl::run(&ctl_args));
+        }
+        Ok(kerminal_cli::CliAction::Headless(headless_cmd)) => {
+            std::process::exit(kerminal_cli::run_headless(headless_cmd));
+        }
+        Ok(kerminal_cli::CliAction::Gui(opts)) => opts,
+        Err(err) => {
+            eprintln!("kerminal: {err}");
+            std::process::exit(2);
+        }
+    };
+
     // WSLg Weston exposes xdg_wm_base v1 while gpui 0.2.2 Wayland requires v2..=5;
     // transparently fall back to WSLg's XWayland DISPLAY so `cargo run` works out of the box.
     if (std::env::var_os("WSL_DISTRO_NAME").is_some() || std::path::Path::new("/mnt/wslg").exists())
@@ -128,7 +147,16 @@ fn main() {
         match single_instance::acquire() {
             Some(guard) => Some(guard),
             None => {
-                log::info!("Another Kerminal instance is already running; exiting.");
+                let sock = kerminal_cli::ipc::resolve_socket_path();
+                let payload = serde_json::json!({
+                    "cwd": launch_opts.cwd,
+                    "command": launch_opts.command,
+                    "title": launch_opts.title,
+                    "newWindow": launch_opts.new_window,
+                });
+                if let Err(err) = kerminal_cli::ipc::send_request(&sock, "window_open", payload) {
+                    log::warn!("Another Kerminal instance is running, but IPC forwarding failed: {err}");
+                }
                 return;
             }
         }
@@ -279,7 +307,21 @@ fn main() {
             store.update(cx, |s, cx| s.check_auth_status(cx));
             cx.set_global(AppStoreHandle(store.clone()));
 
-            let ws = cx.new(|cx| WorkspaceStore::new(ui_rx.clone(), cx));
+            let (open_win_tx, open_win_rx) = async_channel::unbounded::<()>();
+            cx.spawn(async move |cx| {
+                while open_win_rx.recv().await.is_ok() {
+                    let _ = cx.update(|cx| open_main_window(cx, tray_available));
+                }
+            })
+            .detach();
+
+            let startup = Some(launch_opts.clone());
+            let ws = cx.new(|cx| {
+                let mut store = WorkspaceStore::new(ui_rx.clone(), cx);
+                store.open_window_tx = Some(open_win_tx);
+                store.pending_startup_launch = startup;
+                store
+            });
             cx.set_global(WorkspaceStoreHandle(ws.clone()));
 
             if store.read(cx).auth_gate == crate::state::AuthGateState::Unlocked {

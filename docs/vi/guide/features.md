@@ -219,3 +219,8 @@ Kerminal được trang bị đầy đủ các tính năng được thiết kế
 ### MCP Server cho IDE ngoài (`kerminal-mcp`)
 - Bật trong **Settings → MCP Server** để cung cấp công cụ PTY, SSH, SFTP và Tunnel cho các client bên ngoài (Cursor, Claude Desktop, Antigravity IDE) qua Streamable HTTP nội bộ (`127.0.0.1` kèm Bearer auth) hoặc `kerminal-mcp --stdio`
 - Tự động loại bỏ mã ANSI, che secret, cô lập PTY nội bộ của Agent Sidecar và tách riêng nhóm management tools (CRUD/Sync) bằng nút bật/tắt độc lập
+
+## ⌨️ Trình khởi chạy & Headless CLI (`kerminal-cli`)
+
+- **GUI Launcher (Linux, macOS, Windows)**: Mở Kerminal từ bất kỳ shell nào qua `kerminal [path]`, `--cwd <dir>`, `-e <cmd>` / `-- <cmd>`, `--title`, `--new-window`; tự động chuyển tiếp qua IPC vào cửa sổ đang mở nếu app đã chạy sẵn
+- **Headless CLI (Linux & macOS)**: Chạy `kerminal ssh`, `kerminal sftp`, `kerminal tunnel`, `kerminal cmd`, và `kerminal sync` trực tiếp trong terminal không cần mở GUI, dùng chung vault `kerminal-core` với tự mở khóa qua OS keychain hoặc nhập mật khẩu trên TTY *(Windows tập trung vào GUI launcher và `kerminal ctl`)*

@@ -9,6 +9,7 @@ pub mod store;
 pub mod tab_bar;
 pub mod terminal_registry;
 mod terminal_spawn;
+mod ui_events;
 
 pub use layout::SplitDirection;
 pub use panel_view::PanelManagerView;

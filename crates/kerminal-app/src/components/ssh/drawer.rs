@@ -4,10 +4,10 @@
 mod items;
 
 use crate::state::{app_store, ToastKind};
-use crate::ui::{empty_state, Button, Drawer, DrawerPosition, TextInput, TextInputAction};
+use crate::ui::{empty_state, icon, Button, Drawer, DrawerPosition, TextInput, TextInputAction};
 use gpui::{
     div, AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
-    IntoElement, ParentElement, Render, Styled, Window,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Window,
 };
 use kerminal_core::models::ssh::profile::AuthMethod;
 use kerminal_core::models::ssh::{
@@ -67,16 +67,27 @@ impl SshProfileDrawer {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
-        let (app_state, rt) = {
+        let (app_state, rt, show_ssh_config) = {
             let s = app_store(cx).read(cx);
-            (s.app_state.clone(), s.tokio_rt.clone())
+            (
+                s.app_state.clone(),
+                s.tokio_rt.clone(),
+                s.show_ssh_config_hosts,
+            )
         };
+        if !show_ssh_config {
+            self.config_hosts.clear();
+        }
         rt.spawn_to_gpui(
             cx,
             async move {
                 let profiles = app_state.ssh_service.get_ssh_profiles().await.ok();
                 let groups = app_state.ssh_service.get_ssh_groups().await.ok();
-                let hosts = parse_ssh_config(None).await.ok();
+                let hosts = if show_ssh_config {
+                    parse_ssh_config(None).await.ok()
+                } else {
+                    Some(Vec::new())
+                };
                 (profiles, groups, hosts)
             },
             |this, (profiles, groups, hosts), cx| {
@@ -277,39 +288,67 @@ impl Render for SshProfileDrawer {
             );
         }
 
-        let filtered_hosts: Vec<SSHConfigHost> = self
-            .config_hosts
-            .iter()
-            .filter(|h| {
-                query.is_empty()
-                    || h.name.to_lowercase().contains(&query)
-                    || h.hostname.to_lowercase().contains(&query)
-            })
-            .cloned()
-            .collect();
-        if !filtered_hosts.is_empty() {
-            sections.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .px_2()
-                            .pt_1()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT_DIM))
-                            .child("From ~/.ssh/config"),
-                    )
-                    .children(
-                        filtered_hosts
-                            .into_iter()
-                            .enumerate()
-                            .map(|(idx, host)| self.render_config_host_item(idx, host, cx)),
-                    )
-                    .into_any_element(),
-            );
+        let show_ssh_config = app_store(cx).read(cx).show_ssh_config_hosts;
+        let filtered_hosts: Vec<SSHConfigHost> = if show_ssh_config {
+            self.config_hosts
+                .iter()
+                .filter(|h| {
+                    query.is_empty()
+                        || h.name.to_lowercase().contains(&query)
+                        || h.hostname.to_lowercase().contains(&query)
+                })
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if !show_ssh_config || !filtered_hosts.is_empty() {
+            let mut section = div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(
+                    div()
+                        .px_2()
+                        .pt_1()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(TEXT_DIM))
+                                .child("From ~/.ssh/config"),
+                        )
+                        .child(
+                            div()
+                                .id("ssh-toggle-config")
+                                .p_1()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .hover(|s| s.bg(rgb(BG_TERTIARY)))
+                                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                    app_store(cx).update(cx, |s, cx| {
+                                        s.set_show_ssh_config_hosts(!show_ssh_config, cx);
+                                    });
+                                })
+                                .child(icon(
+                                    if show_ssh_config { "eye" } else { "eye-off" },
+                                    13.0,
+                                    rgb(TEXT_DIM),
+                                )),
+                        ),
+                );
+            if show_ssh_config {
+                section = section.children(
+                    filtered_hosts
+                        .into_iter()
+                        .enumerate()
+                        .map(|(idx, host)| self.render_config_host_item(idx, host, cx)),
+                );
+            }
+            sections.push(section.into_any_element());
         }
 
         let body = if sections.is_empty() {

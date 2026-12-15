@@ -25,11 +25,16 @@ const ARCH_RULES: &[ArchRule] = &[
     ArchRule {
         manifest: "crates/kerminal-term/Cargo.toml",
         crate_name: "kerminal-term",
-        forbidden: &["kerminal-core", "kerminal-app"],
+        forbidden: &["kerminal-core", "kerminal-ui", "kerminal-app"],
     },
     ArchRule {
         manifest: "crates/kerminal-mcp/Cargo.toml",
         crate_name: "kerminal-mcp",
+        forbidden: &["gpui", "kerminal-ui", "kerminal-term", "kerminal-app"],
+    },
+    ArchRule {
+        manifest: "crates/kerminal-cli/Cargo.toml",
+        crate_name: "kerminal-cli",
         forbidden: &["gpui", "kerminal-ui", "kerminal-term", "kerminal-app"],
     },
 ];

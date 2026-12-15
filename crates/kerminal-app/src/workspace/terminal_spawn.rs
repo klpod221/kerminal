@@ -21,8 +21,112 @@ impl WorkspaceStore {
         if self.layout.is_some() {
             return;
         }
+        if let Some(opts) = self.pending_startup_launch.take() {
+            if opts.cwd.is_some() || opts.command.is_some() || opts.title.is_some() {
+                self.add_local_tab_with_options(opts.cwd, opts.command, opts.title, cx);
+                return;
+            }
+        }
         let default_prof = self.default_profile();
         self.add_tab(None, default_prof, cx);
+    }
+
+    pub fn add_local_tab_with_options(
+        &mut self,
+        cwd: Option<String>,
+        command: Option<String>,
+        title: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let panel_id = self.active_panel_id.clone().unwrap_or_else(|| {
+            let id = self.next_panel_id();
+            self.layout = Some(PanelLayout::Panel(Panel::new(id.clone())));
+            self.active_panel_id = Some(id.clone());
+            id
+        });
+
+        if self.layout.is_none() {
+            self.layout = Some(PanelLayout::Panel(Panel::new(panel_id.clone())));
+            self.active_panel_id = Some(panel_id.clone());
+        }
+
+        let (app_state, tokio_rt, emitter) = {
+            let store = app_store(cx).read(cx);
+            (
+                store.app_state.clone(),
+                store.tokio_rt.clone(),
+                store.emitter.clone(),
+            )
+        };
+
+        let resolved_title = title.unwrap_or_else(|| {
+            cwd.as_deref()
+                .and_then(|p| std::path::Path::new(p).file_name())
+                .and_then(|n| n.to_str())
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .unwrap_or_else(|| "Local Terminal".to_string())
+        });
+
+        let request = CreateTerminalRequest {
+            config: TerminalConfig {
+                terminal_type: TerminalType::Local,
+                local_config: Some(LocalConfig {
+                    working_dir: cwd,
+                    command,
+                    exit_on_command_end: false,
+                    ..Default::default()
+                }),
+                ssh_profile_id: None,
+                terminal_profile_id: None,
+                ssh_config_host: None,
+                ssh_config_password: None,
+            },
+            title: Some(resolved_title.clone()),
+        };
+
+        let (res_tx, res_rx) = async_channel::bounded::<Result<String, String>>(1);
+        let tm = app_state.terminal_manager.clone();
+        let em = emitter.clone();
+        let handle = tokio_rt.spawn(async move {
+            let out = tm
+                .create_terminal(request, Some(em))
+                .await
+                .map(|r| r.terminal_id)
+                .map_err(|e| e.to_string());
+            let _ = res_tx.send(out).await;
+        });
+
+        let tab_id = self.next_tab_id();
+        self.pending_connects
+            .insert(tab_id.clone(), handle.abort_handle());
+
+        let tab = Tab {
+            id: tab_id.clone(),
+            title: resolved_title.clone(),
+            color: None,
+            profile_id: None,
+            ssh_profile_id: None,
+            ssh_config_host: None,
+            backend_terminal_id: None,
+            status: TabStatus::Connecting,
+            latency_ms: None,
+        };
+
+        if let Some(layout) = self.layout.as_mut() {
+            if let Some(panel) = layout.find_panel_mut(&panel_id) {
+                panel.tabs.push(tab);
+                panel.active_tab_id = Some(tab_id.clone());
+                self.active_panel_id = Some(panel_id.clone());
+            }
+        }
+        self.pending_focus_tab_id = Some(tab_id.clone());
+        app_store(cx).update(cx, |s, cx| {
+            s.set_active_view(ActiveView::Workspace, cx);
+        });
+        cx.notify();
+
+        self.attach_async_terminal(panel_id, tab_id, res_rx, resolved_title, 0, None, None, cx);
     }
 
     pub fn add_tab(

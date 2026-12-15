@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 kerminal-core = { path = "../kerminal-core" }
+kerminal-cli = { path = "../kerminal-cli" }
 kerminal-mcp = { path = "../kerminal-mcp" }
 kerminal-ui = { path = "../kerminal-ui" }
 kerminal-term = { path = "../kerminal-term" }

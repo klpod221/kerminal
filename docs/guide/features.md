@@ -212,3 +212,8 @@ Kerminal comes packed with features designed to enhance your terminal experience
 ### External MCP Server (`kerminal-mcp`)
 - Enable in **Settings → MCP Server** to expose live PTY, SSH, SFTP, and Tunnel tools to external clients (Cursor, Claude Desktop, Antigravity IDE) over local Streamable HTTP (`127.0.0.1` with Bearer auth) or headless `kerminal-mcp --stdio`
 - Automatically strips ANSI sequences, redacts secrets, isolates internal Agent Sidecar PTYs, and gates destructive CRUD/sync management tools behind a dedicated toggle
+
+## ⌨️ Command-Line Launcher & Headless CLI (`kerminal-cli`)
+
+- **GUI Launcher (Linux, macOS, Windows)**: Launch Kerminal from any shell via `kerminal [path]`, `--cwd <dir>`, `-e <cmd>` / `-- <cmd>`, `--title`, and `--new-window`; forwards to the existing window over IPC when already running
+- **Headless CLI (Linux & macOS)**: Run `kerminal ssh`, `kerminal sftp`, `kerminal tunnel`, `kerminal cmd`, and `kerminal sync` directly in your terminal without launching the GUI, using OS keychain auto-unlock or interactive TTY password unlock *(Windows focuses on the GUI launcher and `kerminal ctl`)*

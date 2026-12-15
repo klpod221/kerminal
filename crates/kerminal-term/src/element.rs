@@ -1,19 +1,17 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::colors::{ansi_fg_to_hsla, ansi_to_hsla};
+use crate::colors::{ansi_fg_to_hsla, ansi_to_hsla, TerminalPalette};
 use crate::session::TerminalSession;
 use alacritty_terminal::index::Side;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use gpui::{
-    fill, font, point, px, rgb, size, App, Bounds, Element, ElementId, ElementInputHandler, Entity,
+    fill, font, point, px, size, App, Bounds, Element, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, FocusHandle, FontStyle, FontWeight, GlobalElementId, Hsla,
     InspectorElementId, IntoElement, LayoutId, Pixels, Point, SharedString, StrikethroughStyle,
     TextRun, UnderlineStyle, Window,
 };
-use kerminal_ui::theme::ui_tokens::ACCENT_BLUE;
-use kerminal_ui::theme::ThemePalette;
 use parking_lot::Mutex;
 use std::sync::Arc;
 
@@ -61,7 +59,7 @@ pub struct TerminalPrepaintState {
 /// Custom GPUI `Element` that renders an `alacritty_terminal::Term` grid using batched quads and positioned runs.
 pub struct TerminalElement<V: EntityInputHandler + 'static> {
     session: Arc<TerminalSession>,
-    palette: Arc<ThemePalette>,
+    palette: Arc<TerminalPalette>,
     font_family: SharedString,
     font_size: Pixels,
     focus_handle: FocusHandle,
@@ -80,7 +78,7 @@ impl<V: EntityInputHandler + 'static> TerminalElement<V> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         session: Arc<TerminalSession>,
-        palette: Arc<ThemePalette>,
+        palette: Arc<TerminalPalette>,
         font_family: SharedString,
         font_size: Pixels,
         focus_handle: FocusHandle,
@@ -601,7 +599,7 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                     let w = cell_width * ((link_end - link_start) as f32);
                     window.paint_quad(fill(
                         Bounds::new(point(x, y + line_height - px(2.0)), size(w, px(1.5))),
-                        rgb(ACCENT_BLUE),
+                        self.palette.accent,
                     ));
                 }
             }

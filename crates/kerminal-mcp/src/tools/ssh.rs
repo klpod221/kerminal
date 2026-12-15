@@ -3,23 +3,17 @@
 
 use crate::protocol::{McpContext, ToolCallResult, ToolDefinition};
 use crate::tools::parse_args;
-use kerminal_core::core::proxy::create_proxy_stream;
-use kerminal_core::core::ssh_auth::{authenticate_with_auth_data, is_known_host_key};
+use kerminal_core::core::ssh_client::connect_ssh_profile;
 use kerminal_core::core::ssh_host_key::get_default_known_hosts_path;
-use kerminal_core::models::ssh::key::ResolvedSSHKey;
 use kerminal_core::models::ssh::profile::{
     AuthData, AuthMethod, CreateSSHProfileRequest, UpdateSSHProfileRequest,
 };
 use kerminal_core::models::ssh::{CreateSSHGroupRequest, SSHProfile, UpdateSSHGroupRequest};
 use kerminal_core::services::ssh_config_parser::parse_ssh_config;
 use kerminal_core::utils::redaction::redact_secrets;
-use russh::client::Handler;
-use russh::keys::PublicKey;
 use russh::ChannelMsg;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Duration;
 
 const DEFAULT_EXEC_TIMEOUT_SECS: u64 = 30;
@@ -86,28 +80,6 @@ struct GroupUpsertArgs {
     description: Option<String>,
     #[serde(default)]
     color: Option<String>,
-}
-
-struct ExecHandler {
-    host: String,
-    port: u16,
-    known_hosts_path: PathBuf,
-}
-
-impl Handler for ExecHandler {
-    type Error = russh::Error;
-
-    async fn check_server_key(
-        &mut self,
-        server_public_key: &PublicKey,
-    ) -> Result<bool, Self::Error> {
-        Ok(is_known_host_key(
-            &self.host,
-            self.port,
-            server_public_key,
-            &self.known_hosts_path,
-        ))
-    }
 }
 
 fn redact_profile(p: &SSHProfile) -> Value {
@@ -297,17 +269,6 @@ pub async fn exec(ctx: &McpContext, args: Value) -> ToolCallResult {
         Err(e) => return ToolCallResult::err(format!("SSH profile not found: {e}")),
     };
 
-    let resolved_key: Option<ResolvedSSHKey> =
-        if let AuthData::KeyReference { key_id } = &profile.auth_data {
-            let key_service = ctx.app_state.ssh_key_service.lock().await;
-            match key_service.resolve_key_for_auth(key_id).await {
-                Ok(k) => Some(k),
-                Err(e) => return ToolCallResult::err(format!("Failed to resolve SSH key: {e}")),
-            }
-        } else {
-            None
-        };
-
     let timeout_secs = args
         .timeout_secs
         .unwrap_or(DEFAULT_EXEC_TIMEOUT_SECS)
@@ -318,37 +279,14 @@ pub async fn exec(ctx: &McpContext, args: Value) -> ToolCallResult {
         .clamp(256, MAX_EXEC_MAX_BYTES);
 
     let fut = async {
-        let config = Arc::new(russh::client::Config::default());
-        let handler = ExecHandler {
-            host: profile.host.clone(),
-            port: profile.port,
-            known_hosts_path: get_default_known_hosts_path(),
-        };
-
-        let mut session = if let Some(proxy_cfg) = &profile.proxy {
-            let stream = create_proxy_stream(proxy_cfg, &profile.host, profile.port)
-                .await
-                .map_err(|e| format!("Proxy error: {e}"))?;
-            russh::client::connect_stream(config, stream, handler)
-                .await
-                .map_err(|e| format!("SSH connect error: {e}"))?
-        } else {
-            russh::client::connect(config, (profile.host.as_str(), profile.port), handler)
-                .await
-                .map_err(|e| format!("SSH connect error: {e}"))?
-        };
-
-        let ok = authenticate_with_auth_data(
-            &mut session,
-            &profile.username,
-            &profile.auth_data,
-            resolved_key.as_ref(),
+        let session = connect_ssh_profile(
+            &profile,
+            None,
+            get_default_known_hosts_path(),
+            Some(&ctx.app_state.database_service),
+            Some(&ctx.app_state.ssh_key_service),
         )
-        .await
-        .map_err(|e| format!("Authentication failed: {e}"))?;
-        if !ok {
-            return Err("Authentication rejected by server".to_string());
-        }
+        .await?;
 
         let mut channel = session
             .channel_open_session()

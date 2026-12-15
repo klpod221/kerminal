@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::core::proxy::create_proxy_stream;
 use crate::error::AppError;
 use crate::models::history::{
     CommandHistoryEntry, ExportHistoryRequest, GetTerminalHistoryRequest, SearchHistoryRequest,
@@ -13,8 +12,6 @@ use crate::models::terminal::TerminalType;
 use crate::services::ssh::SSHService;
 use crate::services::terminal::TerminalManager;
 use chrono::DateTime;
-use russh::client::{Handler, Session};
-use russh::keys::PublicKey;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -301,64 +298,19 @@ impl HistoryManager {
         profile: &SSHProfile,
         known_hosts_path: std::path::PathBuf,
     ) -> Result<Vec<CommandHistoryEntry>, AppError> {
-        // Create temporary SSH session to execute command
-        let config = Arc::new(russh::client::Config::default());
-        let handler = RemoteCommandHandler::new(profile.host.clone(), profile.port, known_hosts_path);
-
-        let mut session = if let Some(proxy_config) = &profile.proxy {
-            let stream = create_proxy_stream(proxy_config, &profile.host, profile.port)
-                .await
-                .map_err(|e| {
-                    AppError::connection_failed(format!("Failed to create proxy connection: {}", e))
-                })?;
-            russh::client::connect_stream(config, stream, handler).await
-        } else {
-            russh::client::connect(config, (&profile.host as &str, profile.port), handler).await
+        if matches!(profile.auth_data, AuthData::KeyReference { .. }) {
+            // Key-based auth requires SSH key service which HistoryManager doesn't hold.
+            return Ok(Vec::new());
         }
-        .map_err(|e| {
-            AppError::connection_failed(format!(
-                "Failed to connect to SSH server {}:{}: {}",
-                profile.host, profile.port, e
-            ))
-        })?;
-
-        // Authenticate
-        match &profile.auth_data {
-            AuthData::Password { password } => {
-                let authenticated = session
-                    .authenticate_password(&profile.username, password)
-                    .await
-                    .map_err(|e| {
-                        AppError::authentication_failed(format!(
-                            "Password authentication failed: {}",
-                            e
-                        ))
-                    })?;
-                if !authenticated.success() {
-                    let _ = session
-                        .disconnect(russh::Disconnect::ByApplication, "", "en")
-                        .await;
-                    return Err(AppError::authentication_failed(
-                        "Password authentication failed".to_string(),
-                    ));
-                }
-            }
-            AuthData::KeyReference { .. } => {
-                // Key-based auth requires SSH key service which we don't have direct access to
-                // For now, return empty - can be enhanced later
-                let _ = session
-                    .disconnect(russh::Disconnect::ByApplication, "", "en")
-                    .await;
-                return Ok(Vec::new());
-            }
-            AuthData::Certificate { .. } => {
-                // Certificate auth not implemented yet
-                let _ = session
-                    .disconnect(russh::Disconnect::ByApplication, "", "en")
-                    .await;
-                return Ok(Vec::new());
-            }
-        }
+        let session = crate::core::ssh_client::connect_ssh_profile(
+            profile,
+            None,
+            known_hosts_path,
+            None,
+            None,
+        )
+        .await
+        .map_err(AppError::connection_failed)?;
 
         // Execute command to get history
         // Try to detect shell and read appropriate history file
@@ -469,56 +421,5 @@ impl HistoryManager {
 
         entries.reverse();
         Ok(entries)
-    }
-}
-
-/// Handler for executing remote commands
-#[derive(Clone)]
-struct RemoteCommandHandler {
-    host: String,
-    port: u16,
-    known_hosts_path: std::path::PathBuf,
-}
-
-impl RemoteCommandHandler {
-    fn new(host: String, port: u16, known_hosts_path: std::path::PathBuf) -> Self {
-        Self { host, port, known_hosts_path }
-    }
-}
-
-impl Handler for RemoteCommandHandler {
-    type Error = russh::Error;
-
-    async fn check_server_key(
-        &mut self,
-        server_public_key: &PublicKey,
-    ) -> Result<bool, Self::Error> {
-        Ok(crate::core::ssh_auth::is_known_host_key(
-            &self.host,
-            self.port,
-            server_public_key,
-            &self.known_hosts_path,
-        ))
-    }
-
-    async fn data(
-        &mut self,
-        _channel: russh::ChannelId,
-        _data: &[u8],
-        _session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        // Data is collected via channel.wait() in the calling code
-        Ok(())
-    }
-
-    async fn extended_data(
-        &mut self,
-        _channel: russh::ChannelId,
-        _code: u32,
-        _data: &[u8],
-        _session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        // Data is collected via channel.wait() in the calling code
-        Ok(())
     }
 }

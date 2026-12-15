@@ -3732,6 +3732,7 @@ dependencies = [
  "embed-resource",
  "gpui",
  "image",
+ "kerminal-cli",
  "kerminal-core",
  "kerminal-mcp",
  "kerminal-term",
@@ -3751,6 +3752,19 @@ dependencies = [
  "tracing-log",
  "tracing-subscriber",
  "tray-icon",
+]
+
+[[package]]
+name = "kerminal-cli"
+version = "3.2.0"
+dependencies = [
+ "dirs 5.0.1",
+ "kerminal-core",
+ "libc",
+ "russh",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -3831,7 +3845,6 @@ dependencies = [
  "flate2",
  "gpui",
  "image",
- "kerminal-ui",
  "parking_lot",
  "regex",
  "smallvec",
