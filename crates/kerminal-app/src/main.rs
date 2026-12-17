@@ -104,6 +104,65 @@ fn shutdown_services(
     });
 }
 
+fn should_detach(opts: &kerminal_cli::GuiLaunchOptions) -> bool {
+    use std::io::IsTerminal;
+    if opts.foreground
+        || std::env::var_os("KERMINAL_DETACHED").is_some()
+        || std::env::var_os("CARGO").is_some()
+    {
+        return false;
+    }
+    std::io::stdin().is_terminal() || std::io::stdout().is_terminal()
+}
+
+fn spawn_detached(raw_args: &[String]) -> std::io::Result<()> {
+    let exe = std::env::current_exe()?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(raw_args)
+        .env("KERMINAL_DETACHED", "1")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: `setsid()` is async-signal-safe and detaches the child into its own session
+        // so closing the launching terminal does not send SIGHUP to the GUI process.
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
+    }
+
+    cmd.spawn().map(|_| ())
+}
+
+fn forward_to_existing_instance(opts: &kerminal_cli::GuiLaunchOptions) {
+    let sock = kerminal_cli::ipc::resolve_socket_path();
+    let payload = serde_json::json!({
+        "cwd": opts.cwd,
+        "command": opts.command,
+        "title": opts.title,
+        "newWindow": opts.new_window,
+    });
+    if let Err(err) = kerminal_cli::ipc::send_request(&sock, "window_open", payload) {
+        log::warn!("Another Kerminal instance is running, but IPC forwarding failed: {err}");
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let launch_opts = match kerminal_cli::parse_args(&args[1..]) {
@@ -128,6 +187,21 @@ fn main() {
         }
     };
 
+    if should_detach(&launch_opts) {
+        if std::env::var_os("KERMINAL_ALLOW_MULTI_INSTANCE").is_none() {
+            match single_instance::acquire() {
+                Some(guard) => drop(guard),
+                None => {
+                    forward_to_existing_instance(&launch_opts);
+                    return;
+                }
+            }
+        }
+        if spawn_detached(&args[1..]).is_ok() {
+            return;
+        }
+    }
+
     // WSLg Weston exposes xdg_wm_base v1 while gpui 0.2.2 Wayland requires v2..=5;
     // transparently fall back to WSLg's XWayland DISPLAY so `cargo run` works out of the box.
     if (std::env::var_os("WSL_DISTRO_NAME").is_some() || std::path::Path::new("/mnt/wslg").exists())
@@ -147,16 +221,7 @@ fn main() {
         match single_instance::acquire() {
             Some(guard) => Some(guard),
             None => {
-                let sock = kerminal_cli::ipc::resolve_socket_path();
-                let payload = serde_json::json!({
-                    "cwd": launch_opts.cwd,
-                    "command": launch_opts.command,
-                    "title": launch_opts.title,
-                    "newWindow": launch_opts.new_window,
-                });
-                if let Err(err) = kerminal_cli::ipc::send_request(&sock, "window_open", payload) {
-                    log::warn!("Another Kerminal instance is running, but IPC forwarding failed: {err}");
-                }
+                forward_to_existing_instance(&launch_opts);
                 return;
             }
         }
