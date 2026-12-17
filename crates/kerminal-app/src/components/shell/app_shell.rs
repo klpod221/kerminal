@@ -124,7 +124,15 @@ impl AppShell {
             let current_modal = this.active_modal.as_ref().map(|(m, _)| *m);
             if current_modal != Some(desired_modal) {
                 this.active_modal = match desired_modal {
-                    ActiveModal::None => None,
+                    ActiveModal::None => {
+                        // Restore keyboard focus to the active terminal whenever
+                        // any modal closes, regardless of which close path was
+                        // used (button click, Enter, Escape, backdrop click).
+                        next_focus = workspace_store(cx)
+                            .read(cx)
+                            .active_terminal_focus_handle(cx);
+                        None
+                    }
                     ActiveModal::CommandPalette => {
                         let entity = cx.new(CommandPaletteModal::new);
                         next_focus = Some(entity.read(cx).focus_handle(cx));
