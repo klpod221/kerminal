@@ -3722,7 +3722,7 @@ dependencies = [
 
 [[package]]
 name = "kerminal-app"
-version = "3.2.1"
+version = "3.2.3"
 dependencies = [
  "alacritty_terminal",
  "async-channel 2.5.0",
@@ -3756,7 +3756,7 @@ dependencies = [
 
 [[package]]
 name = "kerminal-cli"
-version = "3.2.1"
+version = "3.2.3"
 dependencies = [
  "dirs 5.0.1",
  "kerminal-core",
@@ -3769,7 +3769,7 @@ dependencies = [
 
 [[package]]
 name = "kerminal-core"
-version = "3.2.1"
+version = "3.2.3"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -3813,7 +3813,7 @@ dependencies = [
 
 [[package]]
 name = "kerminal-mcp"
-version = "3.2.1"
+version = "3.2.3"
 dependencies = [
  "bytes",
  "chrono",
@@ -3837,7 +3837,7 @@ dependencies = [
 
 [[package]]
 name = "kerminal-term"
-version = "3.2.1"
+version = "3.2.3"
 dependencies = [
  "alacritty_terminal",
  "async-channel 2.5.0",
@@ -3852,7 +3852,7 @@ dependencies = [
 
 [[package]]
 name = "kerminal-ui"
-version = "3.2.1"
+version = "3.2.3"
 dependencies = [
  "gpui",
  "parking_lot",
