@@ -117,6 +117,7 @@ impl ShapedRunLookup for BorrowedShapedRunKey<'_> {
 struct ShapedRunCache {
     font_family: SharedString,
     font_size_bits: u32,
+    cell_metrics: Option<(Pixels, Pixels)>,
     stamp: u64,
     entries: HashMap<ShapedRunKey, (Arc<ShapedLine>, u64)>,
 }
@@ -156,7 +157,7 @@ impl TerminalSession {
             rows: rows.max(1) as usize,
         };
         let config = Config {
-            scrolling_history: 10_000,
+            scrolling_history: 5_000,
             ..Config::default()
         };
         let term = Term::new(config, &size, proxy);
@@ -182,6 +183,51 @@ impl TerminalSession {
     /// Updates the cell dimensions (in pixels) used to convert inline image heights into terminal rows.
     pub fn set_cell_size(&self, cell_width: f32, line_height: f32) {
         *self.cell_size.lock() = (cell_width.max(1.0), line_height.max(1.0));
+    }
+
+    /// Returns cached `(cell_width, line_height)` for `(font_family, font_size)`, avoiding
+    /// repeated font resolution and glyph metric lookups on every `prepaint`.
+    pub fn get_or_measure_cell_metrics(
+        &self,
+        font_family: &SharedString,
+        font_size: Pixels,
+        window: &Window,
+    ) -> (Pixels, Pixels) {
+        let font_size_bits = f32::from(font_size).to_bits();
+        {
+            let cache = self.shaped_cache.lock();
+            if cache.font_family == *font_family && cache.font_size_bits == font_size_bits {
+                if let Some(metrics) = cache.cell_metrics {
+                    return metrics;
+                }
+            }
+        }
+
+        let base_font = gpui::font(font_family.clone());
+        let text_system = window.text_system();
+        let font_id = text_system.resolve_font(&base_font);
+
+        let cell_width = text_system
+            .advance(font_id, font_size, 'm')
+            .map(|s| s.width)
+            .unwrap_or(gpui::px(8.0))
+            .max(gpui::px(6.0));
+        let ascent = text_system.ascent(font_id, font_size);
+        let descent = text_system.descent(font_id, font_size);
+        let font_height = (ascent - descent).abs().max(ascent + descent.abs());
+        let line_height = font_height.max(font_size * 1.2).ceil();
+        let metrics = (cell_width, line_height);
+
+        let mut cache = self.shaped_cache.lock();
+        if cache.font_family != *font_family || cache.font_size_bits != font_size_bits {
+            cache.font_family = font_family.clone();
+            cache.font_size_bits = font_size_bits;
+            cache.stamp = 0;
+            cache.entries.clear();
+            cache.entries.shrink_to_fit();
+        }
+        cache.cell_metrics = Some(metrics);
+        metrics
     }
 
     /// Returns a cached `ShapedLine` for the given terminal run, avoiding redundant
@@ -219,8 +265,10 @@ impl TerminalSession {
             if cache.font_family != *font_family || cache.font_size_bits != font_size_bits {
                 cache.font_family = font_family.clone();
                 cache.font_size_bits = font_size_bits;
+                cache.cell_metrics = None;
                 cache.stamp = 0;
                 cache.entries.clear();
+                cache.entries.shrink_to_fit();
             } else {
                 cache.stamp = cache.stamp.wrapping_add(1);
                 let now_stamp = cache.stamp;
@@ -242,11 +290,12 @@ impl TerminalSession {
 
         let mut cache = self.shaped_cache.lock();
         if cache.font_family == *font_family && cache.font_size_bits == font_size_bits {
-            if cache.entries.len() >= 4096 {
-                let cutoff = cache.stamp.saturating_sub(2048);
+            if cache.entries.len() >= 1536 {
+                let cutoff = cache.stamp.saturating_sub(768);
                 cache.entries.retain(|_, (_, s)| *s > cutoff);
-                if cache.entries.len() >= 4096 {
+                if cache.entries.len() >= 1536 {
                     cache.entries.clear();
+                    cache.entries.shrink_to_fit();
                 }
             }
             let now_stamp = cache.stamp;

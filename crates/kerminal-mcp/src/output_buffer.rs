@@ -9,7 +9,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, LazyLock};
 use tokio::sync::Notify;
 
-pub const DEFAULT_RING_BUFFER_CAPACITY: usize = 256 * 1024;
+pub const DEFAULT_RING_BUFFER_CAPACITY: usize = 128 * 1024;
 
 static ANSI_CSI_OSC_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[@-Z\\-_])").unwrap()

@@ -159,6 +159,7 @@ struct PositionedRun {
 struct RowData {
     bg_spans: Vec<(usize, usize, Hsla)>,
     sel_spans: Vec<(usize, usize)>,
+    keyword_spans: Vec<crate::highlight::KeywordSpan>,
     runs: Vec<PositionedRun>,
 }
 
@@ -177,6 +178,14 @@ fn is_pua_or_symbol(ch: char) -> bool {
     ('\u{E000}'..='\u{F8FF}').contains(&ch)
         || ('\u{F0000}'..='\u{FFFFD}').contains(&ch)
         || ('\u{100000}'..='\u{10FFFD}').contains(&ch)
+}
+
+/// Monospace TUI drawing symbols (Box Drawing, Block Elements, Braille) that can safely
+/// batch into multi-cell `PositionedRun`s with `force_width: Some(cell_width)` instead of
+/// shaping each cell individually.
+#[inline]
+fn is_batchable_tui_symbol(ch: char) -> bool {
+    ('\u{2500}'..='\u{259F}').contains(&ch) || ('\u{2800}'..='\u{28FF}').contains(&ch)
 }
 
 fn build_text_run(font_family: SharedString, style: RunStyle, byte_len: usize) -> TextRun {
@@ -238,20 +247,9 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
         window: &mut Window,
         _cx: &mut App,
     ) -> Self::PrepaintState {
-        let base_font = font(self.font_family.clone());
-        let text_system = window.text_system();
-        let font_id = text_system.resolve_font(&base_font);
-
-        let cell_width = text_system
-            .advance(font_id, self.font_size, 'm')
-            .map(|s| s.width)
-            .unwrap_or(px(8.0))
-            .max(px(6.0));
-
-        let ascent = text_system.ascent(font_id, self.font_size);
-        let descent = text_system.descent(font_id, self.font_size);
-        let font_height = (ascent - descent).abs().max(ascent + descent.abs());
-        let line_height = font_height.max(self.font_size * 1.2).ceil();
+        let (cell_width, line_height) =
+            self.session
+                .get_or_measure_cell_metrics(&self.font_family, self.font_size, window);
 
         let cols = ((bounds.size.width / cell_width).floor() as u16).max(2);
         let rows = ((bounds.size.height / line_height).floor() as u16).max(1);
@@ -307,6 +305,10 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
         };
 
         let snapshot = self.session.with_term(|term| {
+            let run_keyword_hl = self.keyword_highlighting
+                && !term
+                    .mode()
+                    .contains(alacritty_terminal::term::TermMode::ALT_SCREEN);
             let content = term.renderable_content();
             let display_offset = content.display_offset as i32;
             let cursor = content.cursor;
@@ -473,10 +475,10 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                         strikeout: flags.contains(Flags::STRIKEOUT),
                     };
 
-                    // Wide chars, PUA/Nerd Font symbols, non-ASCII (e.g. Vietnamese diacritics), or combining-mark cells render individually
+                    // Wide chars, PUA/Nerd Font symbols, non-ASCII (except batchable TUI symbols), or combining-mark cells render individually
                     if flags.contains(Flags::WIDE_CHAR)
                         || is_pua_or_symbol(cell_char)
-                        || !cell_char.is_ascii()
+                        || (!cell_char.is_ascii() && !is_batchable_tui_symbol(cell_char))
                         || zerowidth.is_some()
                     {
                         flush_active(&mut runs, &mut active_text, &mut active_style, active_start_col);
@@ -510,9 +512,22 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                 }
 
                 flush_active(&mut runs, &mut active_text, &mut active_style, active_start_col);
+                let keyword_spans = if run_keyword_hl && !cells.is_empty() {
+                    let mut row_chars = vec![' '; num_cols];
+                    for &(col, ch, _, _, _, _) in &cells {
+                        if col < num_cols && ch != '\0' {
+                            row_chars[col] = ch;
+                        }
+                    }
+                    let line_text: String = row_chars.into_iter().collect();
+                    crate::highlight::find_keyword_spans(&line_text)
+                } else {
+                    Vec::new()
+                };
                 rows.push(RowData {
                     bg_spans,
                     sel_spans,
+                    keyword_spans,
                     runs,
                 });
             }
@@ -553,17 +568,14 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                 ));
             }
 
-            if self.keyword_highlighting {
-                let line_text = self.session.line_text_at(row_idx);
-                for span in crate::highlight::find_keyword_spans(&line_text) {
-                    if span.end_col > span.start_col && span.end_col <= num_cols {
-                        let x = bounds.origin.x + cell_width * (span.start_col as f32);
-                        let w = cell_width * ((span.end_col - span.start_col) as f32);
-                        window.paint_quad(fill(
-                            Bounds::new(point(x, y), size(w, line_height)),
-                            gpui::rgba(span.bg_rgba),
-                        ));
-                    }
+            for span in &row.keyword_spans {
+                if span.end_col > span.start_col && span.end_col <= num_cols {
+                    let x = bounds.origin.x + cell_width * (span.start_col as f32);
+                    let w = cell_width * ((span.end_col - span.start_col) as f32);
+                    window.paint_quad(fill(
+                        Bounds::new(point(x, y), size(w, line_height)),
+                        gpui::rgba(span.bg_rgba),
+                    ));
                 }
             }
 
@@ -776,5 +788,16 @@ mod tests {
         assert_eq!(clamp_preedit_x(px(50.0), px(40.0), bounds), px(50.0));
         assert_eq!(clamp_preedit_x(px(195.0), px(40.0), bounds), px(170.0));
         assert_eq!(clamp_preedit_x(px(195.0), px(250.0), bounds), px(10.0));
+    }
+
+    #[test]
+    fn tui_symbols_batch_while_diacritics_and_pua_stay_individual() {
+        assert!(is_batchable_tui_symbol('─'));
+        assert!(is_batchable_tui_symbol('│'));
+        assert!(is_batchable_tui_symbol('▀'));
+        assert!(is_batchable_tui_symbol('⣿'));
+        assert!(!is_batchable_tui_symbol('ệ'));
+        assert!(!is_batchable_tui_symbol('中'));
+        assert!(!is_batchable_tui_symbol('\u{E0B0}'));
     }
 }

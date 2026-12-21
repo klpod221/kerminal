@@ -19,7 +19,12 @@ impl TokioRuntime {
     /// # Errors
     /// Returns an `std::io::Error` if the underlying Tokio runtime fails to initialize.
     pub fn new() -> std::io::Result<Self> {
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(2, 4))
+            .unwrap_or(4);
         let runtime = Builder::new_multi_thread()
+            .worker_threads(workers)
+            .max_blocking_threads(16)
             .enable_all()
             .thread_name("kerminal-tokio")
             .build()?;
