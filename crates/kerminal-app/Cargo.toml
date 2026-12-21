@@ -39,5 +39,8 @@ notify-rust = "4"
 tray-icon = { version = "0.25", default-features = false, features = ["ksni"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"

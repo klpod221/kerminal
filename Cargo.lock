@@ -3737,6 +3737,7 @@ dependencies = [
  "kerminal-mcp",
  "kerminal-term",
  "kerminal-ui",
+ "libc",
  "log",
  "notify-rust",
  "open",

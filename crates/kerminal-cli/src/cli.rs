@@ -11,6 +11,7 @@ pub struct GuiLaunchOptions {
     pub command: Option<String>,
     pub title: Option<String>,
     pub new_window: bool,
+    pub foreground: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +89,7 @@ GUI LAUNCHER (Linux, macOS, Windows):
   -C, --cwd <DIR>          Set initial working directory
   -t, --title <TITLE>      Set initial tab title
   -w, --new-window         Open a new window even if Kerminal is already running
+  -f, --foreground         Stay attached to the launching terminal (do not detach)
   -e <CMD...>              Execute command in the opened tab (consumes remaining args)
   -- <CMD...>              Execute command in the opened tab (consumes remaining args)
 
@@ -157,6 +159,9 @@ fn parse_gui_args(args: &[String]) -> Result<GuiLaunchOptions, String> {
             }
             "-w" | "--new-window" => {
                 opts.new_window = true;
+            }
+            "-f" | "--foreground" => {
+                opts.foreground = true;
             }
             "-e" | "--" => {
                 let rest = &args[i + 1..];
@@ -455,12 +460,14 @@ mod tests {
 
     #[test]
     fn parses_gui_launcher_flags_and_commands() {
-        let CliAction::Gui(opts) = parse_args(&s(&[".", "--new-window", "--title", "Dev"])).unwrap()
+        let CliAction::Gui(opts) =
+            parse_args(&s(&[".", "--new-window", "--foreground", "--title", "Dev"])).unwrap()
         else {
             panic!("expected Gui");
         };
         assert!(opts.cwd.is_some());
         assert!(opts.new_window);
+        assert!(opts.foreground);
         assert_eq!(opts.title.as_deref(), Some("Dev"));
         assert!(opts.command.is_none());
 
