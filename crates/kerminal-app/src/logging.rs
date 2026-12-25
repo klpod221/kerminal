@@ -16,7 +16,7 @@ pub fn init() -> Option<WorkerGuard> {
 
     let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         EnvFilter::new(
-            "warn,kerminal=info,kerminal_core=info,kerminal_mcp=info,kerminal_term=info,kerminal_ui=info",
+            "warn,kerminal=info,kerminal_core=info,kerminal_mcp=info,kerminal_term=info,klpod221_ui=info",
         )
     });
 

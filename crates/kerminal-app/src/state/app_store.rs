@@ -15,7 +15,7 @@ use kerminal_core::services::settings::SettingsStore;
 use kerminal_core::services::updater::{check_for_updates, UpdateInfo};
 use kerminal_core::state::AppState;
 use kerminal_mcp::McpRuntimeController;
-pub use kerminal_ui::ui::{ToastKind, ToastMessage};
+pub use klpod221_ui::ui::{ToastKind, ToastMessage};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;

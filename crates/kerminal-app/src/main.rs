@@ -15,7 +15,7 @@ mod single_instance;
 mod state;
 mod tray;
 pub use kerminal_term as terminal;
-pub use kerminal_ui::{theme, ui};
+pub use klpod221_ui::{theme, ui};
 mod workspace;
 
 use crate::bridge::emitter::{NativeEventEmitter, UiEvent};

@@ -3921,7 +3921,7 @@ dependencies = [
  "kerminal-core",
  "kerminal-mcp",
  "kerminal-term",
- "kerminal-ui",
+ "klpod221-ui",
  "libc",
  "log",
  "notify-rust",
@@ -4037,17 +4037,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kerminal-ui"
-version = "3.2.4"
-dependencies = [
- "gpui",
- "gpui_platform",
- "parking_lot",
- "serde",
- "zeroize",
-]
-
-[[package]]
 name = "keyboard-types"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4094,6 +4083,17 @@ name = "khronos_api"
 version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
+
+[[package]]
+name = "klpod221-ui"
+version = "0.1.0"
+source = "git+https://github.com/klpod221/klpod221-ui?tag=v0.1.0#bd6bb2030a897a4eafb0beaf51a0545c825bc302"
+dependencies = [
+ "gpui",
+ "parking_lot",
+ "serde",
+ "zeroize",
+]
 
 [[package]]
 name = "ksni"

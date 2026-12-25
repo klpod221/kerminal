@@ -15,27 +15,22 @@ const ARCH_RULES: &[ArchRule] = &[
     ArchRule {
         manifest: "crates/kerminal-core/Cargo.toml",
         crate_name: "kerminal-core",
-        forbidden: &["gpui", "kerminal-ui", "kerminal-term", "kerminal-app"],
-    },
-    ArchRule {
-        manifest: "crates/kerminal-ui/Cargo.toml",
-        crate_name: "kerminal-ui",
-        forbidden: &["kerminal-core", "kerminal-term", "kerminal-app"],
+        forbidden: &["gpui", "klpod221-ui", "kerminal-term", "kerminal-app"],
     },
     ArchRule {
         manifest: "crates/kerminal-term/Cargo.toml",
         crate_name: "kerminal-term",
-        forbidden: &["kerminal-core", "kerminal-ui", "kerminal-app"],
+        forbidden: &["kerminal-core", "klpod221-ui", "kerminal-app"],
     },
     ArchRule {
         manifest: "crates/kerminal-mcp/Cargo.toml",
         crate_name: "kerminal-mcp",
-        forbidden: &["gpui", "kerminal-ui", "kerminal-term", "kerminal-app"],
+        forbidden: &["gpui", "klpod221-ui", "kerminal-term", "kerminal-app"],
     },
     ArchRule {
         manifest: "crates/kerminal-cli/Cargo.toml",
         crate_name: "kerminal-cli",
-        forbidden: &["gpui", "kerminal-ui", "kerminal-term", "kerminal-app"],
+        forbidden: &["gpui", "klpod221-ui", "kerminal-term", "kerminal-app"],
     },
 ];
 
@@ -144,10 +139,10 @@ tokio = "1"
 gpui = "0.2.2" # forbidden
 
 [target.'cfg(unix)'.dependencies]
-kerminal-ui = { path = "../kerminal-ui" }
+klpod221-ui = { git = "https://github.com/klpod221/klpod221-ui" }
 "#;
-        let found = find_forbidden_deps(sample, &["gpui", "kerminal-ui", "kerminal-app"]);
-        assert_eq!(found, vec!["gpui".to_string(), "kerminal-ui".to_string()]);
+        let found = find_forbidden_deps(sample, &["gpui", "klpod221-ui", "kerminal-app"]);
+        assert_eq!(found, vec!["gpui".to_string(), "klpod221-ui".to_string()]);
     }
 
     #[test]
@@ -161,7 +156,7 @@ description = "Uses gpui"
 alacritty_terminal = "0.26"
 gpui = "0.2.2"
 "#;
-        let found = find_forbidden_deps(sample, &["kerminal-core", "kerminal-ui", "kerminal-app"]);
+        let found = find_forbidden_deps(sample, &["kerminal-core", "klpod221-ui", "kerminal-app"]);
         assert!(found.is_empty());
     }
 }
