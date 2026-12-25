@@ -13,9 +13,9 @@ pub const BORDER_GRAY_700: u32 = 0x2c2c32;
 pub const SURFACE_HOVER: u32 = 0x262626;
 pub const GHOST_HOVER: u32 = 0x37415166;
 
-pub const BG_INPUT: u32 = 0x1f2937;
-pub const BORDER_INPUT: u32 = 0x323238;
-pub const BORDER_INPUT_HOVER: u32 = 0x45454e;
+pub const BG_INPUT: u32 = 0x141418;
+pub const BORDER_INPUT: u32 = 0x2c2c34;
+pub const BORDER_INPUT_HOVER: u32 = 0x3f3f4a;
 pub const BORDER_FOCUS_RGBA: u32 = 0x3b82f688;
 pub const BORDER_ACCENT_HOVER_RGBA: u32 = 0x74c7ec55;
 pub const BORDER_ACCENT_ACTIVE_RGBA: u32 = 0x74c7ec88;
@@ -38,10 +38,22 @@ pub const GRADIENT_PURPLE: u32 = 0x9333ea;
 pub const GRADIENT_CYAN_HOVER: u32 = 0x06b6d4;
 pub const GRADIENT_PURPLE_HOVER: u32 = 0xa855f7;
 
-pub const BTN_SECONDARY: u32 = 0x4b5563;
-pub const BTN_SECONDARY_HOVER: u32 = 0x374151;
-pub const BTN_DANGER: u32 = 0xdc2626;
-pub const BTN_DANGER_HOVER: u32 = 0xb91c1c;
+pub const BTN_PRIMARY: u32 = 0x0369a1;
+pub const BTN_PRIMARY_HOVER: u32 = 0x0284c7;
+pub const BTN_PRIMARY_BG: u32 = 0x0c4a6e66;
+pub const BTN_PRIMARY_BORDER: u32 = 0x38bdf855;
+pub const BTN_PRIMARY_TEXT: u32 = 0x7dd3fc;
+
+pub const BTN_SECONDARY: u32 = 0x1e1e23;
+pub const BTN_SECONDARY_HOVER: u32 = 0x28282f;
+pub const BTN_SECONDARY_BORDER: u32 = 0x32323a;
+pub const BTN_SECONDARY_BORDER_HOVER: u32 = 0x454550;
+
+pub const BTN_DANGER: u32 = 0xb91c1c;
+pub const BTN_DANGER_HOVER: u32 = 0xdc2626;
+pub const BTN_DANGER_BG: u32 = 0x7f1d1d4d;
+pub const BTN_DANGER_BORDER: u32 = 0xef444455;
+pub const BTN_DANGER_TEXT: u32 = 0xfca5a5;
 
 pub const PINK_BG: u32 = 0xec48991a;
 pub const PINK_BG_HOVER: u32 = 0xec489933;
@@ -119,8 +131,14 @@ fn map_rgb_for_light(hex: u32) -> u32 {
         ZINC_800 => 0xe2e8f0,
         ZINC_400 => 0x475569,
         ZINC_200 => 0x1e293b,
-        BTN_SECONDARY => 0xe2e8f0,
-        BTN_SECONDARY_HOVER => 0xcbd5e1,
+        BTN_PRIMARY => 0x0284c7,
+        BTN_PRIMARY_HOVER => 0x0369a1,
+        BTN_PRIMARY_TEXT => 0x0369a1,
+        BTN_SECONDARY => 0xffffff,
+        BTN_SECONDARY_HOVER => 0xf1f5f9,
+        BTN_SECONDARY_BORDER => 0xcbd5e1,
+        BTN_SECONDARY_BORDER_HOVER => 0x94a3b8,
+        BTN_DANGER_TEXT => 0xb91c1c,
         TEXT_PRIMARY => 0x0f172a,
         TEXT_SECONDARY => 0x334155,
         TEXT_MUTED => 0x64748b,
@@ -136,6 +154,10 @@ fn map_rgb_for_light(hex: u32) -> u32 {
 
 fn map_rgba_for_light(hex: u32) -> u32 {
     match hex {
+        BTN_PRIMARY_BG => 0xe0f2feff,
+        BTN_PRIMARY_BORDER => 0x7dd3fcff,
+        BTN_DANGER_BG => 0xfee2e2ff,
+        BTN_DANGER_BORDER => 0xfca5a5ff,
         GHOST_HOVER => 0x64748b33,
         ZINC_800_40 => 0xe2e8f066,
         ZINC_800_70 => 0xe2e8f0b3,
@@ -209,6 +231,8 @@ pub struct UiThemeColors {
     pub text_muted: u32,
     pub text_dim: u32,
 }
+
+impl gpui::Global for UiThemeColors {}
 
 impl UiThemeColors {
     pub const fn dark() -> Self {

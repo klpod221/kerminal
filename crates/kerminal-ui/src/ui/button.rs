@@ -3,9 +3,10 @@
 
 use crate::theme::ui_tokens::*;
 use crate::ui::icon::icon;
+use crate::ui::size::ControlSize;
 use gpui::{
-    div, linear_color_stop, linear_gradient, App, FontWeight, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Styled, Window,
+    div, px, App, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Styled,
+    Window,
 };
 use std::sync::Arc;
 
@@ -24,6 +25,7 @@ pub struct Button {
     label: Option<String>,
     icon_name: Option<&'static str>,
     variant: ButtonVariant,
+    size: ControlSize,
     active: bool,
     on_click: Option<Arc<dyn Fn(&mut Window, &mut App) + 'static>>,
 }
@@ -35,6 +37,7 @@ impl Button {
             label: Some(label.into()),
             icon_name: None,
             variant: ButtonVariant::Secondary,
+            size: ControlSize::Md,
             active: false,
             on_click: None,
         }
@@ -46,6 +49,7 @@ impl Button {
             label: None,
             icon_name: Some(icon_name),
             variant: ButtonVariant::Ghost,
+            size: ControlSize::Sm,
             active: false,
             on_click: None,
         }
@@ -71,6 +75,36 @@ impl Button {
         self
     }
 
+    pub fn size(mut self, size: ControlSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn xs(mut self) -> Self {
+        self.size = ControlSize::Xs;
+        self
+    }
+
+    pub fn sm(mut self) -> Self {
+        self.size = ControlSize::Sm;
+        self
+    }
+
+    pub fn md(mut self) -> Self {
+        self.size = ControlSize::Md;
+        self
+    }
+
+    pub fn lg(mut self) -> Self {
+        self.size = ControlSize::Lg;
+        self
+    }
+
+    pub fn xl(mut self) -> Self {
+        self.size = ControlSize::Xl;
+        self
+    }
+
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
         self
@@ -87,7 +121,8 @@ impl gpui::RenderOnce for Button {
         let is_icon_only = self.icon_name.is_some() && self.label.is_none();
 
         let text_color = match self.variant {
-            ButtonVariant::Primary | ButtonVariant::Danger => gpui::rgb(0xffffff),
+            ButtonVariant::Primary => rgb(BTN_PRIMARY_TEXT),
+            ButtonVariant::Danger => rgb(BTN_DANGER_TEXT),
             ButtonVariant::Secondary => {
                 if self.active {
                     rgb(ACCENT_BLUE)
@@ -109,10 +144,12 @@ impl gpui::RenderOnce for Button {
             .flex()
             .items_center()
             .justify_center()
-            .gap_1p5()
-            .rounded_lg()
+            .h(px(self.size.height_px()))
+            .gap(px(self.size.gap_px()))
+            .rounded(px(self.size.radius_px()))
             .cursor_pointer()
-            .text_xs()
+            .text_size(px(self.size.font_size_px()))
+            .line_height(px(self.size.font_size_px()))
             .font_weight(if self.active || self.variant == ButtonVariant::Primary {
                 FontWeight::SEMIBOLD
             } else {
@@ -122,30 +159,39 @@ impl gpui::RenderOnce for Button {
 
         el = match self.variant {
             ButtonVariant::Primary => el
-                .bg(linear_gradient(
-                    90.0,
-                    linear_color_stop(rgb(GRADIENT_CYAN), 0.0),
-                    linear_color_stop(rgb(GRADIENT_PURPLE), 1.0),
-                ))
+                .bg(rgba(BTN_PRIMARY_BG))
+                .border_1()
+                .border_color(rgba(BTN_PRIMARY_BORDER))
                 .hover(|s| {
-                    s.bg(linear_gradient(
-                        90.0,
-                        linear_color_stop(rgb(GRADIENT_CYAN_HOVER), 0.0),
-                        linear_color_stop(rgb(GRADIENT_PURPLE_HOVER), 1.0),
-                    ))
+                    s.bg(rgb(BTN_PRIMARY))
+                        .border_color(rgb(BTN_PRIMARY_HOVER))
+                        .text_color(gpui::rgb(0xffffff))
                 }),
             ButtonVariant::Secondary => {
                 if self.active {
-                    el.bg(rgb(BORDER_GRAY_800))
-                        .hover(|s| s.bg(rgb(BORDER_GRAY_700)))
+                    el.bg(rgba(BLUE_500_20))
+                        .border_1()
+                        .border_color(rgba(BORDER_ACCENT_ACTIVE_RGBA))
+                        .hover(|s| s.bg(rgba(BLUE_500_40)))
                 } else {
                     el.bg(rgb(BTN_SECONDARY))
-                        .hover(|s| s.bg(rgb(BTN_SECONDARY_HOVER)))
+                        .border_1()
+                        .border_color(rgb(BTN_SECONDARY_BORDER))
+                        .hover(|s| {
+                            s.bg(rgb(BTN_SECONDARY_HOVER))
+                                .border_color(rgb(BTN_SECONDARY_BORDER_HOVER))
+                        })
                 }
             }
             ButtonVariant::Danger => el
-                .bg(rgb(BTN_DANGER))
-                .hover(|s| s.bg(rgb(BTN_DANGER_HOVER))),
+                .bg(rgba(BTN_DANGER_BG))
+                .border_1()
+                .border_color(rgba(BTN_DANGER_BORDER))
+                .hover(|s| {
+                    s.bg(rgb(BTN_DANGER))
+                        .border_color(rgb(BTN_DANGER_HOVER))
+                        .text_color(gpui::rgb(0xffffff))
+                }),
             ButtonVariant::Ghost => {
                 if self.active {
                     el.bg(rgb(BORDER_GRAY_800))
@@ -158,17 +204,17 @@ impl gpui::RenderOnce for Button {
         };
 
         el = if is_icon_only {
-            el.px_2().py_1p5()
+            el.w(px(self.size.height_px()))
         } else {
-            el.px_3().py_1p5()
+            el.px(px(self.size.padding_x_px()))
         };
 
         if let Some(name) = self.icon_name {
-            el = el.child(icon(name, 15.0, text_color));
+            el = el.child(icon(name, self.size.icon_size_px(), text_color));
         }
 
         if let Some(lbl) = self.label {
-            el = el.child(lbl);
+            el = el.child(div().pt(px(2.0)).child(lbl));
         }
 
         if let Some(cb) = self.on_click {

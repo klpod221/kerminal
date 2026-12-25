@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::theme::ui_tokens::*;
-use gpui::{div, App, IntoElement, ParentElement, Styled, Window};
+use crate::ui::size::ControlSize;
+use gpui::{div, px, App, IntoElement, ParentElement, Styled, Window};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadgeVariant {
@@ -17,6 +18,7 @@ pub enum BadgeVariant {
 pub struct Badge {
     label: String,
     variant: BadgeVariant,
+    size: ControlSize,
 }
 
 impl Badge {
@@ -24,6 +26,7 @@ impl Badge {
         Self {
             label: label.into(),
             variant: BadgeVariant::Neutral,
+            size: ControlSize::Sm,
         }
     }
 
@@ -41,6 +44,36 @@ impl Badge {
         self.variant = BadgeVariant::Danger;
         self
     }
+
+    pub fn size(mut self, size: ControlSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn xs(mut self) -> Self {
+        self.size = ControlSize::Xs;
+        self
+    }
+
+    pub fn sm(mut self) -> Self {
+        self.size = ControlSize::Sm;
+        self
+    }
+
+    pub fn md(mut self) -> Self {
+        self.size = ControlSize::Md;
+        self
+    }
+
+    pub fn lg(mut self) -> Self {
+        self.size = ControlSize::Lg;
+        self
+    }
+
+    pub fn xl(mut self) -> Self {
+        self.size = ControlSize::Xl;
+        self
+    }
 }
 
 impl gpui::RenderOnce for Badge {
@@ -52,15 +85,24 @@ impl gpui::RenderOnce for Badge {
             BadgeVariant::Neutral => (rgba(ZINC_800_70), rgba(ZINC_700_60), rgb(TEXT_SECONDARY)),
         };
 
+        let (px_val, py_val, font_val) = match self.size {
+            ControlSize::Xs => (6.0, 1.0, 10.0),
+            ControlSize::Sm => (8.0, 1.5, 11.0),
+            ControlSize::Md => (10.0, 2.0, 12.0),
+            ControlSize::Lg => (12.0, 3.0, 13.0),
+            ControlSize::Xl => (14.0, 4.0, 14.0),
+        };
+
         div()
-            .px_2p5()
-            .py_0p5()
+            .px(px(px_val))
+            .py(px(py_val))
             .rounded_full()
             .bg(bg)
             .border_1()
             .border_color(border)
-            .text_xs()
+            .text_size(px(font_val))
+            .line_height(px(font_val))
             .text_color(text_color)
-            .child(self.label)
+            .child(div().pt(px(1.5)).child(self.label))
     }
 }

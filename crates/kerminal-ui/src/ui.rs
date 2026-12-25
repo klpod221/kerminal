@@ -13,6 +13,7 @@ pub mod icon;
 pub mod markdown;
 pub mod modal;
 pub mod select;
+pub mod size;
 pub mod text_input;
 pub mod toast;
 
@@ -33,6 +34,7 @@ pub use form::{
 pub use icon::icon;
 pub use markdown::{parse_inline_markdown, render_markdown, InlineSpan};
 pub use modal::Modal;
-pub use select::{select_field, SelectOption};
+pub use select::{select_field, select_field_sized, SelectOption};
+pub use size::ControlSize;
 pub use text_input::{TextInput, TextInputAction};
 pub use toast::{render_toast_stack, ToastKind, ToastMessage};

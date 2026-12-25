@@ -3,6 +3,7 @@
 
 use crate::theme::ui_tokens::*;
 use crate::ui::icon::icon;
+use crate::ui::size::ControlSize;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     div, px, App, Bounds, ClipboardItem, Context, ElementInputHandler,
@@ -34,7 +35,7 @@ pub struct TextInput {
     placeholder: String,
     is_password: bool,
     allow_newlines: bool,
-    compact: bool,
+    size: ControlSize,
     left_icon: Option<&'static str>,
     marked_text: Option<String>,
     bounds_ref: Arc<Mutex<Option<Bounds<Pixels>>>>,
@@ -51,7 +52,7 @@ impl TextInput {
             placeholder: placeholder.into(),
             is_password: false,
             allow_newlines: false,
-            compact: false,
+            size: ControlSize::Md,
             left_icon: None,
             marked_text: None,
             bounds_ref: Arc::new(Mutex::new(None)),
@@ -70,7 +71,37 @@ impl TextInput {
     }
 
     pub fn compact(mut self) -> Self {
-        self.compact = true;
+        self.size = ControlSize::Sm;
+        self
+    }
+
+    pub fn size(mut self, size: ControlSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn xs(mut self) -> Self {
+        self.size = ControlSize::Xs;
+        self
+    }
+
+    pub fn sm(mut self) -> Self {
+        self.size = ControlSize::Sm;
+        self
+    }
+
+    pub fn md(mut self) -> Self {
+        self.size = ControlSize::Md;
+        self
+    }
+
+    pub fn lg(mut self) -> Self {
+        self.size = ControlSize::Lg;
+        self
+    }
+
+    pub fn xl(mut self) -> Self {
+        self.size = ControlSize::Xl;
         self
     }
 
@@ -562,13 +593,21 @@ impl Render for TextInput {
                 .into_any_element()
         };
 
-        let is_compact = self.compact;
-        let icon_size = if is_compact { 13.0 } else { 15.0 };
+        let ctrl_size = self.size;
+        let icon_size = ctrl_size.icon_size_px();
 
         div()
             .w_full()
-            .when(is_compact, |el| el.px_2p5().py_1().rounded_md().text_xs())
-            .when(!is_compact, |el| el.px_3().py_2().rounded_lg().text_sm())
+            .when(!self.allow_newlines, |el| {
+                el.h(px(ctrl_size.height_px()))
+                    .line_height(px(ctrl_size.font_size_px()))
+            })
+            .when(self.allow_newlines, |el| {
+                el.min_h(px(ctrl_size.height_px())).py_1p5()
+            })
+            .px(px(ctrl_size.padding_x_px()))
+            .rounded(px(ctrl_size.radius_px()))
+            .text_size(px(ctrl_size.font_size_px()))
             .bg(rgb(BG_INPUT))
             .border_1()
             .border_color(border_color)
@@ -581,7 +620,7 @@ impl Render for TextInput {
             })
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(ctrl_size.gap_px()))
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_down(
@@ -622,7 +661,11 @@ impl Render for TextInput {
                         .h(px(0.0))
                         .w_full(),
                     )
-                    .child(text_display),
+                    .child(
+                        div()
+                            .when(!self.allow_newlines, |d| d.pt(px(2.0)))
+                            .child(text_display),
+                    ),
             )
     }
 }
