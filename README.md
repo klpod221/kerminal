@@ -26,6 +26,7 @@ Perfect for developers, DevOps engineers, system administrators, and anyone who 
 - [🚀 Table Of Content](#-table-of-content)
 - [📸 Screenshots](#-screenshots)
   - [Main Interface](#main-interface)
+  - [Dual-Pane SFTP](#dual-pane-sftp)
   - [Demo](#demo)
 - [✨ Features](#-features)
   - [💻 Terminal Emulator](#-terminal-emulator)
@@ -59,9 +60,13 @@ Perfect for developers, DevOps engineers, system administrators, and anyone who 
 
 ![Kerminal Main Interface](docs/public/screenshots/MainInterface.png)
 
+### Dual-Pane SFTP
+
+![Kerminal Dual-Pane SFTP](docs/public/screenshots/SftpWorkspace.png)
+
 ### Demo
 
-[Kerminal Basic Demo](https://github.com/user-attachments/assets/eb886812-d928-4153-ae63-cfc95916a8c9)
+[Kerminal Basic Demo](https://github.com/user-attachments/assets/a79f7777-69f5-4ca6-8961-204e066108ff)
 
 ## ✨ Features
 

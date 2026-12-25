@@ -44,6 +44,9 @@ features:
 ### Giao diện chính
 ![Main Interface](/screenshots/MainInterface.png)
 
+### SFTP hai cột
+![Dual-Pane SFTP](/screenshots/SftpWorkspace.png)
+
 ### Demo
 <video controls autoplay loop muted style="width: 100%; border-radius: 8px; margin-top: 16px;">
   <source src="/screencast/basic.webm" type="video/webm">
