@@ -101,7 +101,6 @@ pub fn select_field_sized(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .pt(px(2.0))
                         .truncate()
                         .text_color(if has_value {
                             rgb(TEXT_PRIMARY)

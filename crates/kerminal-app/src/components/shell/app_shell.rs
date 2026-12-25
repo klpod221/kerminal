@@ -39,6 +39,7 @@ use gpui::{
 /// `MasterPasswordGate`, lazy `ActiveDrawer`, lazy `ActiveModal`, `ContextMenu`, and toast stack.
 pub struct AppShell {
     focus_handle: FocusHandle,
+    ui_font: gpui::SharedString,
     panel_manager: Entity<PanelManagerView>,
     agent_panel: Option<Entity<AiAgentPanel>>,
     sftp_view: Option<Entity<SftpBrowserView>>,
@@ -253,8 +254,11 @@ impl AppShell {
         })
         .detach();
 
+        let ui_font = crate::theme::Theme::resolve_system_ui_font(cx);
+
         Self {
             focus_handle: cx.focus_handle(),
+            ui_font,
             panel_manager,
             agent_panel: None,
             sftp_view: None,
@@ -447,7 +451,7 @@ impl Render for AppShell {
             .flex()
             .flex_col()
             .size_full()
-            .font_family("FiraCode Nerd Font")
+            .font_family(self.ui_font.clone())
             .bg(rgb(BG_PRIMARY))
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_global_key_down))

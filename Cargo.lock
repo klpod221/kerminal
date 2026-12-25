@@ -4041,6 +4041,7 @@ name = "kerminal-ui"
 version = "3.2.4"
 dependencies = [
  "gpui",
+ "gpui_platform",
  "parking_lot",
  "serde",
  "zeroize",

@@ -1,16 +1,24 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#[cfg(feature = "terminal-themes")]
 pub mod iterm_import;
+#[cfg(feature = "terminal-themes")]
 pub mod presets;
+pub mod ui_theme;
 pub mod ui_tokens;
+pub use ui_theme::{Theme, ThemeColors};
 pub use ui_tokens::{AppearanceMode, UiThemeColors};
 
+#[cfg(feature = "terminal-themes")]
 use gpui::{Hsla, Rgba};
+#[cfg(feature = "terminal-themes")]
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "terminal-themes")]
 use std::sync::Arc;
 
 /// Terminal color theme schema.
+#[cfg(feature = "terminal-themes")]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalTheme {
@@ -53,6 +61,7 @@ pub struct TerminalTheme {
 }
 
 /// Custom user-defined theme stored in `settings.json`.
+#[cfg(feature = "terminal-themes")]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomTheme {
@@ -64,6 +73,7 @@ pub struct CustomTheme {
 }
 
 /// Pre-resolved `Hsla` color palette for fast terminal rendering.
+#[cfg(feature = "terminal-themes")]
 #[derive(Debug, Clone)]
 pub struct ThemePalette {
     pub background: Hsla,
@@ -73,12 +83,14 @@ pub struct ThemePalette {
     pub is_light: bool,
 }
 
+#[cfg(feature = "terminal-themes")]
 const DEFAULT_ANSI_HEX: [u32; 16] = [
     0x2e3436, 0xcc0000, 0x4e9a06, 0xc4a000, 0x3465a4, 0x75507b, 0x06989a, 0xd3d7cf,
     0x555753, 0xef2929, 0x8ae234, 0xfce94f, 0x729fcf, 0xad7fa8, 0x34e2e2, 0xeeeeec,
 ];
 
 /// Converts a 24-bit RGB hex literal into `gpui::Hsla`.
+#[cfg(feature = "terminal-themes")]
 #[inline]
 pub fn hex_u32_to_hsla(hex: u32) -> Hsla {
     let r = ((hex >> 16) & 0xff) as f32 / 255.0;
@@ -87,6 +99,7 @@ pub fn hex_u32_to_hsla(hex: u32) -> Hsla {
     Rgba { r, g, b, a: 1.0 }.into()
 }
 
+#[cfg(feature = "terminal-themes")]
 fn parse_hex_rgb(hex: &str) -> Option<(u8, u8, u8)> {
     let s = hex.trim().strip_prefix('#')?;
     if !s.is_ascii() {
@@ -110,6 +123,7 @@ fn parse_hex_rgb(hex: &str) -> Option<(u8, u8, u8)> {
 }
 
 /// Parses `#RGB` or `#RRGGBB` hex color strings into `gpui::Hsla`.
+#[cfg(feature = "terminal-themes")]
 pub fn parse_hex_color(hex: &str) -> Option<Hsla> {
     let (r, g, b) = parse_hex_rgb(hex)?;
     Some(
@@ -123,6 +137,7 @@ pub fn parse_hex_color(hex: &str) -> Option<Hsla> {
     )
 }
 
+#[cfg(feature = "terminal-themes")]
 fn is_light_hex(hex: &str) -> bool {
     let Some((r, g, b)) = parse_hex_rgb(hex) else {
         return false;
@@ -131,6 +146,7 @@ fn is_light_hex(hex: &str) -> bool {
     luminance > 0.55
 }
 
+#[cfg(feature = "terminal-themes")]
 impl ThemePalette {
     /// Builds a `ThemePalette` from a `TerminalTheme` definition.
     pub fn from_theme(theme: &TerminalTheme) -> Self {
@@ -191,7 +207,7 @@ impl ThemePalette {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "terminal-themes"))]
 mod tests {
     use super::*;
 

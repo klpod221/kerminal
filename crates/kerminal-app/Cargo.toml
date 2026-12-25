@@ -14,7 +14,7 @@ path = "src/main.rs"
 kerminal-core = { path = "../kerminal-core" }
 kerminal-cli = { path = "../kerminal-cli" }
 kerminal-mcp = { path = "../kerminal-mcp" }
-kerminal-ui = { path = "../kerminal-ui" }
+kerminal-ui = { path = "../kerminal-ui", features = ["full"] }
 kerminal-term = { path = "../kerminal-term" }
 gpui.workspace = true
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11", "font-kit"] }

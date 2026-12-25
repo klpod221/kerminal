@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::icon::icon;
 use crate::ui::size::ControlSize;
 use gpui::prelude::FluentBuilder;
@@ -521,6 +521,8 @@ fn slice_chars(s: &str, start: usize, end: usize) -> String {
 
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = &theme.colors;
         let is_focused = self.focus_handle.is_focused(window);
         let focus_handle = self.focus_handle.clone();
         let entity = cx.entity().clone();
@@ -539,15 +541,20 @@ impl Render for TextInput {
         let selection = self.selection_range();
 
         let border_color: Hsla = if is_focused {
-            rgba(BORDER_FOCUS_RGBA).into()
+            c.border_focus.into()
         } else {
-            rgb(BORDER_INPUT).into()
+            c.border_input.into()
         };
+        let border_hover = c.border_input_hover;
+        let text_primary = c.text_primary;
+        let text_muted = c.text_muted;
+        let bg_input = c.bg_input;
+        let sel_bg = c.accent_bg;
 
         let text_display = if is_empty {
             div()
                 .whitespace_nowrap()
-                .text_color(rgb(TEXT_MUTED))
+                .text_color(text_muted)
                 .child(if is_focused {
                     format!("|{}", self.placeholder)
                 } else {
@@ -563,13 +570,13 @@ impl Render for TextInput {
                 .flex()
                 .items_center()
                 .whitespace_nowrap()
-                .text_color(rgb(TEXT_PRIMARY))
+                .text_color(text_primary)
                 .when(!before.is_empty(), |el| el.child(before))
                 .child(
                     div()
-                        .bg(rgba(BLUE_500_40))
+                        .bg(sel_bg)
                         .rounded_xs()
-                        .text_color(rgb(TEXT_PRIMARY))
+                        .text_color(text_primary)
                         .child(selected),
                 )
                 .when(!after.is_empty(), |el| el.child(after))
@@ -588,7 +595,7 @@ impl Render for TextInput {
             };
             div()
                 .whitespace_nowrap()
-                .text_color(rgb(TEXT_PRIMARY))
+                .text_color(text_primary)
                 .child(shown)
                 .into_any_element()
         };
@@ -608,14 +615,14 @@ impl Render for TextInput {
             .px(px(ctrl_size.padding_x_px()))
             .rounded(px(ctrl_size.radius_px()))
             .text_size(px(ctrl_size.font_size_px()))
-            .bg(rgb(BG_INPUT))
+            .bg(bg_input)
             .border_1()
             .border_color(border_color)
             .hover(move |s| {
                 if is_focused {
                     s
                 } else {
-                    s.border_color(rgb(BORDER_INPUT_HOVER))
+                    s.border_color(border_hover)
                 }
             })
             .flex()
@@ -638,7 +645,7 @@ impl Render for TextInput {
                 }),
             )
             .when_some(self.left_icon, |el, name| {
-                el.child(icon(name, icon_size, rgb(TEXT_MUTED)))
+                el.child(icon(name, icon_size, text_muted))
             })
             .child(
                 div()
@@ -661,11 +668,7 @@ impl Render for TextInput {
                         .h(px(0.0))
                         .w_full(),
                     )
-                    .child(
-                        div()
-                            .when(!self.allow_newlines, |d| d.pt(px(2.0)))
-                            .child(text_display),
-                    ),
+                    .child(text_display),
             )
     }
 }

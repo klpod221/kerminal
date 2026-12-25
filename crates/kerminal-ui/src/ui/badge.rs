@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::size::ControlSize;
 use gpui::{div, px, App, IntoElement, ParentElement, Styled, Window};
 
@@ -77,12 +77,18 @@ impl Badge {
 }
 
 impl gpui::RenderOnce for Badge {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = &theme.colors;
         let (bg, border, text_color) = match self.variant {
-            BadgeVariant::Accent => (rgba(BLUE_500_20), rgba(BLUE_500_40), rgb(BLUE_400)),
-            BadgeVariant::Success => (rgba(0x10b98126), rgba(0x10b9814d), rgb(0x34d399)),
-            BadgeVariant::Danger => (rgba(0xef444426), rgba(0xef44444d), rgb(0xfca5a5)),
-            BadgeVariant::Neutral => (rgba(ZINC_800_70), rgba(ZINC_700_60), rgb(TEXT_SECONDARY)),
+            BadgeVariant::Accent => (c.accent_bg, c.accent_border, c.accent),
+            BadgeVariant::Success => (
+                gpui::rgba(0x10b98126),
+                gpui::rgba(0x10b9814d),
+                gpui::rgb(if theme.is_light { 0x059669 } else { 0x34d399 }),
+            ),
+            BadgeVariant::Danger => (c.btn_danger_bg, c.btn_danger_border, c.btn_danger_text),
+            BadgeVariant::Neutral => (c.btn_secondary_bg, c.border_strong, c.text_secondary),
         };
 
         let (px_val, py_val, font_val) = match self.size {
@@ -103,6 +109,6 @@ impl gpui::RenderOnce for Badge {
             .text_size(px(font_val))
             .line_height(px(font_val))
             .text_color(text_color)
-            .child(div().pt(px(1.5)).child(self.label))
+            .child(self.label)
     }
 }
