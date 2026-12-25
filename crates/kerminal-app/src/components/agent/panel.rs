@@ -305,15 +305,12 @@ impl AiAgentPanel {
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(150))
                     .await;
-                let ready_tid = cx
-                    .update(|cx| {
-                        workspace_store(cx)
-                            .read(cx)
-                            .active_bound_terminal()
-                            .map(|(id, _)| id)
-                    })
-                    .ok()
-                    .flatten();
+                let ready_tid = cx.update(|cx| {
+                    workspace_store(cx)
+                        .read(cx)
+                        .active_bound_terminal()
+                        .map(|(id, _)| id)
+                });
                 if let Some(tid) = ready_tid {
                     if prev_tid.as_deref() != Some(tid.as_str()) {
                         rt.spawn(async move {
@@ -337,12 +334,10 @@ impl AiAgentPanel {
                 cx.background_executor()
                     .timer(std::time::Duration::from_secs(2))
                     .await;
-                let still_waiting = cx
-                    .update(|cx| {
-                        this.read_with(cx, |p, _| p.installing == Some(provider))
-                            .unwrap_or(false)
-                    })
-                    .unwrap_or(false);
+                let still_waiting = cx.update(|cx| {
+                    this.read_with(cx, |p, _| p.installing == Some(provider))
+                        .unwrap_or(false)
+                });
                 if !still_waiting {
                     return;
                 }

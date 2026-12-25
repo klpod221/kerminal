@@ -47,7 +47,7 @@ impl SecretStore for OsKeychainStore {
 
     fn delete_secret(&self, key: &str) -> Result<(), String> {
         let entry = Entry::new(&self.app_name, key).map_err(|e| e.to_string())?;
-        match entry.delete_password() {
+        match entry.delete_credential() {
             Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
             Err(e) => Err(e.to_string()),
         }
@@ -145,7 +145,7 @@ impl KeychainManager {
         let entry = Entry::new(&service, device_id)
             .map_err(|e| EncryptionError::KeychainError(e.to_string()))?;
 
-        match entry.delete_password() {
+        match entry.delete_credential() {
             Ok(()) => Ok(()),
             Err(KeyringError::NoEntry) => Ok(()), // Already deleted
             Err(e) => Err(EncryptionError::KeychainError(e.to_string())),
@@ -191,7 +191,7 @@ impl KeychainManager {
         let entry = Entry::new(&service, device_id)
             .map_err(|e| EncryptionError::KeychainError(e.to_string()))?;
 
-        match entry.delete_password() {
+        match entry.delete_credential() {
             Ok(()) => Ok(()),
             Err(KeyringError::NoEntry) => Ok(()), // Already deleted
             Err(e) => Err(EncryptionError::KeychainError(e.to_string())),

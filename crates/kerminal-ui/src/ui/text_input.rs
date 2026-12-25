@@ -307,9 +307,9 @@ impl TextInput {
             }
             "tab" => {
                 if shift {
-                    window.focus_prev();
+                    window.focus_prev(cx);
                 } else {
-                    window.focus_next();
+                    window.focus_next(cx);
                 }
                 cx.stop_propagation();
             }
@@ -587,7 +587,7 @@ impl Render for TextInput {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, ev: &gpui::MouseDownEvent, window, cx| {
-                    window.focus(&this.focus_handle);
+                    window.focus(&this.focus_handle, cx);
                     if ev.click_count >= 2 && !this.value.is_empty() {
                         this.anchor = Some(0);
                         this.cursor = this.char_len();

@@ -143,7 +143,8 @@ pub fn open_detached_tab_window(panel_id: &str, tab_id: &str, cx: &mut App) {
         ..Default::default()
     };
 
-    if let Err(err) = cx.open_window(options, move |window, cx| {
+    let tab_id_err = tab.id.clone();
+    let task = cx.open_window(options, move |window, cx| {
         let focus = view.read(cx).focus_handle(cx);
         let entity = cx.new(|cx| DetachedTabWindow::new(tab_id_owned.clone(), title, view, cx));
         let entity_close = entity.clone();
@@ -154,12 +155,18 @@ pub fn open_detached_tab_window(panel_id: &str, tab_id: &str, cx: &mut App) {
             }
             true
         });
-        window.focus(&focus);
+        window.focus(&focus, cx);
         entity
-    }) {
-        log::error!("Failed to open detached tab window: {err}");
-        workspace_store(cx).update(cx, |w, cx| {
-            w.reattach_tab(&tab.id, cx);
-        });
-    }
+    });
+    cx.spawn(async move |cx| {
+        if let Err(err) = task.await {
+            log::error!("Failed to open detached tab window: {err}");
+            cx.update(|cx| {
+                workspace_store(cx).update(cx, |w, cx| {
+                    w.reattach_tab(&tab_id_err, cx);
+                });
+            });
+        }
+    })
+    .detach();
 }

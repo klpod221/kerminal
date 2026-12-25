@@ -103,7 +103,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 
 async fn read_sftp_chunks(
     sftp: &Arc<RawSftpSession>,
-    handle: &str,
+    handle: &russh_sftp::protocol::SftpHandle,
     mut total_to_read: usize,
 ) -> Result<Vec<u8>, SftpError> {
     let mut buffer = Vec::new();
@@ -112,7 +112,7 @@ async fn read_sftp_chunks(
 
     while total_to_read > 0 {
         let to_read = (total_to_read as u32).min(CHUNK_SIZE);
-        let res = sftp.read(handle.to_string(), offset, to_read).await;
+        let res = sftp.read(handle.clone(), offset, to_read).await;
         match res {
             Ok(data) => {
                 if data.data.is_empty() {
@@ -137,14 +137,14 @@ async fn read_sftp_chunks(
 
 async fn write_sftp_chunks(
     sftp: &Arc<RawSftpSession>,
-    handle: &str,
+    handle: &russh_sftp::protocol::SftpHandle,
     bytes: &[u8],
 ) -> Result<(), SftpError> {
     let mut offset = 0u64;
     const CHUNK_SIZE: usize = 32768;
 
     for chunk in bytes.chunks(CHUNK_SIZE) {
-        sftp.write(handle.to_string(), offset, chunk.to_vec())
+        sftp.write(handle.clone(), offset, chunk.to_vec())
             .await
             .map_err(|e| SftpError::from_russh_sftp(e, None))?;
         offset += chunk.len() as u64;

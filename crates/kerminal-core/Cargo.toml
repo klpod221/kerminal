@@ -17,21 +17,21 @@ double_must_use = "allow"
 [dependencies]
 serde = { workspace = true }
 serde_json.workspace = true
-thiserror = "1.0"
+thiserror = "2.0"
 tokio.workspace = true
-tokio-util = "0.7"
+tokio-util.workspace = true
 parking_lot.workspace = true
-uuid = { version = "1", features = ["v4"] }
-russh = "0.54"
-russh-config = "0.54"
-russh-sftp = "2"
+uuid.workspace = true
+russh.workspace = true
+russh-config.workspace = true
+russh-sftp.workspace = true
 portable-pty = "0.9"
 chrono.workspace = true
 async-trait = "0.1"
 anyhow = "1.0"
 regex.workspace = true
-gethostname = "0.4"
-dirs = "5.0"
+gethostname = "1.1"
+dirs.workspace = true
 
 # Database dependencies
 sqlx = { version = "0.8", features = [
@@ -48,28 +48,28 @@ bson = "2.8"
 # Encryption dependencies
 aes-gcm = "0.10"
 argon2 = "0.5"
-rand = "0.8"
-base64 = "0.22"
+rand.workspace = true
+base64.workspace = true
 pbkdf2 = "0.12"
 hmac = "0.12"
 sha2 = "0.10"
-zeroize = { version = "1.9", features = ["derive"] }
+zeroize.workspace = true
 ed25519-dalek = "2"
-
-# Keychain integration
-keyring = "2.3"
 
 # Additional utilities
 futures = "0.3"
 reqwest = { version = "0.12.25", features = ["json", "rustls-tls"] }
 semver = "1.0"
 log.workspace = true
-tempfile = "3"
+tempfile.workspace = true
 percent-encoding = "2"
+
+# Keychain integration
+keyring = "4.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-winreg = "0.52"
+winreg = "0.56"
 

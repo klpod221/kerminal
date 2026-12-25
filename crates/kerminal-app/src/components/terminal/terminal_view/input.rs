@@ -10,7 +10,7 @@ use alacritty_terminal::term::TermMode;
 use gpui::{
     Bounds, ClipboardItem, Context, EntityInputHandler, FocusHandle, Focusable, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollDelta,
-    ScrollWheelEvent, UTF16Selection, Window,
+    ScrollEvent, UTF16Selection, Window,
 };
 use std::ops::Range;
 
@@ -143,7 +143,7 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.focus(&self.focus_handle);
+        window.focus(&self.focus_handle, cx);
         if !self.standalone {
             let pid = self.panel_id.clone();
             workspace_store(cx).update(cx, |w, cx| {
@@ -458,7 +458,7 @@ impl TerminalView {
 
     pub(super) fn on_scroll_wheel(
         &mut self,
-        event: &ScrollWheelEvent,
+        event: &ScrollEvent,
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) {

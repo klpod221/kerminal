@@ -275,9 +275,12 @@ struct HostKeyProbeHandler {
 impl russh::client::Handler for HostKeyProbeHandler {
     type Error = russh::Error;
 
-    async fn check_server_key(&mut self, server_public_key: &PublicKey) -> Result<bool, Self::Error> {
+    async fn check_server_key(
+        &mut self,
+        server_public_key: &russh::keys::PublicKeyOrCertificate,
+    ) -> Result<bool, Self::Error> {
         if let Ok(mut captured) = self.captured.lock() {
-            *captured = Some(server_public_key.clone());
+            *captured = Some(server_public_key.public_key());
         }
         Ok(false) // Abort connection
     }
@@ -287,21 +290,22 @@ impl russh::client::Handler for HostKeyProbeHandler {
 mod tests {
     use super::*;
 
+    fn random_ed25519_keypair() -> russh::keys::PrivateKey {
+        use rand::RngCore;
+        let mut seed = [0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut seed);
+        russh::keys::PrivateKey::from(russh::keys::ssh_key::private::Ed25519Keypair::from_seed(
+            &seed,
+        ))
+    }
+
     #[test]
     fn classify_key_status_distinguishes_unknown_and_changed() {
         let dir = tempfile::tempdir().unwrap();
         let kh_path = dir.path().join("known_hosts");
 
-        let kp1 = russh::keys::PrivateKey::random(
-            &mut rand::rngs::OsRng,
-            russh::keys::Algorithm::Ed25519,
-        )
-        .unwrap();
-        let kp2 = russh::keys::PrivateKey::random(
-            &mut rand::rngs::OsRng,
-            russh::keys::Algorithm::Ed25519,
-        )
-        .unwrap();
+        let kp1 = random_ed25519_keypair();
+        let kp2 = random_ed25519_keypair();
         let pk1 = kp1.public_key().clone();
         let pk2 = kp2.public_key().clone();
 
@@ -331,11 +335,7 @@ mod tests {
     fn revoked_entry_is_detected_and_preserved() {
         let dir = tempfile::tempdir().unwrap();
         let kh_path = dir.path().join("known_hosts");
-        let kp = russh::keys::PrivateKey::random(
-            &mut rand::rngs::OsRng,
-            russh::keys::Algorithm::Ed25519,
-        )
-        .unwrap();
+        let kp = random_ed25519_keypair();
         let pk = kp.public_key().clone();
 
         let revoked_line = format!(

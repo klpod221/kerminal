@@ -214,7 +214,7 @@ impl CodeEditor {
                     self.find_open = !self.find_open;
                     if self.find_open {
                         let fh = self.find_input.read(cx).focus_handle(cx);
-                        window.focus(&fh);
+                        window.focus(&fh, cx);
                     }
                     cx.notify();
                     cx.stop_propagation();
@@ -737,7 +737,7 @@ impl Render for CodeEditor {
                                                 MouseButton::Left,
                                                 move |_, window, cx| {
                                                     ent_row.update(cx, |this, cx| {
-                                                        window.focus(&this.focus_handle);
+                                                        window.focus(&this.focus_handle, cx);
                                                         this.buffer.set_cursor(
                                                             TextPos::new(idx, line_char_len),
                                                             false,
@@ -750,7 +750,7 @@ impl Render for CodeEditor {
                                     .collect()
                             }),
                         )
-                        .track_scroll(self.scroll_handle.clone())
+                        .track_scroll(&self.scroll_handle)
                         .size_full(),
                     ),
             )

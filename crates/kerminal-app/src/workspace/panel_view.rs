@@ -455,7 +455,7 @@ impl Render for PanelManagerView {
         if let Some(tab_id) = pending_focus {
             if let Some(entry) = ws.read(cx).registry.get_by_tab(&tab_id) {
                 let focus_handle = gpui::Focusable::focus_handle(entry.view.read(cx), cx);
-                window.focus(&focus_handle);
+                window.focus(&focus_handle, cx);
             }
         }
 

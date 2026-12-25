@@ -156,7 +156,7 @@ impl Render for TerminalView {
                     .track_focus(&self.focus_handle)
                     .key_context("Terminal")
                     .on_key_down(cx.listener(Self::on_key_down))
-                    .on_scroll_wheel(cx.listener(Self::on_scroll_wheel))
+                    .on_scroll(cx.listener(Self::on_scroll_wheel))
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
                     .on_mouse_down(MouseButton::Middle, cx.listener(Self::on_mouse_down))
                     .on_mouse_down(MouseButton::Right, cx.listener(Self::on_mouse_down))

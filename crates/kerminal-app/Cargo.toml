@@ -17,26 +17,27 @@ kerminal-mcp = { path = "../kerminal-mcp" }
 kerminal-ui = { path = "../kerminal-ui" }
 kerminal-term = { path = "../kerminal-term" }
 gpui.workspace = true
+gpui_platform = { version = "0.3.0", features = ["wayland", "x11", "font-kit"] }
 alacritty_terminal.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "net", "io-util"] }
 async-channel.workspace = true
 parking_lot.workspace = true
-dashmap = "5.5"
+dashmap = "6.2"
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 open = "5"
-rfd = "0.15"
-rust-embed = "8"
+rfd = "0.18"
+rust-embed = { version = "8", features = ["include-exclude"] }
 regex.workspace = true
 log.workspace = true
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"
 tracing-log = "0.2"
-dirs = "5.0"
+dirs.workspace = true
 notify-rust = "4"
-tray-icon = { version = "0.25", default-features = false, features = ["ksni"] }
+tray-icon = { version = "0.27", default-features = false, features = ["ksni"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(unix)'.dependencies]

@@ -38,7 +38,7 @@ impl Render for AiAgentPanel {
         if self.pending_focus_agent {
             self.pending_focus_agent = false;
             if let Some(view) = &self.agent_view {
-                window.focus(&view.read(cx).focus_handle(cx));
+                window.focus(&view.read(cx).focus_handle(cx), cx);
             }
         }
 

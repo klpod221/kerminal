@@ -38,12 +38,13 @@ impl client::Handler for SFTPClientHandler {
 
     async fn check_server_key(
         &mut self,
-        server_public_key: &russh::keys::PublicKey,
+        server_public_key: &russh::keys::PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
+        let server_public_key = server_public_key.public_key();
         Ok(crate::core::ssh_auth::is_known_host_key(
             &self.host,
             self.port,
-            server_public_key,
+            &server_public_key,
             &self.known_hosts_path,
         ))
     }

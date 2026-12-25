@@ -551,12 +551,10 @@ impl SftpBrowserView {
                     .timer(Duration::from_millis(500))
                     .await;
 
-                let Ok((app_state, tokio_rt)) = cx.update(|cx| {
+                let (app_state, tokio_rt) = cx.update(|cx| {
                     let s = app_store(cx).read(cx);
                     (s.app_state.clone(), s.tokio_rt.clone())
-                }) else {
-                    break;
-                };
+                });
 
                 let (tx, rx) = async_channel::bounded(1);
                 tokio_rt.spawn(async move {

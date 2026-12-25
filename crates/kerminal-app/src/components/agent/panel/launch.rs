@@ -280,12 +280,10 @@ impl AiAgentPanel {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(500))
                 .await;
-            let still_alive = cx
-                .update(|cx| {
-                    this.read_with(cx, |p, _| p.agent_terminal_id.as_deref() == Some(&tid_watch))
-                        .unwrap_or(false)
-                })
-                .unwrap_or(false);
+            let still_alive = cx.update(|cx| {
+                this.read_with(cx, |p, _| p.agent_terminal_id.as_deref() == Some(&tid_watch))
+                    .unwrap_or(false)
+            });
             if !still_alive {
                 break;
             }

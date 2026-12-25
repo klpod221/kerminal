@@ -110,11 +110,11 @@ where
 
     async fn read_sftp_chunk(
         raw: Arc<RawSftpSession>,
-        handle: String,
+        handle: russh_sftp::protocol::SftpHandle,
         offset: u64,
         len: u32,
     ) -> (Result<russh_sftp::protocol::Data, russh_sftp::client::error::Error>, u64, u32) {
-        let res = raw.read(&handle, offset, len).await;
+        let res = raw.read(handle, offset, len).await;
         (res, offset, len)
     }
 

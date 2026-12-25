@@ -17,21 +17,21 @@ path = "src/bin/kerminal-mcp.rs"
 [dependencies]
 kerminal-core = { path = "../kerminal-core" }
 tokio.workspace = true
-tokio-util = "0.7"
+tokio-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 parking_lot.workspace = true
 log.workspace = true
 regex.workspace = true
 chrono.workspace = true
-uuid = { version = "1", features = ["v4"] }
-rand = "0.8"
-zeroize = { version = "1.9", features = ["derive"] }
-russh = "0.54"
+uuid.workspace = true
+rand.workspace = true
+zeroize.workspace = true
+russh.workspace = true
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 bytes = "1"
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true

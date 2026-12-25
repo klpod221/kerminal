@@ -9,7 +9,7 @@ use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use gpui::{
     fill, font, point, px, size, App, Bounds, Element, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, FocusHandle, FontStyle, FontWeight, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Point, SharedString, StrikethroughStyle,
+    InspectorElementId, LayoutId, Pixels, Point, SharedString, StrikethroughStyle,
     TextRun, UnderlineStyle, Window,
 };
 use parking_lot::Mutex;
@@ -130,14 +130,6 @@ impl<V: EntityInputHandler + 'static> TerminalElement<V> {
 fn clamp_preedit_x(cursor_x: Pixels, preedit_w: Pixels, bounds: Bounds<Pixels>) -> Pixels {
     let max_x = (bounds.origin.x + bounds.size.width - preedit_w).max(bounds.origin.x);
     cursor_x.min(max_x)
-}
-
-impl<V: EntityInputHandler + 'static> IntoElement for TerminalElement<V> {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -626,7 +618,14 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                     &pr.run,
                     window,
                 );
-                let _ = shaped.paint(point(x, y), line_height, window, cx);
+                let _ = shaped.paint(
+                    point(x, y),
+                    line_height,
+                    gpui::TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
             }
         }
 
@@ -673,6 +672,7 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                     let img_bounds = Bounds::new(point(img_x, img_y), size(px(w), px(h)));
                     let _ = window.paint_image(
                         img_bounds,
+                        img_bounds,
                         gpui::Corners::default(),
                         placement.render_image,
                         0,
@@ -713,7 +713,14 @@ impl<V: EntityInputHandler + 'static> Element for TerminalElement<V> {
                 *self.cursor_bounds_out.lock() = Some(preedit_rect);
 
                 window.paint_quad(fill(preedit_rect, palette.background));
-                let _ = shaped.paint(point(preedit_x, cy_pos), line_height, window, cx);
+                let _ = shaped.paint(
+                    point(preedit_x, cy_pos),
+                    line_height,
+                    gpui::TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
                 window.paint_quad(fill(
                     Bounds::new(
                         point(preedit_x, cy_pos + line_height - px(2.0)),

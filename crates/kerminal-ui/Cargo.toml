@@ -10,4 +10,4 @@ edition.workspace = true
 gpui.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
-zeroize = "1.9"
+zeroize.workspace = true

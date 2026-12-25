@@ -25,7 +25,7 @@ use crate::state::{app_store, AppStore, AppStoreHandle};
 use crate::tray::TrayAction;
 use crate::workspace::{workspace_store, WorkspaceStore, WorkspaceStoreHandle};
 use gpui::{
-    actions, px, size, App, AppContext, Application, Bounds, Global, Menu, MenuItem,
+    actions, px, size, App, AppContext, Bounds, Menu, MenuItem,
     WindowBounds, WindowOptions,
 };
 use kerminal_core::state::AppState;
@@ -34,10 +34,7 @@ use std::sync::Arc;
 
 actions!(kerminal, [Quit]);
 
-struct TrayGlobal(#[allow(dead_code)] tray::TrayHandle);
-impl Global for TrayGlobal {}
-
-fn open_main_window(cx: &mut App, tray_available: bool) {
+fn open_main_window(cx: &mut App) {
     let ws = workspace_store(cx);
     let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
     let window_options = WindowOptions {
@@ -50,9 +47,12 @@ fn open_main_window(cx: &mut App, tray_available: bool) {
         ..Default::default()
     };
 
-    if let Err(e) = cx.open_window(window_options, move |window, cx| {
+    let task = cx.open_window(window_options, move |window, cx| {
         window.on_window_should_close(cx, move |window, cx| {
-            let keep_bg = tray_available
+            let tray_active = cx
+                .try_global::<tray::TrayGlobal>()
+                .is_some_and(|g| g.0.is_active());
+            let keep_bg = tray_active
                 && app_store(cx).read(cx).keep_running_in_background
                 && cx.windows().len() <= 1;
             if keep_bg {
@@ -70,12 +70,16 @@ fn open_main_window(cx: &mut App, tray_available: bool) {
 
         let shell = cx.new(AppShell::new);
         if let Some(focus) = ws.read(cx).active_terminal_focus_handle(cx) {
-            window.focus(&focus);
+            window.focus(&focus, cx);
         }
         shell
-    }) {
-        log::error!("Failed to open GPUI window: {e}");
-    }
+    });
+    cx.spawn(async move |_cx| {
+        if let Err(e) = task.await {
+            log::error!("Failed to open GPUI window: {e}");
+        }
+    })
+    .detach();
     cx.activate(true);
 }
 
@@ -277,7 +281,7 @@ fn main() {
     let ipc_for_app = ipc_server.clone();
     let ipc_path_for_app = ipc_socket_path.clone();
 
-    Application::new()
+    gpui_platform::application()
         .with_assets(assets::KerminalAssets)
         .run(move |cx: &mut App| {
             if let Err(err) = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(
@@ -286,53 +290,17 @@ fn main() {
                 log::warn!("Failed to register bundled FiraCode Nerd Font: {err}");
             }
 
-            let tray_init = tray::init_tray();
-            let tray_available = match tray_init {
-                Ok((handle, tray_rx)) => {
-                    cx.set_global(TrayGlobal(handle));
-                    let tray_state = app_state_for_app.clone();
-                    let tray_mcp = mcp_for_app.clone();
-                    let tray_ipc = ipc_for_app.clone();
-                    let tray_rt = rt_for_app.clone();
-                    cx.spawn(async move |cx| {
-                        while let Ok(action) = tray_rx.recv().await {
-                            let _ = cx.update(|cx| match action {
-                                TrayAction::Show => {
-                                    if cx.windows().is_empty() {
-                                        open_main_window(cx, true);
-                                    } else {
-                                        if let Some(w) = cx.windows().first().cloned() {
-                                            let _ = w.update(cx, |_, window, _| {
-                                                window.activate_window();
-                                            });
-                                        }
-                                        cx.activate(true);
-                                    }
-                                }
-                                TrayAction::Quit => {
-                                    shutdown_services(cx, &tray_state, &tray_mcp, &tray_ipc, &tray_rt);
-                                    cx.quit();
-                                }
-                            });
-                        }
-                    })
-                    .detach();
-                    true
-                }
-                Err(e) => {
-                    log::warn!("System tray unavailable: {e}");
-                    false
-                }
-            };
-
             let shutdown_state = app_state_for_app.clone();
             let shutdown_mcp = mcp_for_app.clone();
             let shutdown_ipc = ipc_for_app.clone();
             let shutdown_rt = rt_for_app.clone();
-            cx.on_window_closed(move |cx| {
+            cx.on_window_closed(move |cx, _window_id| {
                 if cx.windows().is_empty() {
+                    let tray_active = cx
+                        .try_global::<tray::TrayGlobal>()
+                        .is_some_and(|g| g.0.is_active());
                     let keep_bg =
-                        tray_available && app_store(cx).read(cx).keep_running_in_background;
+                        tray_active && app_store(cx).read(cx).keep_running_in_background;
                     if keep_bg {
                         log::debug!("Window closed; keeping Kerminal running in system tray.");
                         return;
@@ -358,6 +326,7 @@ fn main() {
             cx.set_menus(vec![Menu {
                 name: "Kerminal".into(),
                 items: vec![MenuItem::action("Quit Kerminal", Quit)],
+                disabled: false,
             }]);
 
             let store = cx.new(|_| {
@@ -372,10 +341,45 @@ fn main() {
             store.update(cx, |s, cx| s.check_auth_status(cx));
             cx.set_global(AppStoreHandle(store.clone()));
 
+            let (mut tray_handle, tray_rx) = tray::TrayHandle::new();
+            if store.read(cx).keep_running_in_background {
+                if let Err(e) = tray_handle.set_enabled(true) {
+                    log::warn!("System tray unavailable: {e}");
+                }
+            }
+            cx.set_global(tray::TrayGlobal(tray_handle));
+            let tray_state = app_state_for_app.clone();
+            let tray_mcp = mcp_for_app.clone();
+            let tray_ipc = ipc_for_app.clone();
+            let tray_rt = rt_for_app.clone();
+            cx.spawn(async move |cx| {
+                while let Ok(action) = tray_rx.recv().await {
+                    let _ = cx.update(|cx| match action {
+                        TrayAction::Show => {
+                            if cx.windows().is_empty() {
+                                open_main_window(cx);
+                            } else {
+                                if let Some(w) = cx.windows().first().cloned() {
+                                    let _ = w.update(cx, |_, window, _| {
+                                        window.activate_window();
+                                    });
+                                }
+                                cx.activate(true);
+                            }
+                        }
+                        TrayAction::Quit => {
+                            shutdown_services(cx, &tray_state, &tray_mcp, &tray_ipc, &tray_rt);
+                            cx.quit();
+                        }
+                    });
+                }
+            })
+            .detach();
+
             let (open_win_tx, open_win_rx) = async_channel::unbounded::<()>();
             cx.spawn(async move |cx| {
                 while open_win_rx.recv().await.is_ok() {
-                    let _ = cx.update(|cx| open_main_window(cx, tray_available));
+                    let _ = cx.update(|cx| open_main_window(cx));
                 }
             })
             .detach();
@@ -393,6 +397,6 @@ fn main() {
                 ws.update(cx, |w, cx| w.ensure_initial_tab(cx));
             }
 
-            open_main_window(cx, tray_available);
+            open_main_window(cx);
         });
 }

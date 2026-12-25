@@ -68,8 +68,18 @@ async fn authenticate_certificate<H: Handler>(
             .map_err(|e| format!("Failed to parse SSH certificate: {e}"))?
     };
 
+    let hash_alg = session
+        .best_supported_rsa_hash()
+        .await
+        .ok()
+        .flatten()
+        .flatten();
     session
-        .authenticate_openssh_cert(username, Arc::new(key), cert)
+        .authenticate_openssh_cert(
+            username,
+            PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg),
+            cert,
+        )
         .await
         .map(|res| res.success())
         .map_err(|e| format!("Certificate authentication error: {e}"))

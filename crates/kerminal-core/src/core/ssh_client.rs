@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use russh::client::{Config, Handle, Handler};
-use russh::keys::PublicKey;
 use tokio::sync::Mutex;
 
 use crate::core::proxy::create_proxy_stream;
@@ -31,12 +30,13 @@ impl Handler for KnownHostsHandler {
 
     async fn check_server_key(
         &mut self,
-        server_public_key: &PublicKey,
+        server_public_key: &russh::keys::PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
+        let server_public_key = server_public_key.public_key();
         Ok(is_known_host_key(
             &self.host,
             self.port,
-            server_public_key,
+            &server_public_key,
             &self.known_hosts_path,
         ))
     }

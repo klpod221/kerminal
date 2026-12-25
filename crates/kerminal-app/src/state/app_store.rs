@@ -719,6 +719,15 @@ impl AppStore {
             .app_state
             .settings_store
             .set("keep-running-in-background", &enabled);
+        if cx.has_global::<crate::tray::TrayGlobal>() {
+            if let Err(e) = cx
+                .global_mut::<crate::tray::TrayGlobal>()
+                .0
+                .set_enabled(enabled)
+            {
+                log::warn!("Failed to update system tray: {e}");
+            }
+        }
         cx.notify();
     }
 

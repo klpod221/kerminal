@@ -4,7 +4,6 @@
 use anyhow::Result;
 use log::{error, info};
 use russh::client::{Config, Handle};
-use russh::keys::PublicKey;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::net::TcpListener;
@@ -49,12 +48,13 @@ impl russh::client::Handler for SSHClientHandler {
 
     async fn check_server_key(
         &mut self,
-        server_public_key: &PublicKey,
+        server_public_key: &russh::keys::PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
+        let server_public_key = server_public_key.public_key();
         Ok(crate::core::ssh_auth::is_known_host_key(
             &self.host,
             self.port,
-            server_public_key,
+            &server_public_key,
             &self.known_hosts_path,
         ))
     }
@@ -66,10 +66,12 @@ impl russh::client::Handler for SSHClientHandler {
         connected_port: u32,
         _originator_address: &str,
         _originator_port: u32,
+        reply: russh::client::ChannelOpenHandle,
         _session: &mut russh::client::Session,
     ) -> Result<(), Self::Error> {
         let targets = self.forward_targets.read().await;
         if let Some((target_host, target_port)) = targets.get(&connected_port).cloned() {
+            reply.accept().await;
             crate::utils::spawn(async move {
                 if let Ok(mut local_stream) =
                     tokio::net::TcpStream::connect((target_host.as_str(), target_port)).await
@@ -657,7 +659,7 @@ impl TunnelService {
         };
 
         let forwarded_port = {
-            let mut session_guard = session.write().await;
+            let session_guard = session.write().await;
             match tokio::time::timeout(
                 tokio::time::Duration::from_secs(15),
                 session_guard.tcpip_forward(bind_address, remote_port as u32),

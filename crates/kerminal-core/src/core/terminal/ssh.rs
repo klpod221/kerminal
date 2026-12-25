@@ -9,7 +9,6 @@ use crate::models::terminal::{TerminalConfig, TerminalState};
 use log::warn;
 use russh::client::{DisconnectReason, Handle, Handler, Session};
 use russh::{client::Msg, ChannelId, ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect};
-use russh::keys::PublicKey;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::{mpsc, Mutex};
@@ -61,12 +60,13 @@ impl Handler for ClientHandler {
 
     async fn check_server_key(
         &mut self,
-        server_public_key: &PublicKey,
+        server_public_key: &russh::keys::PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
+        let server_public_key = server_public_key.public_key();
         Ok(crate::core::ssh_auth::is_known_host_key(
             &self.host,
             self.port,
-            server_public_key,
+            &server_public_key,
             &self.known_hosts_path,
         ))
     }

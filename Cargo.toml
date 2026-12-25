@@ -18,7 +18,7 @@ license = "GPL-3.0-or-later"
 authors = ["klpod221 <klpod221@gmail.com>"]
 
 [workspace.dependencies]
-gpui = "0.2.2"
+gpui = "0.3.0"
 alacritty_terminal = "0.26.0"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
@@ -28,6 +28,16 @@ regex = "1"
 parking_lot = "0.12"
 async-channel = "2"
 log = "0.4"
+tokio-util = "0.7"
+uuid = { version = "1", features = ["v4"] }
+dirs = "5.0"
+base64 = "0.23"
+rand = "0.8"
+zeroize = { version = "1.9", features = ["derive"] }
+tempfile = "3"
+russh = "0.66"
+russh-config = "0.67"
+russh-sftp = "4"
 
 [profile.release]
 opt-level = "z"

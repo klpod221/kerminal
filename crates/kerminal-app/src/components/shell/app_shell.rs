@@ -269,7 +269,7 @@ impl AppShell {
 
     fn restore_terminal_focus(window: &mut Window, cx: &mut Context<Self>) {
         if let Some(focus) = workspace_store(cx).read(cx).active_terminal_focus_handle(cx) {
-            window.focus(&focus);
+            window.focus(&focus, cx);
         }
     }
 
@@ -335,7 +335,7 @@ impl Focusable for AppShell {
 impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(focus_handle) = self.pending_focus.take() {
-            window.focus(&focus_handle);
+            window.focus(&focus_handle, cx);
         }
 
         let (active_view, toasts, unlocked, appearance_mode, agent_panel_open) = {
