@@ -4,11 +4,11 @@
 use crate::shortcuts::{fuzzy_score, ShortcutAction};
 use crate::state::app_store;
 use crate::theme::ui_tokens::*;
-use crate::ui::{Badge, Modal, TextInput, TextInputAction};
+use crate::ui::{Badge, Kbd, ListRow, Modal, TextInput, TextInputAction};
 use gpui::{
     div, px, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window,
+    InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled,
+    Window,
 };
 
 pub struct CommandPaletteModal {
@@ -129,30 +129,9 @@ impl Render for CommandPaletteModal {
             .map(|(idx, (action, label, category, binding))| {
                 let is_selected = idx == selected_idx;
                 let store_click = store.clone();
-                div()
-                    .px_3()
-                    .py_2()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .bg(if is_selected {
-                        rgb(SURFACE_HOVER)
-                    } else {
-                        rgb(BG_SECONDARY)
-                    })
-                    .border_1()
-                    .border_color(if is_selected {
-                        rgba(BORDER_ACCENT_ACTIVE_RGBA)
-                    } else {
-                        rgba(ZINC_700_40)
-                    })
-                    .hover(|s| s.bg(rgb(SURFACE_HOVER)).border_color(rgba(BORDER_ACCENT_HOVER_RGBA)))
-                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                        store_click.update(cx, |s, cx| s.execute_shortcut(action, cx));
-                    })
-                    .child(
+                ListRow::new(format!("palette-row-{idx}"))
+                    .selected(is_selected)
+                    .leading(
                         div()
                             .flex()
                             .items_center()
@@ -166,7 +145,10 @@ impl Render for CommandPaletteModal {
                                     .child(label),
                             ),
                     )
-                    .child(Badge::new(binding).accent())
+                    .trailing(Kbd::new(binding))
+                    .on_click(move |_, cx| {
+                        store_click.update(cx, |s, cx| s.execute_shortcut(action, cx));
+                    })
             })
             .collect();
 

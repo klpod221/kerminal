@@ -5,11 +5,11 @@ use super::actions::TransferAction;
 use super::types::{format_eta, format_file_size, format_speed};
 use super::SftpBrowserView;
 use crate::theme::ui_tokens::*;
-use crate::ui::{empty_state, icon, Badge, Button};
+use crate::ui::{empty_state, icon, Badge, Button, ProgressBar, ProgressTone, ResizeHandle};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, px, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, SharedString, StatefulInteractiveElement, Styled,
+    div, px, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled,
 };
 use kerminal_core::models::sftp::transfer::{TransferDirection, TransferStatus};
 use std::path::Path;
@@ -167,10 +167,10 @@ impl SftpBrowserView {
                         parts.join("  •  ")
                     };
 
-                    let bar_color = match t.status {
-                        TransferStatus::Failed => DANGER_SOLID,
-                        TransferStatus::Completed => SUCCESS_TEXT,
-                        _ => ACCENT_BLUE,
+                    let bar_tone = match t.status {
+                        TransferStatus::Failed => ProgressTone::Danger,
+                        TransferStatus::Completed => ProgressTone::Success,
+                        _ => ProgressTone::Accent,
                     };
 
                     let tid = t.transfer_id.clone();
@@ -370,21 +370,7 @@ impl SftpBrowserView {
                                         ),
                                 ),
                         )
-                        .child(
-                            div()
-                                .w_full()
-                                .h(px(4.0))
-                                .rounded_full()
-                                .bg(rgb(BG_PRIMARY))
-                                .overflow_hidden()
-                                .child(
-                                    div()
-                                        .h_full()
-                                        .w(gpui::relative(pct / 100.0))
-                                        .rounded_full()
-                                        .bg(rgb(bar_color)),
-                                ),
-                        )
+                        .child(ProgressBar::new(pct / 100.0).tone(bar_tone))
                 }))
                 .into_any_element()
         };
@@ -399,24 +385,14 @@ impl SftpBrowserView {
             .flex()
             .flex_col()
             .child(
-                div()
-                    .id("sftp-transfers-resize")
-                    .h(px(5.0))
-                    .w_full()
-                    .flex_shrink_0()
-                    .cursor_row_resize()
-                    .flex()
-                    .items_center()
-                    .hover(|s| s.bg(rgba(BLUE_500_20)))
-                    .when(is_resizing, |el| el.bg(rgba(BLUE_500_20)))
-                    .child(div().w_full().h(px(1.0)).bg(rgb(BORDER_GRAY_800)))
-                    .on_mouse_down(MouseButton::Left, move |event, _, cx| {
+                ResizeHandle::horizontal("sftp-transfers-resize")
+                    .active(is_resizing)
+                    .on_mouse_down(move |event, _, cx| {
                         let y = f32::from(event.position.y);
                         ent_resize.update(cx, |this, cx| {
                             this.resizing_transfers = Some(y);
                             cx.notify();
                         });
-                        cx.stop_propagation();
                     }),
             )
             .child(header)

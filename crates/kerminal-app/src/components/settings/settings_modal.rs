@@ -10,12 +10,10 @@ use crate::components::sync::SyncManagerModal;
 use crate::state::{app_store, SettingsTab};
 use kerminal_mcp::McpRuntimeState;
 use crate::theme::ui_tokens::*;
-use crate::ui::{icon, Modal};
-use gpui::prelude::FluentBuilder;
+use crate::ui::{Modal, TabItem, Tabs};
 use gpui::{
-    div, px, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
-    InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled,
-    Window,
+    div, px, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
+    Render, Styled, Window,
 };
 
 pub struct SettingsModal {
@@ -121,71 +119,12 @@ impl Render for SettingsModal {
                         icon_name: &'static str,
                         tab: SettingsTab,
                         dot: bool| {
-            let active = active_tab == tab;
             let store_click = store.clone();
-            div()
-                .id(id)
-                .px_3()
-                .py_2()
-                .rounded_lg()
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .justify_between()
-                .bg(if active {
-                    rgba(BLUE_500_20)
-                } else {
-                    rgba(0x00000000)
-                })
-                .border_1()
-                .border_color(if active {
-                    rgba(BLUE_500_40)
-                } else {
-                    rgba(0x00000000)
-                })
-                .hover(|s| {
-                    if active {
-                        s
-                    } else {
-                        s.bg(rgba(ZINC_800_70))
-                    }
-                })
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2p5()
-                        .child(icon(
-                            icon_name,
-                            14.0,
-                            rgb(if active { BLUE_400 } else { TEXT_MUTED }),
-                        ))
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(if active {
-                                    FontWeight::SEMIBOLD
-                                } else {
-                                    FontWeight::NORMAL
-                                })
-                                .text_color(rgb(if active {
-                                    TEXT_PRIMARY
-                                } else {
-                                    TEXT_SECONDARY
-                                }))
-                                .child(label),
-                        ),
-                )
-                .when(dot, |el| {
-                    el.child(
-                        div()
-                            .w(px(6.0))
-                            .h(px(6.0))
-                            .rounded_full()
-                            .bg(rgb(0x34d399)),
-                    )
-                })
-                .on_click(move |_, _, cx| {
+            TabItem::new(id, label)
+                .icon(icon_name)
+                .dot_success(dot)
+                .active(active_tab == tab)
+                .on_click(move |_, cx| {
                     store_click.update(cx, |s, cx| s.open_settings(tab, cx));
                 })
         };
@@ -198,81 +137,81 @@ impl Render for SettingsModal {
             .bg(rgb(BG_SECONDARY))
             .border_r_1()
             .border_color(rgb(BORDER_GRAY_800))
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(nav_item(
-                "set-nav-general",
-                "General",
-                "settings",
-                SettingsTab::General,
-                false,
-            ))
-            .child(nav_item(
-                "set-nav-themes",
-                "Themes",
-                "palette",
-                SettingsTab::Themes,
-                false,
-            ))
-            .child(nav_item(
-                "set-nav-fonts",
-                "Fonts & Display",
-                "type",
-                SettingsTab::Fonts,
-                false,
-            ))
-            .child(nav_item(
-                "set-nav-shortcuts",
-                "Shortcuts",
-                "keyboard",
-                SettingsTab::Shortcuts,
-                false,
-            ))
-            .child(div().my_1().h(px(1.0)).w_full().bg(rgb(BORDER_GRAY_800)))
-            .child(nav_item(
-                "set-nav-security",
-                "Security",
-                "lock",
-                SettingsTab::Security,
-                false,
-            ))
-            .child(nav_item(
-                "set-nav-sync",
-                "Sync",
-                "cloud",
-                SettingsTab::Sync,
-                false,
-            ))
-            .child(nav_item(
-                "set-nav-backup",
-                "Backup & Restore",
-                "archive",
-                SettingsTab::Backup,
-                false,
-            ))
-            .child(nav_item(
-                "set-nav-mcp",
-                "MCP Server",
-                "server",
-                SettingsTab::Mcp,
-                mcp_running,
-            ))
-            .child(div().my_1().h(px(1.0)).w_full().bg(rgb(BORDER_GRAY_800)))
-            .child(nav_item(
-                "set-nav-updates",
-                "Updates",
-                "download",
-                SettingsTab::Updates,
-                has_update,
-            ))
-            .child(nav_item(
-                "set-nav-about",
-                "About",
-                "info",
-                SettingsTab::About,
-                false,
-            ));
+            .child(
+                Tabs::vertical()
+                    .item(nav_item(
+                        "set-nav-general",
+                        "General",
+                        "settings",
+                        SettingsTab::General,
+                        false,
+                    ))
+                    .item(nav_item(
+                        "set-nav-themes",
+                        "Themes",
+                        "palette",
+                        SettingsTab::Themes,
+                        false,
+                    ))
+                    .item(nav_item(
+                        "set-nav-fonts",
+                        "Fonts & Display",
+                        "type",
+                        SettingsTab::Fonts,
+                        false,
+                    ))
+                    .item(nav_item(
+                        "set-nav-shortcuts",
+                        "Shortcuts",
+                        "keyboard",
+                        SettingsTab::Shortcuts,
+                        false,
+                    ))
+                    .divider()
+                    .item(nav_item(
+                        "set-nav-security",
+                        "Security",
+                        "lock",
+                        SettingsTab::Security,
+                        false,
+                    ))
+                    .item(nav_item(
+                        "set-nav-sync",
+                        "Sync",
+                        "cloud",
+                        SettingsTab::Sync,
+                        false,
+                    ))
+                    .item(nav_item(
+                        "set-nav-backup",
+                        "Backup & Restore",
+                        "archive",
+                        SettingsTab::Backup,
+                        false,
+                    ))
+                    .item(nav_item(
+                        "set-nav-mcp",
+                        "MCP Server",
+                        "server",
+                        SettingsTab::Mcp,
+                        mcp_running,
+                    ))
+                    .divider()
+                    .item(nav_item(
+                        "set-nav-updates",
+                        "Updates",
+                        "download",
+                        SettingsTab::Updates,
+                        has_update,
+                    ))
+                    .item(nav_item(
+                        "set-nav-about",
+                        "About",
+                        "info",
+                        SettingsTab::About,
+                        false,
+                    )),
+            );
 
         let content: gpui::AnyElement = match active_tab {
             SettingsTab::General => self

@@ -7,7 +7,7 @@ mod terminal_tab;
 
 use crate::state::{app_store, ToastKind};
 use crate::theme::ui_tokens::*;
-use crate::ui::{chip, Button, EnvVarEditor, Modal, TextInput, TextInputAction};
+use crate::ui::{Button, EnvVarEditor, Modal, TabItem, Tabs, TextInput, TextInputAction};
 use gpui::{
     div, px, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
     Render, Styled, Window,
@@ -387,29 +387,29 @@ impl Render for SshProfileModal {
         };
 
         let tabs_bar = div()
-            .flex()
-            .items_center()
-            .gap_1()
             .pb_2()
             .border_b_1()
             .border_color(rgb(BORDER_GRAY_800))
-            .children(
-                [
-                    (ProfileTab::Basic, "Basic"),
-                    (ProfileTab::Terminal, "Terminal"),
-                    (ProfileTab::Network, "Network & Proxy"),
-                ]
-                .into_iter()
-                .map(|(tab, text)| {
-                    let active = self.active_tab == tab;
-                    let ent = cx.entity().clone();
-                    chip(format!("ssh-tab-{text}"), text, active, move |_, cx| {
-                        ent.update(cx, |this, cx| {
-                            this.active_tab = tab;
-                            cx.notify();
-                        });
-                    })
-                }),
+            .child(
+                Tabs::pill().items(
+                    [
+                        (ProfileTab::Basic, "Basic"),
+                        (ProfileTab::Terminal, "Terminal"),
+                        (ProfileTab::Network, "Network & Proxy"),
+                    ]
+                    .into_iter()
+                    .map(|(tab, text)| {
+                        let ent = cx.entity().clone();
+                        TabItem::new(format!("ssh-tab-{text}"), text)
+                            .active(self.active_tab == tab)
+                            .on_click(move |_, cx| {
+                                ent.update(cx, |this, cx| {
+                                    this.active_tab = tab;
+                                    cx.notify();
+                                });
+                            })
+                    }),
+                ),
             );
 
         let tab_content = match self.active_tab {

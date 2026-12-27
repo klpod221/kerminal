@@ -4,7 +4,7 @@
 use crate::shortcuts::ShortcutCategory;
 use crate::state::app_store;
 use crate::theme::ui_tokens::*;
-use crate::ui::{Badge, Button};
+use crate::ui::{Badge, Button, Kbd, ListRow};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     div, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
@@ -36,17 +36,8 @@ impl Render for KeyboardShortcutsModal {
                 .map(|sc| {
                     let binding_text = sc.active_binding().format();
                     let is_custom = sc.is_customized();
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px_3()
-                        .py_2()
-                        .rounded_md()
-                        .bg(rgb(BG_SECONDARY))
-                        .border_1()
-                        .border_color(rgb(BORDER_GRAY_800))
-                        .child(
+                    ListRow::new(format!("sc-row-{}-{:?}", category.as_str(), sc.id))
+                        .leading(
                             div()
                                 .flex()
                                 .items_center()
@@ -54,7 +45,7 @@ impl Render for KeyboardShortcutsModal {
                                 .child(div().text_xs().text_color(rgb(TEXT_SECONDARY)).child(sc.label))
                                 .when(is_custom, |el| el.child(Badge::new("Custom").accent())),
                         )
-                        .child(Badge::new(binding_text).accent())
+                        .trailing(Kbd::new(binding_text))
                 })
                 .collect();
 

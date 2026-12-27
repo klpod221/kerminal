@@ -4,8 +4,8 @@
 use crate::state::{app_store, ActiveModal, ToastKind};
 use crate::theme::ui_tokens::*;
 use crate::ui::{
-    alert_box, confirm_delete_button, empty_state, form_field, icon, select_field,
-    AlertKind, Badge, Button, SelectOption, TextInput,
+    alert_box, confirm_delete_button, empty_state, form_field, select_field,
+    AlertKind, Badge, Button, SelectOption, TabItem, Tabs, TextInput,
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -504,27 +504,11 @@ impl Render for SyncManagerModal {
         let ent_ref = entity.clone();
 
         let tab_btn = |id: &'static str, label: &'static str, icon_name: &'static str, tab: SyncTab| {
-            let active = self.active_tab == tab;
             let ent = entity.clone();
-            div()
-                .id(id)
-                .px_3()
-                .py_1p5()
-                .rounded_lg()
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .text_xs()
-                .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
-                .bg(if active { rgb(BG_SECONDARY) } else { rgb(BG_PRIMARY) })
-                .text_color(if active { rgb(TEXT_PRIMARY) } else { rgb(TEXT_MUTED) })
-                .border_1()
-                .border_color(if active { rgb(BORDER_GRAY_700) } else { rgb(BG_PRIMARY) })
-                .hover(|s| s.text_color(rgb(TEXT_PRIMARY)))
-                .child(icon(icon_name, 13.0, rgb(if active { BLUE_400 } else { TEXT_MUTED })))
-                .child(label)
-                .on_click(move |_, _, cx| {
+            TabItem::new(id, label)
+                .icon(icon_name)
+                .active(self.active_tab == tab)
+                .on_click(move |_, cx| {
                     ent.update(cx, |this, cx| {
                         this.active_tab = tab;
                         cx.notify();
@@ -537,25 +521,19 @@ impl Render for SyncManagerModal {
             .py_2p5()
             .border_b_1()
             .border_color(rgb(BORDER_GRAY_800))
-            .flex()
-            .items_center()
-            .justify_between()
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .child(tab_btn("sync-tab-dbs", "Databases", "database", SyncTab::Databases))
-                    .child(tab_btn("sync-tab-set", "Settings", "settings", SyncTab::Settings))
-                    .child(tab_btn("sync-tab-dev", "Devices", "laptop", SyncTab::Devices))
-                    .child(tab_btn("sync-tab-logs", "Logs & Conflicts", "history", SyncTab::Logs)),
-            )
-            .child(
-                Button::new("sync-refresh", if self.loading { "Loading..." } else { "Refresh" })
-                    .icon("refresh-cw")
-                    .on_click(move |_, cx| {
-                        ent_ref.update(cx, |this, cx| this.refresh_all(cx));
-                    }),
+                Tabs::pill()
+                    .item(tab_btn("sync-tab-dbs", "Databases", "database", SyncTab::Databases))
+                    .item(tab_btn("sync-tab-set", "Settings", "settings", SyncTab::Settings))
+                    .item(tab_btn("sync-tab-dev", "Devices", "laptop", SyncTab::Devices))
+                    .item(tab_btn("sync-tab-logs", "Logs & Conflicts", "history", SyncTab::Logs))
+                    .trailing(
+                        Button::new("sync-refresh", if self.loading { "Loading..." } else { "Refresh" })
+                            .icon("refresh-cw")
+                            .on_click(move |_, cx| {
+                                ent_ref.update(cx, |this, cx| this.refresh_all(cx));
+                            }),
+                    ),
             );
 
         let tab_content = match self.active_tab {

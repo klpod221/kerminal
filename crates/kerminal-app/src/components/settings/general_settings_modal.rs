@@ -2,11 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::app_store;
-use crate::theme::ui_tokens::*;
-use crate::ui::{icon, toggle_switch};
+use crate::ui::{divider, toggle_switch, Card, SectionHeader, SettingRow};
 use gpui::{
-    div, px, App, Context, FocusHandle, Focusable, FontWeight, IntoElement, ParentElement, Render,
-    Styled, Window,
+    div, App, Context, FocusHandle, Focusable, IntoElement, ParentElement, Render, Styled, Window,
 };
 
 pub struct GeneralSettingsModal {
@@ -51,74 +49,16 @@ impl Render for GeneralSettingsModal {
             .flex_col()
             .gap_4()
             .child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(icon("settings", 15.0, rgb(BLUE_400)))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(TEXT_PRIMARY))
-                                    .child("General"),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(TEXT_DIM))
-                            .child("Configure application lifecycle, system tray, and tab confirmation behavior."),
-                    ),
+                SectionHeader::new("General")
+                    .icon("settings")
+                    .description("Configure application lifecycle, system tray, and tab confirmation behavior."),
             )
             .child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .p_3p5()
-                    .rounded_lg()
-                    .bg(rgb(BG_SECONDARY))
-                    .border_1()
-                    .border_color(rgb(BORDER_GRAY_800))
-                    .flex()
-                    .flex_col()
-                    .gap_3()
+                Card::new()
                     .child(
-                        div()
-                            .w_full()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(TEXT_PRIMARY))
-                                            .child("Keep Running in Background (System Tray)"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(TEXT_DIM))
-                                            .child("Keep MCP Server, SSH tunnels, and sessions alive in the system tray when closing the window."),
-                                    ),
-                            )
-                            .child(toggle_switch(
+                        SettingRow::new("Keep Running in Background (System Tray)")
+                            .description("Keep MCP Server, SSH tunnels, and sessions alive in the system tray when closing the window.")
+                            .control(toggle_switch(
                                 "gen-toggle-bg",
                                 keep_bg,
                                 move |_, cx| {
@@ -128,36 +68,11 @@ impl Render for GeneralSettingsModal {
                                 },
                             )),
                     )
-                    .child(div().h(px(1.0)).w_full().bg(rgb(BORDER_GRAY_800)))
+                    .child(divider(cx))
                     .child(
-                        div()
-                            .w_full()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(TEXT_PRIMARY))
-                                            .child("Confirm Before Closing Active Tabs"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(TEXT_DIM))
-                                            .child("Prompt for confirmation before closing tabs with active running sessions."),
-                                    ),
-                            )
-                            .child(toggle_switch(
+                        SettingRow::new("Confirm Before Closing Active Tabs")
+                            .description("Prompt for confirmation before closing tabs with active running sessions.")
+                            .control(toggle_switch(
                                 "gen-toggle-confirm-close",
                                 confirm_close,
                                 move |_, cx| {
@@ -167,36 +82,11 @@ impl Render for GeneralSettingsModal {
                                 },
                             )),
                     )
-                    .child(div().h(px(1.0)).w_full().bg(rgb(BORDER_GRAY_800)))
+                    .child(divider(cx))
                     .child(
-                        div()
-                            .w_full()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(TEXT_PRIMARY))
-                                            .child("Show ~/.ssh/config Hosts"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(TEXT_DIM))
-                                            .child("Display hosts imported from ~/.ssh/config in the SSH Profiles drawer."),
-                                    ),
-                            )
-                            .child(toggle_switch(
+                        SettingRow::new("Show ~/.ssh/config Hosts")
+                            .description("Display hosts imported from ~/.ssh/config in the SSH Profiles drawer.")
+                            .control(toggle_switch(
                                 "gen-toggle-ssh-config",
                                 show_ssh_config,
                                 move |_, cx| {

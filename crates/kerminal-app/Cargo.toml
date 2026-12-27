@@ -15,7 +15,7 @@ kerminal-core = { path = "../kerminal-core" }
 kerminal-cli = { path = "../kerminal-cli" }
 kerminal-mcp = { path = "../kerminal-mcp" }
 kerminal-term = { path = "../kerminal-term" }
-klpod221-ui = { git = "https://github.com/klpod221/klpod221-ui", tag = "v0.1.0", features = ["full"] }
+klpod221-ui = { git = "https://github.com/klpod221/klpod221-ui", tag = "v0.2.0", features = ["full"] }
 gpui.workspace = true
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11", "font-kit"] }
 alacritty_terminal.workspace = true
