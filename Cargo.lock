@@ -3921,6 +3921,8 @@ dependencies = [
  "kerminal-core",
  "kerminal-mcp",
  "kerminal-term",
+ "klpod221-core",
+ "klpod221-gpui",
  "klpod221-ui",
  "libc",
  "log",
@@ -3929,14 +3931,9 @@ dependencies = [
  "parking_lot",
  "regex",
  "rfd",
- "rust-embed",
  "serde",
  "serde_json",
  "tokio",
- "tracing",
- "tracing-appender",
- "tracing-log",
- "tracing-subscriber",
  "tray-icon",
 ]
 
@@ -4085,12 +4082,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "klpod221-core"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c09ed7c5036bac43821fcbad9690cb1673a1239ff9c8f17c07ba89f1f663b525"
+dependencies = [
+ "dirs 5.0.1",
+ "tracing",
+ "tracing-appender",
+ "tracing-log",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "klpod221-gpui"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ec7655999f9469033020eb8e4f66d5e43a33310d3f5fa7427405c75fa69df257"
+dependencies = [
+ "async-channel",
+ "gpui",
+ "klpod221-ui",
+ "tokio",
+]
+
+[[package]]
 name = "klpod221-ui"
-version = "0.2.1"
-source = "git+https://github.com/klpod221/klpod221-ui?tag=v0.2.1#9fb43b66019f47f7af2961c7c3b8a0deee28bb52"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7fc7f2a95cb291b28fffeaea616def9c71db33fe0195e205bdee0bbd69270b17"
 dependencies = [
  "gpui",
  "parking_lot",
+ "rust-embed",
  "serde",
  "zeroize",
 ]

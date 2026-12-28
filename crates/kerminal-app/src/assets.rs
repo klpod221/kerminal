@@ -2,15 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use gpui::{AssetSource, Result, SharedString};
-use rust_embed::RustEmbed;
 use std::borrow::Cow;
 
-#[derive(RustEmbed)]
-#[folder = "assets"]
-#[include = "icons/*.svg"]
-struct EmbeddedIcons;
-
-/// Embedded official Lucide SVG icons & app logo served to GPUI (`svg().path(...)` / `img(...)`).
+/// Kerminal-specific assets (logo). Standard Lucide SVG icons are served by
+/// `klpod221_ui::UiKitAssets` via `CompositeAssetSource`.
 pub struct KerminalAssets;
 
 pub const LOGO_BYTES: &[u8] = include_bytes!("../assets/images/logo_250.png");
@@ -22,17 +17,13 @@ impl AssetSource for KerminalAssets {
         if path == "images/logo_250.png" {
             return Ok(Some(Cow::Borrowed(LOGO_BYTES)));
         }
-        Ok(EmbeddedIcons::get(path).map(|f| f.data))
+        Ok(None)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        let mut items: Vec<SharedString> = EmbeddedIcons::iter()
-            .filter(|p| p.starts_with(path))
-            .map(|p| SharedString::from(p.into_owned()))
-            .collect();
         if "images/logo_250.png".starts_with(path) {
-            items.push(SharedString::from("images/logo_250.png"));
+            return Ok(vec![SharedString::from("images/logo_250.png")]);
         }
-        Ok(items)
+        Ok(Vec::new())
     }
 }

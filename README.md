@@ -190,7 +190,7 @@ The compiled binary will be available at `target/release/kerminal`.
 Kerminal is organized as a Pure Rust Cargo Workspace under `crates/`:
 
 - **`crates/kerminal-core`**: Core business domain (PTY, SSH/`russh`, SFTP, multi-engine Database, Encryption, Sync, History, Saved Commands, Updater) without UI dependencies.
-- **`crates/kerminal-ui`**: Reusable GPUI UI kit and theme system (28 presets, `Modal`, `Drawer`, `Button`, `TextInput`, `Select`, `CodeEditor`, `ContextMenu`, `Toast`).
+- **`klpod221-kit` (`klpod221-core`, `klpod221-ui`, `klpod221-gpui`)**: Shared ecosystem crates from crates.io (logging, paths, bundled Lucide icons, `CompositeAssetSource`, `Modal`, `Drawer`, `Button`, `TextInput`, `Select`, `CodeEditor`, `ContextMenu`, `Toast`, `TokioRuntime`).
 - **`crates/kerminal-term`**: GPUI terminal renderer & emulation (`alacritty_terminal` session, `TerminalElement`, SGR/X10 mouse, URL links, inline image decoders, Kitty keyboard, OSC 133, session recorder).
 - **`crates/kerminal-mcp`**: Dual-mode MCP server (`stdio` and Streamable HTTP) for external AI coding agents.
 - **`crates/kerminal-cli`**: Unified CLI parser, IPC client (`kerminal ctl`), and headless CLI (`ssh`, `sftp`, `tunnel`, `cmd`, `sync` on Linux & macOS) without UI dependencies.

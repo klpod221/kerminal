@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::bridge::emitter::NativeEventEmitter;
-use crate::bridge::runtime::TokioRuntime;
+use klpod221_gpui::TokioRuntime;
 use crate::security::DangerousCommandPattern;
 use crate::shortcuts::{ShortcutAction, ShortcutRegistry};
 use crate::theme::{CustomTheme, ThemePalette};

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::bridge::runtime::TokioRuntime;
+use klpod221_gpui::TokioRuntime;
 use crate::security::{detect_dangerous_command, CommandLineBuffer};
 use crate::state::{app_store, PendingDangerousCommand, ToastKind};
 use crate::terminal::copy_mode::CopyModeState;

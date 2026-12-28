@@ -7,7 +7,6 @@ mod assets;
 mod bridge;
 mod components;
 mod ipc;
-mod logging;
 mod notifications;
 mod security;
 mod shortcuts;
@@ -19,7 +18,8 @@ pub use klpod221_ui::{theme, ui};
 mod workspace;
 
 use crate::bridge::emitter::{NativeEventEmitter, UiEvent};
-use crate::bridge::runtime::TokioRuntime;
+use klpod221_gpui::TokioRuntime;
+use klpod221_ui::{CompositeAssetSource, UiKitAssets};
 use crate::components::shell::AppShell;
 use crate::state::{app_store, AppStore, AppStoreHandle};
 use crate::tray::TrayAction;
@@ -217,7 +217,11 @@ fn main() {
         }
     }
 
-    let _log_guard = logging::init();
+    let _log_guard = klpod221_core::logging::init(&klpod221_core::logging::LogConfig::new(
+        "com.klpod221.kerminal",
+        "kerminal.log",
+        "warn,kerminal=info,kerminal_core=info,kerminal_mcp=info,kerminal_term=info,klpod221_ui=info",
+    ));
 
     let _instance_guard = if std::env::var_os("KERMINAL_ALLOW_MULTI_INSTANCE").is_some() {
         None
@@ -231,7 +235,7 @@ fn main() {
         }
     };
 
-    let tokio_rt = Arc::new(TokioRuntime::new().expect("Failed to initialize Tokio runtime"));
+    let tokio_rt = Arc::new(TokioRuntime::new("kerminal-tokio", 16).expect("Failed to initialize Tokio runtime"));
     kerminal_core::utils::set_runtime_handle(tokio_rt.handle());
     let app_state = Arc::new(
         tokio_rt
@@ -282,7 +286,7 @@ fn main() {
     let ipc_path_for_app = ipc_socket_path.clone();
 
     gpui_platform::application()
-        .with_assets(assets::KerminalAssets)
+        .with_assets(CompositeAssetSource::new(assets::KerminalAssets, UiKitAssets))
         .run(move |cx: &mut App| {
             if let Err(err) = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(
                 assets::FIRA_CODE_NERD_FONT,
