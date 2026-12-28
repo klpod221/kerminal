@@ -184,6 +184,13 @@ impl PanelManagerView {
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                                    if event.click_count >= 2 {
+                                        workspace_store(cx).update(cx, |w, cx| {
+                                            w.reset_split_ratios(&sid, cx);
+                                        });
+                                        cx.stop_propagation();
+                                        return;
+                                    }
                                     let extent = bounds_ref
                                         .borrow()
                                         .get(&sid)
@@ -253,7 +260,9 @@ impl PanelManagerView {
         };
 
         let panel_id = panel.id.clone();
+        let panel_id_right = panel.id.clone();
         let ws_click = ws.clone();
+        let ws_right = ws.clone();
         let hovered_edge = self
             .hovered_drop
             .as_ref()
@@ -277,6 +286,9 @@ impl PanelManagerView {
             })
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                 ws_click.update(cx, |w, cx| w.set_active_panel(&panel_id, cx));
+            })
+            .on_mouse_down(MouseButton::Right, move |_, _, cx| {
+                ws_right.update(cx, |w, cx| w.set_active_panel(&panel_id_right, cx));
             })
             .child(render_tab_bar(panel, is_active, panel_count, cx))
             .child(

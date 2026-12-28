@@ -185,7 +185,7 @@ impl AiAgentPanel {
                 .recv()
                 .await
                 .unwrap_or_else(|_| Err("Agent launch cancelled".to_string()));
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 let _ = this.update(cx, |panel, cx| {
                     panel.launching = false;
                     match res {
@@ -295,7 +295,7 @@ impl AiAgentPanel {
                 Err(_) => true,
             };
             if ended {
-                let _ = cx.update(|cx| {
+                cx.update(|cx| {
                     let _ = this.update(cx, |panel, cx| {
                         if panel.agent_terminal_id.as_deref() == Some(&tid_watch) {
                             panel.stop_agent(cx);

@@ -21,6 +21,14 @@ pub enum MouseEventKind {
     Motion,
 }
 
+/// Modifier key state attached to an encoded mouse event.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MouseModifiers {
+    pub shift: bool,
+    pub alt: bool,
+    pub ctrl: bool,
+}
+
 /// Encodes a mouse event into SGR (`1006`) or X10 (`1000`) escape sequences
 /// when the terminal has an active mouse reporting mode.
 pub fn encode_mouse_event(
@@ -28,9 +36,7 @@ pub fn encode_mouse_event(
     kind: MouseEventKind,
     col_1based: usize,
     row_1based: usize,
-    shift: bool,
-    alt: bool,
-    ctrl: bool,
+    mods: MouseModifiers,
     mode: TermMode,
 ) -> Option<String> {
     if !mode.intersects(TermMode::MOUSE_MODE) {
@@ -59,13 +65,13 @@ pub fn encode_mouse_event(
     if matches!(kind, MouseEventKind::Drag | MouseEventKind::Motion) {
         cb |= 32;
     }
-    if shift {
+    if mods.shift {
         cb |= 4;
     }
-    if alt {
+    if mods.alt {
         cb |= 8;
     }
-    if ctrl {
+    if mods.ctrl {
         cb |= 16;
     }
 
@@ -97,17 +103,9 @@ mod tests {
     #[test]
     fn encodes_sgr_mouse_press_and_release() {
         let mode = TermMode::MOUSE_REPORT_CLICK | TermMode::SGR_MOUSE;
+        let none = MouseModifiers::default();
         assert_eq!(
-            encode_mouse_event(
-                MouseButtonKind::Left,
-                MouseEventKind::Press,
-                10,
-                5,
-                false,
-                false,
-                false,
-                mode
-            ),
+            encode_mouse_event(MouseButtonKind::Left, MouseEventKind::Press, 10, 5, none, mode),
             Some("\x1b[<0;10;5M".to_string())
         );
         assert_eq!(
@@ -116,9 +114,7 @@ mod tests {
                 MouseEventKind::Release,
                 10,
                 5,
-                false,
-                false,
-                false,
+                none,
                 mode
             ),
             Some("\x1b[<0;10;5m".to_string())
@@ -128,15 +124,14 @@ mod tests {
     #[test]
     fn encodes_x10_wheel_and_ignores_motion_when_disabled() {
         let mode = TermMode::MOUSE_REPORT_CLICK;
+        let none = MouseModifiers::default();
         assert_eq!(
             encode_mouse_event(
                 MouseButtonKind::WheelUp,
                 MouseEventKind::Press,
                 1,
                 1,
-                false,
-                false,
-                false,
+                none,
                 mode
             ),
             Some("\x1b[M`!!".to_string())
@@ -147,9 +142,7 @@ mod tests {
                 MouseEventKind::Motion,
                 1,
                 1,
-                false,
-                false,
-                false,
+                none,
                 mode
             ),
             None
@@ -161,9 +154,7 @@ mod tests {
                 MouseEventKind::Press,
                 96,
                 10,
-                false,
-                false,
-                false,
+                none,
                 mode
             ),
             None

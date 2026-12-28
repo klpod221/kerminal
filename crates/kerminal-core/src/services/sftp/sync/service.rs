@@ -40,11 +40,10 @@ impl SyncService {
     /// Emit progress event
     async fn emit_progress(&self, event: SyncProgressEvent) {
         if let Some(ref em) = *self.emitter.read().await {
-            let percentage = if event.total > 0 {
-                ((event.processed * 100) / event.total).min(100) as u8
-            } else {
-                0
-            };
+            let percentage = (event.processed * 100)
+                .checked_div(event.total)
+                .map(|p| p.min(100) as u8)
+                .unwrap_or(0);
             em.emit_event(crate::events::CoreEvent::SyncProgress {
                 percentage,
                 message: format!("{}: {}", event.operation, event.current_item),

@@ -263,6 +263,33 @@ impl PanelLayout {
         }
     }
 
+    pub fn reset_split_ratios(&mut self, split_id: &str) -> bool {
+        match self {
+            Self::Panel(_) => false,
+            Self::Split {
+                id,
+                sizes,
+                children,
+                ..
+            } => {
+                if id == split_id && !sizes.is_empty() {
+                    let equal = 1.0_f32 / (sizes.len() as f32);
+                    for s in sizes.iter_mut() {
+                        *s = equal;
+                    }
+                    normalize_sizes(sizes);
+                    return true;
+                }
+                for child in children.iter_mut() {
+                    if child.reset_split_ratios(split_id) {
+                        return true;
+                    }
+                }
+                false
+            }
+        }
+    }
+
     pub fn reorder_tab(&mut self, panel_id: &str, from_idx: usize, to_idx: usize) -> bool {
         let Some(panel) = self.find_panel_mut(panel_id) else {
             return false;

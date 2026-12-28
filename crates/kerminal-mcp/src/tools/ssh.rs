@@ -316,7 +316,7 @@ pub async fn exec(ctx: &McpContext, args: Value) -> ToolCallResult {
                         truncated = true;
                     }
                 }
-                ChannelMsg::ExtendedData { data, ext } if ext == 1 => {
+                ChannelMsg::ExtendedData { data, ext: 1 } => {
                     let rem = max_bytes.saturating_sub(stderr.len());
                     if rem > 0 {
                         let take = rem.min(data.len());

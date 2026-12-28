@@ -90,7 +90,7 @@ pub async fn connect(
                     let _ = stdout.write_all(&data);
                     let _ = stdout.flush();
                 }
-                ChannelMsg::ExtendedData { data, ext } if ext == 1 => {
+                ChannelMsg::ExtendedData { data, ext: 1 } => {
                     let _ = stderr.write_all(&data);
                     let _ = stderr.flush();
                 }

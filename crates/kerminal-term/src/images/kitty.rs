@@ -188,7 +188,7 @@ impl KittyDecoder {
                 match (expected_rgb, cap_rgba) {
                     (Some(expected), Some(cap)) if raw.len() == expected => {
                         let mut rgba = Vec::with_capacity(cap);
-                        for px in raw.chunks_exact(3) {
+                        for px in raw.as_chunks::<3>().0 {
                             rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
                         }
                         rgba_to_render_image(w, h, rgba).map(|ri| (ri, w, h))

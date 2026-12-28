@@ -5,7 +5,7 @@ use crate::palette::StatusPalette;
 use crate::theme::{Theme, ThemeColors};
 use crate::ui::{icon, Badge};
 use gpui::{
-    div, img, linear_color_stop, linear_gradient, px, rgba, Context, FontWeight,
+    div, img, px, Context, FontWeight,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
     StatefulInteractiveElement, Styled, Window,
 };
@@ -61,11 +61,6 @@ impl Render for AboutModal {
         let theme = Theme::active(cx);
         let c = theme.colors;
         let p = StatusPalette::for_theme(&theme);
-        let card_grad_end = if theme.is_light {
-            c.bg_tertiary
-        } else {
-            rgba(0x18181bb3)
-        };
 
         div()
             .id("about-scroll")
@@ -145,11 +140,7 @@ impl Render for AboutModal {
                     .rounded_xl()
                     .border_1()
                     .border_color(c.border_subtle)
-                    .bg(linear_gradient(
-                        180.0,
-                        linear_color_stop(c.bg_tertiary, 0.0),
-                        linear_color_stop(card_grad_end, 1.0),
-                    ))
+                    .bg(c.bg_secondary)
                     .p_4()
                     .flex()
                     .flex_col()

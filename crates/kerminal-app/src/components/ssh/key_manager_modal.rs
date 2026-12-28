@@ -85,9 +85,7 @@ impl SshKeyManagerModal {
                 .ok()
                 .flatten();
 
-                let Some((name, path_str)) = picked else {
-                    return None;
-                };
+                let (name, path_str) = picked?;
                 let ks = app_state.ssh_key_service.lock().await;
                 Some(
                     ks.import_ssh_key_from_file(name, &path_str, None, None)

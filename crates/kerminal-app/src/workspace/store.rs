@@ -550,6 +550,14 @@ impl WorkspaceStore {
         }
     }
 
+    pub fn reset_split_ratios(&mut self, split_id: &str, cx: &mut Context<Self>) {
+        if let Some(layout) = self.layout.as_mut() {
+            if layout.reset_split_ratios(split_id) {
+                cx.notify();
+            }
+        }
+    }
+
     pub fn focus_adjacent_panel(&mut self, forward: bool, cx: &mut Context<Self>) {
         let Some(layout) = &self.layout else {
             return;

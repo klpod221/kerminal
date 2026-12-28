@@ -3,7 +3,7 @@
 
 use crate::state::{app_store, ToastKind};
 use crate::terminal::input::keystroke_to_escape;
-use crate::terminal::mouse::{encode_mouse_event, MouseButtonKind, MouseEventKind};
+use crate::terminal::mouse::{encode_mouse_event, MouseButtonKind, MouseEventKind, MouseModifiers};
 use crate::workspace::workspace_store;
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::TermMode;
@@ -179,9 +179,11 @@ impl TerminalView {
                     MouseEventKind::Press,
                     col + 1,
                     row + 1,
-                    event.modifiers.shift,
-                    event.modifiers.alt,
-                    event.modifiers.control,
+                    MouseModifiers {
+                        shift: event.modifiers.shift,
+                        alt: event.modifiers.alt,
+                        ctrl: event.modifiers.control,
+                    },
                     mode,
                 ) {
                     self.write_to_pty(seq);
@@ -192,7 +194,7 @@ impl TerminalView {
 
         match event.button {
             MouseButton::Left => {
-                if event.modifiers.control {
+                if event.modifiers.control || event.modifiers.platform {
                     if let Some((_, url)) = &self.hovered_link {
                         let _ = open::that(url);
                         return;
@@ -227,22 +229,49 @@ impl TerminalView {
                 let store_rec = app_store(cx);
 
                 let mut items = Vec::new();
-                if has_selection {
+                if let Some(url) = self
+                    .hovered_link
+                    .as_ref()
+                    .map(|(_, u)| u.clone())
+                    .or_else(|| self.session.find_wrapped_url_at(row, col).map(|(_, u)| u))
+                {
+                    let url_open = url.clone();
+                    let url_copy = url;
                     items.push(
+                        ContextMenuItem::new("term-open-link", "Open Link", move |_, _| {
+                            let _ = open::that(&url_open);
+                        })
+                        .icon("external-link"),
+                    );
+                    items.push(
+                        ContextMenuItem::new("term-copy-link", "Copy Link", move |_, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(url_copy.clone()));
+                        })
+                        .icon("copy"),
+                    );
+                }
+                if has_selection {
+                    let mut copy_item =
                         ContextMenuItem::new("term-copy", "Copy", move |_, cx| {
                             e_copy.update(cx, |v, cx| v.copy_selection_to_clipboard(cx));
                         })
                         .icon("copy")
-                        .shortcut("Ctrl+Shift+C"),
-                    );
+                        .shortcut("Ctrl+Shift+C");
+                    if !items.is_empty() {
+                        copy_item = copy_item.divider_before();
+                    }
+                    items.push(copy_item);
                 }
-                items.push(
+                let mut paste_item =
                     ContextMenuItem::new("term-paste", "Paste", move |_, cx| {
                         e_paste.update(cx, |v, cx| v.paste_from_clipboard(cx));
                     })
                     .icon("file-text")
-                    .shortcut("Ctrl+Shift+V"),
-                );
+                    .shortcut("Ctrl+Shift+V");
+                if !has_selection && !items.is_empty() {
+                    paste_item = paste_item.divider_before();
+                }
+                items.push(paste_item);
                 items.push(
                     ContextMenuItem::new("term-qs", "Quick Select", move |_, cx| {
                         e_qs.update(cx, |v, cx| v.open_quick_select(cx));
@@ -400,9 +429,11 @@ impl TerminalView {
                 kind,
                 col + 1,
                 row + 1,
-                event.modifiers.shift,
-                event.modifiers.alt,
-                event.modifiers.control,
+                MouseModifiers {
+                    shift: event.modifiers.shift,
+                    alt: event.modifiers.alt,
+                    ctrl: event.modifiers.control,
+                },
                 mode,
             ) {
                 self.write_to_pty(seq);
@@ -410,7 +441,7 @@ impl TerminalView {
             }
         }
 
-        let next_link = if event.modifiers.control {
+        let next_link = if event.modifiers.control || event.modifiers.platform {
             self.session.find_wrapped_url_at(row, col)
         } else {
             None
@@ -446,9 +477,11 @@ impl TerminalView {
                 MouseEventKind::Release,
                 col + 1,
                 row + 1,
-                event.modifiers.shift,
-                event.modifiers.alt,
-                event.modifiers.control,
+                MouseModifiers {
+                    shift: event.modifiers.shift,
+                    alt: event.modifiers.alt,
+                    ctrl: event.modifiers.control,
+                },
                 mode,
             ) {
                 self.write_to_pty(seq);
@@ -484,9 +517,11 @@ impl TerminalView {
                 MouseEventKind::Press,
                 col + 1,
                 row + 1,
-                event.modifiers.shift,
-                event.modifiers.alt,
-                event.modifiers.control,
+                MouseModifiers {
+                    shift: event.modifiers.shift,
+                    alt: event.modifiers.alt,
+                    ctrl: event.modifiers.control,
+                },
                 mode,
             ) {
                 self.write_to_pty(seq);

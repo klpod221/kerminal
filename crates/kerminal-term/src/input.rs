@@ -187,9 +187,7 @@ fn encode_kitty_key(
         }
     };
 
-    if has_mod {
-        Some(format!("\x1b[{codepoint};{mod_param}u"))
-    } else if shift || alt || control {
+    if has_mod || shift || alt || control {
         Some(format!("\x1b[{codepoint};{mod_param}u"))
     } else {
         Some(format!("\x1b[{codepoint}u"))

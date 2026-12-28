@@ -69,7 +69,7 @@ impl McpSettingsModal {
             cx.background_executor()
                 .timer(std::time::Duration::from_secs(2))
                 .await;
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 let _ = this.update(cx, |m, cx| {
                     if is_token {
                         m.copied_token = false;
@@ -103,7 +103,7 @@ impl McpSettingsModal {
         let store = app_store(cx);
         cx.spawn(async move |this, cx| {
             let res = rx.recv().await.unwrap_or_else(|_| Err("Task aborted".into()));
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 let _ = this.update(cx, |m, cx| {
                     m.busy = false;
                     cx.notify();
@@ -158,7 +158,7 @@ impl McpSettingsModal {
         let store = app_store(cx);
         cx.spawn(async move |this, cx| {
             let res = rx.recv().await.unwrap_or_else(|_| Err("Task aborted".into()));
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 let _ = this.update(cx, |m, cx| {
                     m.busy = false;
                     cx.notify();
@@ -192,7 +192,7 @@ impl McpSettingsModal {
         let store = app_store(cx);
         cx.spawn(async move |this, cx| {
             let res = rx.recv().await.unwrap_or_else(|_| Err("Task aborted".into()));
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 let _ = this.update(cx, |m, cx| {
                     m.busy = false;
                     cx.notify();

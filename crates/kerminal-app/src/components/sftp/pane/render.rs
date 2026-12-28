@@ -77,7 +77,7 @@ impl SftpBrowserView {
                     .border_color(if pane.host_picker_open {
                         c.accent_border
                     } else {
-                        c.border_subtle.into()
+                        c.border_subtle
                     })
                     .flex()
                     .items_center()
@@ -1178,6 +1178,22 @@ impl SftpBrowserView {
                 .icon(icon_n),
             );
         }
+
+        let e_copy_name = entry.name.clone();
+        let e_copy_path = entry.path.clone();
+        items.push(
+            ContextMenuItem::new("sftp-ctx-copy-name", "Copy Name", move |_, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(e_copy_name.clone()));
+            })
+            .icon("copy")
+            .divider_before(),
+        );
+        items.push(
+            ContextMenuItem::new("sftp-ctx-copy-path", "Copy Path", move |_, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(e_copy_path.clone()));
+            })
+            .icon("copy"),
+        );
 
         let e_ren = entry.clone();
         let ent_ren = ent.clone();

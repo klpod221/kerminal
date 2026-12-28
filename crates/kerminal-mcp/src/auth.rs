@@ -104,8 +104,7 @@ pub fn validate_origin(origin: Option<&str>) -> bool {
     };
 
     let host_port = rest.split('/').next().unwrap_or("");
-    if host_port.starts_with("[::1]") {
-        let after = &host_port[5..];
+    if let Some(after) = host_port.strip_prefix("[::1]") {
         return after.is_empty() || after.starts_with(':');
     }
     let host = host_port.split(':').next().unwrap_or("");

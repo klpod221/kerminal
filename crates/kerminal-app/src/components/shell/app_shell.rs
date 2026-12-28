@@ -26,7 +26,7 @@ use crate::state::{app_store, ActiveDrawer, ActiveModal, ActiveView, AuthGateSta
 use crate::theme::Theme;
 use crate::ui::{
     context_menu_store, render_context_menu_overlay, render_toast_stack, ContextMenuStore,
-    ContextMenuStoreHandle,
+    ContextMenuStoreHandle, ResizeHandle,
 };
 use crate::workspace::{workspace_store, PanelManagerView};
 use gpui::prelude::FluentBuilder;
@@ -427,21 +427,12 @@ impl Render for AppShell {
             .when_some(agent_panel_view, |el, panel| {
                 let w = self.agent_panel_width;
                 el.child(
-                    div()
-                        .id("agent-sidecar-resizer")
-                        .w(px(4.0))
-                        .flex_shrink_0()
-                        .h_full()
-                        .bg(c.border_subtle)
-                        .hover(|s| s.bg(c.accent))
-                        .cursor_col_resize()
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                this.resizing_agent_panel = true;
-                                cx.stop_propagation();
-                            }),
-                        ),
+                    ResizeHandle::vertical("agent-sidecar-resizer")
+                        .active(self.resizing_agent_panel)
+                        .on_mouse_down(cx.listener(|this, _, _, cx| {
+                            this.resizing_agent_panel = true;
+                            cx.stop_propagation();
+                        })),
                 )
                 .child(
                     div()

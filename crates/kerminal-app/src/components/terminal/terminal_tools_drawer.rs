@@ -74,7 +74,7 @@ fn list_saved_files() -> Vec<RecordingEntry> {
             modified_ts,
         });
     }
-    entries.sort_by(|a, b| b.modified_ts.cmp(&a.modified_ts));
+    entries.sort_by_key(|a| std::cmp::Reverse(a.modified_ts));
     entries
 }
 

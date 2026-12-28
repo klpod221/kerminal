@@ -131,7 +131,7 @@ impl UpdaterModal {
                         });
                     }
                     UpdateEvent::Done(Ok(())) => {
-                        let _ = cx.update(|cx| cx.quit());
+                        cx.update(|cx| cx.quit());
                         break;
                     }
                     UpdateEvent::Done(Err(err)) => {

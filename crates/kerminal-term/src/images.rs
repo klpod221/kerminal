@@ -38,7 +38,7 @@ pub fn rgba_to_render_image(
     if rgba.len() != expected {
         return None;
     }
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
     let img = image::RgbaImage::from_raw(width, height, rgba)?;

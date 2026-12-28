@@ -181,6 +181,12 @@ impl SftpConnectionManager {
     }
 }
 
+impl Default for SftpConnectionManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Helper function to establish SSH connection and SFTP subsystem
 pub async fn establish_sftp_connection(
     profile: &SSHProfile,

@@ -347,7 +347,7 @@ impl AiAgentPanel {
                     .find(|(p, _)| *p == provider)
                     .is_some_and(|(_, ok)| *ok);
                 if is_now_ready {
-                    let _ = cx.update(|cx| {
+                    cx.update(|cx| {
                         let _ = this.update(cx, |panel, cx| {
                             panel.installed = probed;
                             panel.installing = None;
@@ -366,7 +366,7 @@ impl AiAgentPanel {
                     return;
                 }
             }
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 let _ = this.update(cx, |panel, cx| {
                     if panel.installing == Some(provider) {
                         panel.installing = None;

@@ -301,12 +301,11 @@ impl CommandLineBuffer {
                     }
                     return Some(trimmed);
                 }
-                c if !c.is_control() => {
-                    if self.char_count < MAX_BUFFER_CHARS {
+                c if !c.is_control()
+                    && self.char_count < MAX_BUFFER_CHARS => {
                         self.buf.push(c);
                         self.char_count += 1;
                     }
-                }
                 _ => {}
             }
         }

@@ -49,7 +49,7 @@ pub struct TerminalView {
     pub(super) cursor_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
     pub(super) grid_metrics: Arc<Mutex<GridMetrics>>,
     pub(super) is_selecting: bool,
-    pub(super) hovered_link: Option<(Vec<(usize, usize, usize)>, String)>,
+    pub(super) hovered_link: Option<crate::terminal::session::HoveredLink>,
     pub(super) line_buffer: CommandLineBuffer,
     pub(super) write_tx: async_channel::Sender<(Vec<String>, String)>,
     pub(super) copy_mode: CopyModeState,

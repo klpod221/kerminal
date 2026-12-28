@@ -69,7 +69,7 @@ impl BackupRestoreModal {
                             .background_executor()
                             .spawn(async move { std::fs::write(&path, content) })
                             .await;
-                        let _ = store.update(cx, |s, cx| match write_res {
+                        store.update(cx, |s, cx| match write_res {
                             Ok(()) => s.push_toast(
                                 ToastKind::Success,
                                 format!("Backup exported to {path_disp}"),
@@ -84,12 +84,12 @@ impl BackupRestoreModal {
                     }
                 }
                 Ok(Err(e)) => {
-                    let _ = store.update(cx, |s, cx| {
+                    store.update(cx, |s, cx| {
                         s.push_toast(ToastKind::Error, format!("Export failed: {e}"), cx);
                     });
                 }
                 Err(e) => {
-                    let _ = store.update(cx, |s, cx| {
+                    store.update(cx, |s, cx| {
                         s.push_toast(ToastKind::Error, format!("Export task error: {e}"), cx);
                     });
                 }

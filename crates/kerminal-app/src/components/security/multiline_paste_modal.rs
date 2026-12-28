@@ -17,10 +17,9 @@ const MAX_PREVIEW_BYTES: usize = 16 * 1024;
 fn build_preview(text: &str) -> (String, usize, bool) {
     let total_lines = text.lines().count().max(1);
     let mut preview = String::new();
-    let mut lines_taken = 0usize;
     let mut truncated = false;
 
-    for line in text.lines() {
+    for (lines_taken, line) in text.lines().enumerate() {
         if lines_taken >= MAX_PREVIEW_LINES || preview.len() + line.len() + 1 > MAX_PREVIEW_BYTES {
             truncated = true;
             break;
@@ -29,7 +28,6 @@ fn build_preview(text: &str) -> (String, usize, bool) {
             preview.push('\n');
         }
         preview.push_str(line);
-        lines_taken += 1;
     }
 
     (preview, total_lines, truncated)

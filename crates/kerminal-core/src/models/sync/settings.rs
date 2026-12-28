@@ -100,6 +100,12 @@ impl SyncSettings {
     }
 }
 
+impl Default for SyncSettings {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Request to update global sync settings
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

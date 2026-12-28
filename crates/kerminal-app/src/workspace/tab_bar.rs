@@ -10,9 +10,8 @@ use crate::workspace::layout::{BroadcastScope, Panel, SplitDirection, TabStatus}
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    div, linear_color_stop, linear_gradient, px, App, AppContext, Context,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, Window,
+    div, px, App, AppContext, Context, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 use menus::{open_add_tab_menu, open_tab_context_menu};
 pub(crate) use menus::open_broadcast_scope_menu;
@@ -131,14 +130,11 @@ pub fn render_tab_bar(
         .bg(c.bg_primary)
         .border_b_1()
         .border_color(c.border_subtle)
-        .when(is_active, |el| {
-            el.bg(linear_gradient(
-                90.0,
-                linear_color_stop(gpui::rgba(0x1e3a8a33), 0.0),
-                linear_color_stop(gpui::rgba(0x1e3a8a00), 1.0),
-            ))
-        })
-        .child(
+        .when(is_active, |el| el.bg(c.bg_secondary))
+        .child({
+            let ws_dbl = ws.clone();
+            let pid_dbl = panel_id.clone();
+            let def_prof_dbl = default_profile.clone();
             div()
                 .id(SharedString::from(format!("tabs-scroll-{}", panel.id)))
                 .flex_1()
@@ -147,6 +143,14 @@ pub fn render_tab_bar(
                 .flex()
                 .items_center()
                 .overflow_x_scroll()
+                .on_mouse_down(MouseButton::Left, move |ev, _, cx| {
+                    if ev.click_count >= 2 {
+                        ws_dbl.update(cx, |w, cx| {
+                            w.add_tab(Some(pid_dbl.clone()), def_prof_dbl.clone(), cx)
+                        });
+                        cx.stop_propagation();
+                    }
+                })
                 .children(panel.tabs.iter().enumerate().map(|(tab_idx, tab)| {
                     let is_tab_active = active_tab_id.as_deref() == Some(&tab.id);
                     let is_tab_recording = ws_read.is_tab_recording(&tab.id, cx);
@@ -204,8 +208,8 @@ pub fn render_tab_bar(
                             })
                         })
                         .when_some(
-                            tab.color.as_deref().and_then(parse_hex_rgb),
-                            |el, color_u32| {
+                            custom_color,
+                            |el, color| {
                                 el.child(
                                     div()
                                         .absolute()
@@ -213,7 +217,7 @@ pub fn render_tab_bar(
                                         .left_0()
                                         .right_0()
                                         .h(px(1.0))
-                                        .bg(gpui::rgb(color_u32)),
+                                        .bg(gpui::rgb(color)),
                                 )
                             },
                         )
@@ -384,8 +388,8 @@ pub fn render_tab_bar(
                             open_add_tab_menu(event.position, &pid_menu, &profiles, cx);
                             cx.stop_propagation();
                         })
-                }),
-        )
+                })
+            })
         .child(
             div()
                 .flex()
@@ -448,12 +452,4 @@ pub fn render_tab_bar(
                     )
                 }),
         )
-}
-
-fn parse_hex_rgb(s: &str) -> Option<u32> {
-    let hex = s.trim().strip_prefix('#').unwrap_or(s.trim());
-    if hex.len() != 6 || !hex.is_ascii() {
-        return None;
-    }
-    u32::from_str_radix(hex, 16).ok()
 }

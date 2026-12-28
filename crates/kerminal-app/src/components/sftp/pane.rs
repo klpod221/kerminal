@@ -278,7 +278,7 @@ impl SftpBrowserView {
         let pane_border = if is_active {
             c.accent_border
         } else {
-            c.border_subtle.into()
+            c.border_subtle
         };
 
         div()

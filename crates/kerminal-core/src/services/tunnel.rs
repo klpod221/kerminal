@@ -237,10 +237,11 @@ impl TunnelService {
             );
         }
 
-        let tunnel = match {
+        let tunnel_res = {
             let db_service = self.database_service.lock().await;
             db_service.get_ssh_tunnel(&tunnel_id).await
-        } {
+        };
+        let tunnel = match tunnel_res {
             Ok(t) => t,
             Err(e) => {
                 self.remove_if_run_id(&tunnel_id, run_id).await;
@@ -248,10 +249,11 @@ impl TunnelService {
             }
         };
 
-        let profile = match {
+        let profile_res = {
             let db_service = self.database_service.lock().await;
             db_service.get_ssh_profile(&tunnel.profile_id).await
-        } {
+        };
+        let profile = match profile_res {
             Ok(p) => p,
             Err(e) => {
                 self.remove_if_run_id(&tunnel_id, run_id).await;

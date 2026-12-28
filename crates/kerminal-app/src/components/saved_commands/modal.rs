@@ -152,7 +152,7 @@ impl SavedCommandModal {
             let Ok(res) = rx.recv().await else {
                 return;
             };
-            let _ = cx.update(|cx| match res {
+            cx.update(|cx| match res {
                 Ok(()) => {
                     app_store(cx).update(cx, |s, cx| {
                         s.push_toast(ToastKind::Success, "Saved command updated", cx);
@@ -370,7 +370,7 @@ impl SavedCommandGroupModal {
             let Ok(res) = rx.recv().await else {
                 return;
             };
-            let _ = cx.update(|cx| match res {
+            cx.update(|cx| match res {
                 Ok(()) => {
                     app_store(cx).update(cx, |s, cx| {
                         s.push_toast(ToastKind::Success, "Command group saved", cx);

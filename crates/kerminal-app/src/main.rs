@@ -314,7 +314,7 @@ fn main() {
                     }
                     shutdown_services(cx, &shutdown_state, &shutdown_mcp, &shutdown_ipc, &shutdown_rt);
                     cx.spawn(async move |cx| {
-                        let _ = cx.update(|cx| cx.quit());
+                        cx.update(|cx| cx.quit());
                     })
                     .detach();
                 }
@@ -361,7 +361,7 @@ fn main() {
             let tray_rt = rt_for_app.clone();
             cx.spawn(async move |cx| {
                 while let Ok(action) = tray_rx.recv().await {
-                    let _ = cx.update(|cx| match action {
+                    cx.update(|cx| match action {
                         TrayAction::Show => {
                             if cx.windows().is_empty() {
                                 open_main_window(cx);
@@ -386,7 +386,7 @@ fn main() {
             let (open_win_tx, open_win_rx) = async_channel::unbounded::<()>();
             cx.spawn(async move |cx| {
                 while open_win_rx.recv().await.is_ok() {
-                    let _ = cx.update(|cx| open_main_window(cx));
+                    cx.update(open_main_window);
                 }
             })
             .detach();

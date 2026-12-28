@@ -22,6 +22,9 @@ use std::sync::Arc;
 /// that must be written back to the PTY/SSH stream.
 pub type PtyWriteCallback = Arc<dyn Fn(String) + Send + Sync>;
 
+/// Highlighted wrapped URL spans and the full joined URL string.
+pub type HoveredLink = (Vec<(usize, usize, usize)>, String);
+
 /// Terminal grid dimensions passed to `alacritty_terminal::Term`.
 #[derive(Debug, Clone, Copy)]
 pub struct TermSize {
@@ -630,7 +633,7 @@ impl TerminalSession {
         &self,
         viewport_row: usize,
         viewport_col: usize,
-    ) -> Option<(Vec<(usize, usize, usize)>, String)> {
+    ) -> Option<HoveredLink> {
         let term = self.term.lock();
         let screen_lines = term.screen_lines();
         let cols = term.columns();
