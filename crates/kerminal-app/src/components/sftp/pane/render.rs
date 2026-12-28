@@ -145,7 +145,6 @@ impl SftpBrowserView {
     pub(super) fn render_path_row(&self, side: PaneSide, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::active(cx);
         let c = theme.colors;
-        let p = StatusPalette::for_theme(&theme);
         let entity = cx.entity().clone();
         let pane = self.pane(side);
         let prefix = side.prefix();
@@ -710,7 +709,6 @@ impl SftpBrowserView {
     pub(super) fn render_history_dropdown(&self, side: PaneSide, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::active(cx);
         let c = theme.colors;
-        let p = StatusPalette::for_theme(&theme);
         let entity = cx.entity().clone();
         let prefix = side.prefix();
         let history = self.pane(side).path_history.clone();
@@ -781,7 +779,6 @@ impl SftpBrowserView {
     ) -> impl IntoElement {
         let theme = Theme::active(cx);
         let c = theme.colors;
-        let p = StatusPalette::for_theme(&theme);
         let prefix = side.prefix();
         let ent_all = cx.entity().clone();
         let visible_paths: Vec<String> = visible_entries.iter().map(|e| e.path.clone()).collect();
@@ -878,7 +875,6 @@ impl SftpBrowserView {
     pub(super) fn render_parent_row(&self, side: PaneSide, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::active(cx);
         let c = theme.colors;
-        let p = StatusPalette::for_theme(&theme);
         let prefix = side.prefix();
         let ent = cx.entity().clone();
         div()
@@ -947,7 +943,6 @@ impl SftpBrowserView {
     ) -> impl IntoElement {
         let theme = Theme::active(cx);
         let c = theme.colors;
-        let p = StatusPalette::for_theme(&theme);
         let prefix = side.prefix();
         let selected_set = &self.pane(side).selected;
         let is_selected = selected_set.contains(&entry.path);
