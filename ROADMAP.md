@@ -70,6 +70,7 @@ Extending Kerminal for modern AI-assisted workflows and everyday server operatio
 - [ ] **ZMODEM (`rz` / `sz`)**: Upload and download files directly inside SSH sessions
 - [ ] **Lightweight SSH Server Monitor**: Compact sidebar/drawer panel for CPU, memory, disk usage, and running processes
 - [ ] **Optional Git-backed encrypted config sync**: Complement existing MySQL, PostgreSQL, and MongoDB sync providers
+- [ ] **Shared `klpod221-vault` crypto primitives**: Reuse shared AES-256-GCM / Argon2 / OS keychain primitives from `klpod221-kit` while preserving 100% backwards compatibility with existing encrypted Kerminal vaults
 
 ---
 
