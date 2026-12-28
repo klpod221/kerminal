@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{Button, Modal, TextInput, TextInputAction};
 use crate::workspace::workspace_store;
 use gpui::{
@@ -64,6 +64,8 @@ impl Focusable for SshConfigPasswordModal {
 
 impl Render for SshConfigPasswordModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let host_label = app_store(cx)
             .read(cx)
             .pending_ssh_config_host
@@ -80,7 +82,7 @@ impl Render for SshConfigPasswordModal {
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(TEXT_MUTED))
+                    .text_color(c.text_muted)
                     .child(format!("Enter password for {host_label}")),
             )
             .child(self.password_input.clone());

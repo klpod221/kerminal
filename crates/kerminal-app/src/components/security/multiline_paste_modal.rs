@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::app_store;
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{icon, Badge, Button, Modal};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -55,6 +56,9 @@ impl Focusable for MultilinePasteModal {
 
 impl Render for MultilinePasteModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let store = app_store(cx);
         let Some(pending) = store.read(cx).pending_multiline_paste.clone() else {
             return div().into_any_element();
@@ -79,11 +83,11 @@ impl Render for MultilinePasteModal {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(icon("file-text", 14.0, rgb(AMBER_TEXT)))
+                            .child(icon("file-text", 14.0, p.amber_text))
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_SECONDARY))
+                                    .text_color(c.text_secondary)
                                     .child("Review multi-line content before pasting into the terminal."),
                             ),
                     )
@@ -94,16 +98,16 @@ impl Render for MultilinePasteModal {
                     div()
                         .rounded_md()
                         .border_1()
-                        .border_color(rgba(0xf59e0b44))
-                        .bg(rgba(0xf59e0b14))
+                        .border_color(gpui::rgba(0xf59e0b44))
+                        .bg(gpui::rgba(0xf59e0b14))
                         .px_2p5()
                         .py_1p5()
                         .flex()
                         .items_center()
                         .gap_2()
                         .text_xs()
-                        .text_color(rgb(0xfbbf24))
-                        .child(icon("radio", 13.0, rgb(0xfbbf24)))
+                        .text_color(gpui::rgb(0xfbbf24))
+                        .child(icon("radio", 13.0, gpui::rgb(0xfbbf24)))
                         .child(format!(
                             "Broadcast active: this paste will be sent to {target_count} terminals."
                         )),
@@ -117,18 +121,18 @@ impl Render for MultilinePasteModal {
                     .overflow_y_scroll()
                     .rounded_md()
                     .border_1()
-                    .border_color(rgb(BORDER_GRAY_800))
-                    .bg(rgb(BG_PRIMARY))
+                    .border_color(c.border_subtle)
+                    .bg(c.bg_primary)
                     .p_2p5()
                     .text_xs()
-                    .text_color(rgb(TEXT_PRIMARY))
+                    .text_color(c.text_primary)
                     .child(preview),
             )
             .when(truncated, |el| {
                 el.child(
                     div()
                         .text_xs()
-                        .text_color(rgb(TEXT_DIM))
+                        .text_color(c.text_dim)
                         .child(format!(
                             "Preview truncated (showing first {MAX_PREVIEW_LINES} lines / 16 KB)."
                         )),

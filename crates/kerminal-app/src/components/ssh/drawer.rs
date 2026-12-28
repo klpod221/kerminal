@@ -16,7 +16,7 @@ use kerminal_core::models::ssh::{
 use kerminal_core::services::ssh_config_parser::parse_ssh_config;
 use std::collections::HashSet;
 
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 
 /// Left slide-over drawer for SSH Profiles, Groups, and `~/.ssh/config` hosts.
 pub struct SshProfileDrawer {
@@ -238,6 +238,8 @@ impl Focusable for SshProfileDrawer {
 
 impl Render for SshProfileDrawer {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let query = self.search_input.read(cx).value().trim().to_lowercase();
         let matches_profile = |p: &SSHProfile| {
             query.is_empty()
@@ -276,7 +278,7 @@ impl Render for SshProfileDrawer {
                             .px_2()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT_DIM))
+                            .text_color(c.text_dim)
                             .child("Profiles"),
                     )
                     .children(
@@ -318,7 +320,7 @@ impl Render for SshProfileDrawer {
                             div()
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(TEXT_DIM))
+                                .text_color(c.text_dim)
                                 .child("From ~/.ssh/config"),
                         )
                         .child(
@@ -327,7 +329,7 @@ impl Render for SshProfileDrawer {
                                 .p_1()
                                 .rounded_md()
                                 .cursor_pointer()
-                                .hover(|s| s.bg(rgb(BG_TERTIARY)))
+                                .hover(|s| s.bg(c.bg_tertiary))
                                 .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                     app_store(cx).update(cx, |s, cx| {
                                         s.set_show_ssh_config_hosts(!show_ssh_config, cx);
@@ -336,7 +338,7 @@ impl Render for SshProfileDrawer {
                                 .child(icon(
                                     if show_ssh_config { "eye" } else { "eye-off" },
                                     13.0,
-                                    rgb(TEXT_DIM),
+                                    c.text_dim,
                                 )),
                         ),
                 );

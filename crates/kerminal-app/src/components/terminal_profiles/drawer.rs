@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::app_store;
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{
     confirm_delete_button, empty_state, icon, parse_hex_color, Badge, Button, Drawer,
     DrawerPosition, TextInput, TextInputAction,
@@ -73,6 +74,9 @@ impl Focusable for TerminalProfileDrawer {
 
 impl Render for TerminalProfileDrawer {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let profiles = self.filtered_profiles(cx);
         let all_empty = workspace_store(cx).read(cx).profiles.is_empty();
         let query = self.search_input.read(cx).value().trim().to_string();
@@ -102,9 +106,9 @@ impl Render for TerminalProfileDrawer {
                 .m_4()
                 .rounded_md()
                 .border_1()
-                .border_color(rgb(BORDER_GRAY_700))
+                .border_color(c.border_strong)
                 .text_xs()
-                .text_color(rgb(TEXT_MUTED))
+                .text_color(c.text_muted)
                 .child(format!("No profiles found matching \"{query}\""))
                 .into_any_element()
         } else {
@@ -118,7 +122,8 @@ impl Render for TerminalProfileDrawer {
                         .color
                         .as_deref()
                         .and_then(parse_hex_color)
-                        .unwrap_or(BLUE_400);
+                        .map(gpui::rgb)
+                        .unwrap_or(c.accent);
                     let prof_launch = prof.clone();
                     let prof_id_star = prof.id.clone();
                     let is_def = prof.is_default;
@@ -131,10 +136,10 @@ impl Render for TerminalProfileDrawer {
                         .id(SharedString::from(format!("prof-item-{}", prof.id)))
                         .p_2p5()
                         .rounded_md()
-                        .bg(rgb(BG_TERTIARY))
+                        .bg(c.bg_tertiary)
                         .border_1()
-                        .border_color(rgb(BORDER_GRAY_800))
-                        .hover(|s| s.border_color(rgba(BORDER_ACCENT_HOVER_RGBA)))
+                        .border_color(c.border_subtle)
+                        .hover(|s| s.border_color(c.accent_border))
                         .cursor_pointer()
                         .flex()
                         .items_center()
@@ -152,7 +157,7 @@ impl Render for TerminalProfileDrawer {
                                 .items_center()
                                 .gap_2p5()
                                 .min_w_0()
-                                .child(icon("terminal", 14.0, rgb(dot_color)))
+                                .child(icon("terminal", 14.0, dot_color))
                                 .child(
                                     div()
                                         .flex()
@@ -167,7 +172,7 @@ impl Render for TerminalProfileDrawer {
                                                     div()
                                                         .text_xs()
                                                         .font_weight(FontWeight::MEDIUM)
-                                                        .text_color(rgb(TEXT_PRIMARY))
+                                                        .text_color(c.text_primary)
                                                         .truncate()
                                                         .child(prof.name.clone()),
                                                 )
@@ -178,7 +183,7 @@ impl Render for TerminalProfileDrawer {
                                         .child(
                                             div()
                                                 .text_xs()
-                                                .text_color(rgb(TEXT_DIM))
+                                                .text_color(c.text_dim)
                                                 .truncate()
                                                 .child(prof.shell.clone()),
                                         ),
@@ -194,14 +199,14 @@ impl Render for TerminalProfileDrawer {
                                         .id(SharedString::from(format!("prof-star-{}", prof.id)))
                                         .p_1()
                                         .rounded_sm()
-                                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                        .hover(|s| s.bg(c.surface_hover))
                                         .child(icon(
                                             if is_def { "star" } else { "star-off" },
                                             13.0,
                                             if is_def {
-                                                rgb(AMBER_TEXT)
+                                                p.amber_text
                                             } else {
-                                                rgb(TEXT_DIM)
+                                                c.text_dim
                                             },
                                         ))
                                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
@@ -216,8 +221,8 @@ impl Render for TerminalProfileDrawer {
                                         .id(SharedString::from(format!("prof-edit-{}", prof.id)))
                                         .p_1()
                                         .rounded_sm()
-                                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
-                                        .child(icon("pencil", 13.0, rgb(TEXT_MUTED)))
+                                        .hover(|s| s.bg(c.surface_hover))
+                                        .child(icon("pencil", 13.0, c.text_muted))
                                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                             app_store(cx).update(cx, |s, cx| {
                                                 s.open_terminal_profile_editor(

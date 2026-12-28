@@ -23,7 +23,7 @@ use crate::components::terminal::{HistorySearchModal, SshHostKeyModal, TerminalT
 use crate::components::terminal_profiles::{TerminalProfileDrawer, TerminalProfileModal};
 use crate::components::tunnels::{TunnelListModal, TunnelModal};
 use crate::state::{app_store, ActiveDrawer, ActiveModal, ActiveView, AuthGateState};
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{
     context_menu_store, render_context_menu_overlay, render_toast_stack, ContextMenuStore,
     ContextMenuStoreHandle,
@@ -338,6 +338,8 @@ impl Focusable for AppShell {
 
 impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         if let Some(focus_handle) = self.pending_focus.take() {
             window.focus(&focus_handle, cx);
         }
@@ -357,9 +359,13 @@ impl Render for AppShell {
             gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight
         );
         let ui_colors = crate::theme::UiThemeColors::for_mode(appearance_mode, system_is_light);
-        // Kept until remaining `ui_tokens::rgb` call sites migrate to `Theme::active(cx)`.
-        #[allow(deprecated)]
-        crate::theme::ui_tokens::set_light_theme(ui_colors.is_light);
+        if crate::theme::Theme::active(cx).is_light != ui_colors.is_light {
+            klpod221_gpui::apply_theme(
+                cx,
+                ui_colors.is_light,
+                crate::palette::DEFAULT_ACCENT_HEX,
+            );
+        }
 
         let agent_panel_view = if agent_panel_open {
             self.agent_panel.clone()
@@ -390,9 +396,9 @@ impl Render for AppShell {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .bg(rgb(BG_PRIMARY))
+                        .bg(c.bg_primary)
                         .text_sm()
-                        .text_color(rgb(TEXT_MUTED))
+                        .text_color(c.text_muted)
                         .child("Loading SFTP Browser...")
                 }
             }
@@ -426,8 +432,8 @@ impl Render for AppShell {
                         .w(px(4.0))
                         .flex_shrink_0()
                         .h_full()
-                        .bg(rgb(BORDER_GRAY_800))
-                        .hover(|s| s.bg(rgb(ACCENT_BLUE)))
+                        .bg(c.border_subtle)
+                        .hover(|s| s.bg(c.accent))
                         .cursor_col_resize()
                         .on_mouse_down(
                             gpui::MouseButton::Left,
@@ -454,7 +460,7 @@ impl Render for AppShell {
             .flex_col()
             .size_full()
             .font_family(self.ui_font.clone())
-            .bg(rgb(BG_PRIMARY))
+            .bg(c.bg_primary)
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_global_key_down))
             .when(unlocked, |el| {

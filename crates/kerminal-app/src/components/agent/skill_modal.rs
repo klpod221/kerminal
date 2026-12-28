@@ -5,7 +5,8 @@
 
 use super::skill::{skill_markdown, system_prompt_text, KERMINAL_CTL_SKILL_VERSION};
 use crate::state::{app_store, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{Button, Modal};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -42,6 +43,9 @@ impl Focusable for AgentSkillModal {
 
 impl Render for AgentSkillModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let is_skill = self.format == GuideFormat::Skill;
         let content = if is_skill {
             skill_markdown()
@@ -80,9 +84,9 @@ impl Render for AgentSkillModal {
                             .items_center()
                             .p_0p5()
                             .rounded_md()
-                            .bg(rgb(BG_SECONDARY))
+                            .bg(c.bg_secondary)
                             .border_1()
-                            .border_color(rgb(BORDER_GRAY_800))
+                            .border_color(c.border_subtle)
                             .child(
                                 div()
                                     .id("agent-guide-tab-skill")
@@ -91,17 +95,17 @@ impl Render for AgentSkillModal {
                                     .rounded_sm()
                                     .cursor_pointer()
                                     .bg(if is_skill {
-                                        rgb(BG_TERTIARY)
+                                        c.bg_tertiary
                                     } else {
-                                        rgb(BG_SECONDARY)
+                                        c.bg_secondary
                                     })
                                     .text_xs()
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(if is_skill {
-                                        TEXT_PRIMARY
+                                    .text_color(if is_skill {
+                                        c.text_primary
                                     } else {
-                                        TEXT_DIM
-                                    }))
+                                        c.text_dim
+                                    })
                                     .child("SKILL.md (Skill Format)")
                                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                         ent_tab_skill.update(cx, |this, cx| {
@@ -119,17 +123,17 @@ impl Render for AgentSkillModal {
                                     .rounded_sm()
                                     .cursor_pointer()
                                     .bg(if !is_skill {
-                                        rgb(BG_TERTIARY)
+                                        c.bg_tertiary
                                     } else {
-                                        rgb(BG_SECONDARY)
+                                        c.bg_secondary
                                     })
                                     .text_xs()
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(if !is_skill {
-                                        TEXT_PRIMARY
+                                    .text_color(if !is_skill {
+                                        c.text_primary
                                     } else {
-                                        TEXT_DIM
-                                    }))
+                                        c.text_dim
+                                    })
                                     .child("System Prompt (Prompt Format)")
                                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                         ent_tab_prompt.update(cx, |this, cx| {
@@ -145,18 +149,18 @@ impl Render for AgentSkillModal {
                             .px_2()
                             .py_0p5()
                             .rounded_full()
-                            .bg(rgb(BG_SECONDARY))
+                            .bg(c.bg_secondary)
                             .border_1()
-                            .border_color(rgb(BORDER_GRAY_800))
+                            .border_color(c.border_subtle)
                             .text_xs()
-                            .text_color(rgb(SUCCESS_TEXT))
+                            .text_color(p.success_text)
                             .child(format!("v{KERMINAL_CTL_SKILL_VERSION}")),
                     ),
             )
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(TEXT_DIM))
+                    .text_color(c.text_dim)
                     .when(is_skill, |el| {
                         el.child("Save as `kerminal-ctl/SKILL.md` in your AI CLI's skills folder.")
                     })
@@ -171,12 +175,12 @@ impl Render for AgentSkillModal {
                     .min_h_0()
                     .p_3()
                     .rounded_md()
-                    .bg(rgb(BG_SECONDARY))
+                    .bg(c.bg_secondary)
                     .border_1()
-                    .border_color(rgb(BORDER_GRAY_800))
+                    .border_color(c.border_subtle)
                     .overflow_y_scroll()
                     .text_xs()
-                    .text_color(rgb(TEXT_SECONDARY))
+                    .text_color(c.text_secondary)
                     .child(content),
             );
 

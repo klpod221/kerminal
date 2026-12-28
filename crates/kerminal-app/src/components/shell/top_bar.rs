@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ActiveDrawer, ActiveModal, ActiveView};
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{icon, Button};
 use crate::workspace::layout::BroadcastScope;
 use crate::workspace::tab_bar::{open_broadcast_scope_menu, DraggedTab};
@@ -23,9 +24,9 @@ fn nav_icon_btn(
 ) -> impl IntoElement {
     let store = app_store(cx);
     let icon_color = if active {
-        rgb(ui_colors.text_primary)
+        gpui::rgb(ui_colors.text_primary)
     } else {
-        rgb(ui_colors.text_muted)
+        gpui::rgb(ui_colors.text_muted)
     };
     div()
         .id(id)
@@ -36,11 +37,11 @@ fn nav_icon_btn(
         .justify_center()
         .cursor_pointer()
         .bg(if active {
-            rgb(ui_colors.surface_hover)
+            gpui::rgb(ui_colors.surface_hover)
         } else {
-            rgb(ui_colors.bg_primary)
+            gpui::rgb(ui_colors.bg_primary)
         })
-        .hover(|s| s.bg(rgb(ui_colors.surface_hover)))
+        .hover(|s| s.bg(gpui::rgb(ui_colors.surface_hover)))
         .child(icon(icon_name, 16.0, icon_color))
         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
             store.update(cx, |s, cx| s.set_active_view(target, cx));
@@ -63,6 +64,9 @@ fn modal_icon_btn(
 }
 
 pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl IntoElement {
+    let theme = Theme::active(cx);
+    let c = theme.colors;
+    let p = StatusPalette::for_theme(&theme);
     let store_entity = app_store(cx);
     let store = store_entity.read(cx);
     let active_view = store.active_view;
@@ -100,9 +104,9 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
         .flex()
         .items_center()
         .justify_between()
-        .bg(rgb(ui_colors.bg_primary))
+        .bg(gpui::rgb(ui_colors.bg_primary))
         .border_b_1()
-        .border_color(rgb(ui_colors.border_subtle))
+        .border_color(gpui::rgb(ui_colors.border_subtle))
         .on_drop::<DraggedTab>(|dragged, _, cx| {
             crate::workspace::detached_window::open_detached_tab_window(
                 &dragged.source_panel_id,
@@ -124,8 +128,8 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .bg(rgb(ui_colors.bg_primary))
-                        .hover(|s| s.bg(rgb(ui_colors.surface_hover)))
+                        .bg(gpui::rgb(ui_colors.bg_primary))
+                        .hover(|s| s.bg(gpui::rgb(ui_colors.surface_hover)))
                         .child(img("images/logo_250.png").size(px(16.0)))
                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                             store_dash.update(cx, |s, cx| s.set_active_view(ActiveView::Workspace, cx));
@@ -147,7 +151,7 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                     ui_colors,
                     cx,
                 ))
-                .child(div().w(px(1.0)).h(px(20.0)).bg(rgb(BORDER_GRAY_700)))
+                .child(div().w(px(1.0)).h(px(20.0)).bg(c.border_strong))
                 .child(
                     Button::icon_only("top-ssh-profiles", "server")
                         .active(active_drawer == ActiveDrawer::SshProfiles)
@@ -183,16 +187,16 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                             .px_3()
                             .py_1()
                             .rounded_md()
-                            .bg(rgba(BLUE_500_20))
+                            .bg(c.accent_bg)
                             .border_1()
-                            .border_color(rgba(BLUE_500_40))
+                            .border_color(c.accent_border)
                             .flex()
                             .items_center()
                             .gap_1p5()
-                            .drag_over::<DraggedTab>(|style, _, _, _| {
+                            .drag_over::<DraggedTab>(move |style, _, _, _| {
                                 style
-                                    .bg(rgba(BLUE_500_40))
-                                    .border_color(rgb(ACCENT_BLUE))
+                                    .bg(c.accent_border)
+                                    .border_color(c.accent)
                             })
                             .on_drop::<DraggedTab>(|dragged, _, cx| {
                                 crate::workspace::detached_window::open_detached_tab_window(
@@ -201,11 +205,11 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                                     cx,
                                 );
                             })
-                            .child(icon("maximize-2", 12.0, rgb(ACCENT_BLUE)))
+                            .child(icon("maximize-2", 12.0, c.accent))
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(ACCENT_BLUE))
+                                    .text_color(c.accent)
                                     .child("Drop here to Detach to New Window"),
                             ),
                     )
@@ -256,7 +260,7 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                             store_agent.update(cx, |s, cx| s.toggle_agent_panel(cx));
                         }),
                 )
-                .child(div().mx_1().w(px(1.0)).h(px(18.0)).bg(rgb(BORDER_GRAY_700)))
+                .child(div().mx_1().w(px(1.0)).h(px(18.0)).bg(c.border_strong))
                 .child(
                     div()
                         .id("top-broadcast")
@@ -264,13 +268,13 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                         .rounded_md()
                         .cursor_pointer()
                         .when(broadcast_enabled, |el| {
-                            el.bg(rgba(AMBER_BG)).border_1().border_color(rgba(AMBER_BORDER))
+                            el.bg(p.amber_bg).border_1().border_color(p.amber_border)
                         })
                         .hover(|s| {
                             s.bg(if broadcast_enabled {
-                                rgba(AMBER_BG_HOVER)
+                                p.amber_bg_hover
                             } else {
-                                rgb(BORDER_GRAY_800)
+                                c.border_subtle
                             })
                         })
                         .flex()
@@ -279,11 +283,11 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                         .child(icon(
                             "radio",
                             15.0,
-                            rgb(if broadcast_enabled {
-                                AMBER_TEXT
+                            if broadcast_enabled {
+                                p.amber_text
                             } else {
-                                TEXT_MUTED
-                            }),
+                                c.text_muted
+                            },
                         ))
                         .when(
                             broadcast_enabled && broadcast_scope == BroadcastScope::Selected,
@@ -291,7 +295,7 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                                 el.child(
                                     div()
                                         .text_xs()
-                                        .text_color(rgb(AMBER_TEXT))
+                                        .text_color(p.amber_text)
                                         .child(format!("{selected_bc_count}")),
                                 )
                             },
@@ -311,18 +315,18 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                         .rounded_md()
                         .cursor_pointer()
                         .when(is_recording, |el| {
-                            el.bg(rgba(DANGER_BG))
+                            el.bg(p.danger_bg)
                                 .border_1()
-                                .border_color(rgba(DANGER_BORDER))
+                                .border_color(p.danger_border)
                         })
                         .when(!is_recording && active_drawer == ActiveDrawer::TerminalTools, |el| {
-                            el.bg(rgb(BORDER_GRAY_800))
+                            el.bg(c.border_subtle)
                         })
                         .hover(|s| {
                             s.bg(if is_recording {
-                                rgba(DANGER_BG_HOVER)
+                                p.danger_bg_hover
                             } else {
-                                rgb(BORDER_GRAY_800)
+                                c.border_subtle
                             })
                         })
                         .flex()
@@ -331,19 +335,19 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                         .child(icon(
                             "video",
                             15.0,
-                            rgb(if is_recording {
-                                ROSE_TEXT
+                            if is_recording {
+                                p.rose_text
                             } else if active_drawer == ActiveDrawer::TerminalTools {
-                                TEXT_PRIMARY
+                                c.text_primary
                             } else {
-                                TEXT_MUTED
-                            }),
+                                c.text_muted
+                            },
                         ))
                         .when(is_recording, |el| {
                             el.child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(ROSE_TEXT))
+                                    .text_color(p.rose_text)
                                     .child(if rec_count == 1 {
                                         "REC".to_string()
                                     } else {
@@ -425,7 +429,7 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                         .p_1p5()
                         .rounded_md()
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(BORDER_GRAY_800)))
+                        .hover(|s| s.bg(c.border_subtle))
                         .child(icon(
                             if guard_enabled {
                                 "shield-check"
@@ -433,11 +437,11 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                                 "shield-alert"
                             },
                             15.0,
-                            rgb(if guard_enabled {
-                                SUCCESS_TEXT
+                            if guard_enabled {
+                                p.success_text
                             } else {
-                                TEXT_DIM
-                            }),
+                                c.text_dim
+                            },
                         ))
                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                             store_sec.update(cx, |s, cx| s.toggle_security_protection(cx));
@@ -462,7 +466,7 @@ pub fn render_top_bar(ui_colors: crate::theme::UiThemeColors, cx: &App) -> impl 
                                     .w(px(6.0))
                                     .h(px(6.0))
                                     .rounded_full()
-                                    .bg(rgb(0x34d399)),
+                                    .bg(gpui::rgb(0x34d399)),
                             )
                         }),
                 ),

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ActiveModal, AuthGateState, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{alert_box, checkbox, form_field, AlertKind, Button, TextInput, TextInputAction};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
@@ -200,6 +200,8 @@ impl Focusable for MasterPasswordGate {
 
 impl Render for MasterPasswordGate {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let gate = app_store(cx).read(cx).auth_gate;
         let is_setup = gate == AuthGateState::NeedsSetup;
         let entity_submit = cx.entity().clone();
@@ -207,7 +209,7 @@ impl Render for MasterPasswordGate {
 
         div()
             .size_full()
-            .bg(rgb(BG_PRIMARY))
+            .bg(c.bg_primary)
             .flex()
             .items_center()
             .justify_center()
@@ -216,9 +218,9 @@ impl Render for MasterPasswordGate {
                     .w(px(460.0))
                     .p_6()
                     .rounded_xl()
-                    .bg(rgb(BG_TERTIARY))
+                    .bg(c.bg_tertiary)
                     .border_1()
-                    .border_color(rgb(BORDER_GRAY_700))
+                    .border_color(c.border_strong)
                     .shadow_lg()
                     .flex()
                     .flex_col()
@@ -232,7 +234,7 @@ impl Render for MasterPasswordGate {
                                 div()
                                     .p_2()
                                     .rounded_lg()
-                                    .bg(rgba(BLUE_500_20))
+                                    .bg(c.accent_bg)
                                     .child(img("images/logo_250.png").size(px(28.0))),
                             )
                             .child(
@@ -245,7 +247,7 @@ impl Render for MasterPasswordGate {
                                         div()
                                             .text_base()
                                             .font_weight(FontWeight::BOLD)
-                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .text_color(c.text_primary)
                                             .child(if is_setup {
                                                 "Set Up Master Password"
                                             } else {
@@ -255,7 +257,7 @@ impl Render for MasterPasswordGate {
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_MUTED))
+                                            .text_color(c.text_muted)
                                             .child(if is_setup {
                                                 "Encrypt your SSH profiles, keys & sync credentials"
                                             } else {

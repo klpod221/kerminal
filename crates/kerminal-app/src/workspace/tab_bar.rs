@@ -3,7 +3,8 @@
 
 mod menus;
 
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{icon, parse_hex_color, Button};
 use crate::workspace::layout::{BroadcastScope, Panel, SplitDirection, TabStatus};
 use crate::workspace::workspace_store;
@@ -28,47 +29,50 @@ struct DraggedTabGhost {
 }
 
 impl Render for DraggedTabGhost {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         div()
             .px_3()
             .py_1p5()
             .rounded_lg()
-            .bg(rgba(GHOST_BG))
+            .bg(p.ghost_bg)
             .border_1()
-            .border_color(rgba(BORDER_ACCENT_ACTIVE_RGBA))
+            .border_color(c.accent_border)
             .shadow_lg()
             .flex()
             .items_center()
             .gap_2()
-            .child(icon("terminal", 13.0, rgb(BLUE_400)))
+            .child(icon("terminal", 13.0, c.accent))
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(TEXT_PRIMARY))
+                    .text_color(c.text_primary)
                     .child(self.title.clone()),
             )
     }
 }
 
-fn latency_badge_color(ms: u64) -> u32 {
+fn latency_badge_color(ms: u64, p: &StatusPalette) -> gpui::Rgba {
     if ms < 100 {
-        SUCCESS_TEXT
+        p.success_text
     } else if ms < 300 {
-        AMBER_TEXT
+        p.amber_text
     } else {
-        DANGER_ICON
+        p.danger_icon
     }
 }
 
-fn render_tab_status_icon(status: &TabStatus, is_active: bool) -> impl IntoElement {
+fn render_tab_status_icon(status: &TabStatus, is_active: bool, c: crate::theme::ThemeColors, p: StatusPalette) -> impl IntoElement {
     match status {
-        TabStatus::Disconnected(_) => icon("unplug", 13.0, rgb(TEXT_DIM)).into_any_element(),
-        TabStatus::Error(_) => icon("triangle-alert", 13.0, rgb(DANGER_SOLID)).into_any_element(),
+        TabStatus::Disconnected(_) => icon("unplug", 13.0, c.text_dim).into_any_element(),
+        TabStatus::Error(_) => icon("triangle-alert", 13.0, p.danger_solid).into_any_element(),
         TabStatus::Connected | TabStatus::Connecting => {
             let icon_col = if is_active {
-                rgb(BLUE_400)
+                c.accent
             } else {
-                rgb(TEXT_MUTED)
+                c.text_muted
             };
             div()
                 .relative()
@@ -85,9 +89,9 @@ fn render_tab_status_icon(status: &TabStatus, is_active: bool) -> impl IntoEleme
                             .w(px(6.0))
                             .h(px(6.0))
                             .rounded_full()
-                            .bg(rgb(SUCCESS_DOT))
+                            .bg(p.success_dot)
                             .border_1()
-                            .border_color(rgb(BG_PRIMARY)),
+                            .border_color(c.bg_primary),
                     )
                 })
                 .into_any_element()
@@ -101,6 +105,9 @@ pub fn render_tab_bar(
     panel_count: usize,
     cx: &App,
 ) -> impl IntoElement {
+    let theme = Theme::active(cx);
+    let c = theme.colors;
+    let p = StatusPalette::for_theme(&theme);
     let ws = workspace_store(cx);
     let ws_read = ws.read(cx);
     let broadcast_enabled = ws_read.broadcast.is_enabled;
@@ -121,14 +128,14 @@ pub fn render_tab_bar(
         .flex()
         .items_center()
         .justify_between()
-        .bg(rgb(BG_PRIMARY))
+        .bg(c.bg_primary)
         .border_b_1()
-        .border_color(rgb(BORDER_GRAY_800))
+        .border_color(c.border_subtle)
         .when(is_active, |el| {
             el.bg(linear_gradient(
                 90.0,
-                linear_color_stop(rgba(0x1e3a8a33), 0.0),
-                linear_color_stop(rgba(0x1e3a8a00), 1.0),
+                linear_color_stop(gpui::rgba(0x1e3a8a33), 0.0),
+                linear_color_stop(gpui::rgba(0x1e3a8a00), 1.0),
             ))
         })
         .child(
@@ -186,14 +193,14 @@ pub fn render_tab_bar(
                         .items_center()
                         .gap_2()
                         .border_r_1()
-                        .border_color(rgb(BORDER_GRAY_800))
+                        .border_color(c.border_subtle)
                         .cursor_pointer()
-                        .when(is_tab_active, |el| el.bg(rgb(BG_SECONDARY)))
+                        .when(is_tab_active, |el| el.bg(c.bg_secondary))
                         .hover(|s| {
                             s.bg(if is_tab_active {
-                                rgb(BG_SECONDARY)
+                                c.bg_secondary
                             } else {
-                                rgb(BORDER_GRAY_800)
+                                c.border_subtle
                             })
                         })
                         .when_some(
@@ -206,7 +213,7 @@ pub fn render_tab_bar(
                                         .left_0()
                                         .right_0()
                                         .h(px(1.0))
-                                        .bg(rgb(color_u32)),
+                                        .bg(gpui::rgb(color_u32)),
                                 )
                             },
                         )
@@ -218,7 +225,7 @@ pub fn render_tab_bar(
                                     .left_0()
                                     .right_0()
                                     .h(px(1.0))
-                                    .bg(rgb(DANGER_SOLID)),
+                                    .bg(p.danger_solid),
                             )
                         })
                         .when(is_tab_active, |el| {
@@ -229,7 +236,7 @@ pub fn render_tab_bar(
                                     .left_0()
                                     .right_0()
                                     .h(px(1.0))
-                                    .bg(rgb(TAB_ACTIVE_INDICATOR)),
+                                    .bg(p.tab_active_indicator),
                             )
                         })
                         .on_drag(drag_payload, |dragged, _, _, cx| {
@@ -237,11 +244,11 @@ pub fn render_tab_bar(
                                 title: dragged.title.clone(),
                             })
                         })
-                        .drag_over::<DraggedTab>(|style, _, _, _| {
+                        .drag_over::<DraggedTab>(move |style, _, _, _| {
                             style
-                                .bg(rgba(DROP_ZONE_BG))
+                                .bg(p.drop_zone_bg)
                                 .border_l_2()
-                                .border_color(rgb(ACCENT_BLUE))
+                                .border_color(c.accent)
                         })
                         .on_drop::<DraggedTab>(move |dragged, _, cx| {
                             ws_drop.update(cx, |w, cx| {
@@ -281,18 +288,18 @@ pub fn render_tab_bar(
                                     .rounded_sm()
                                     .cursor_pointer()
                                     .when(is_tab_selected_bc, |b| {
-                                        b.bg(rgba(AMBER_BG))
+                                        b.bg(p.amber_bg)
                                             .border_1()
-                                            .border_color(rgba(AMBER_BORDER))
+                                            .border_color(p.amber_border)
                                     })
-                                    .hover(|s| s.bg(rgba(AMBER_BG_HOVER)))
+                                    .hover(|s| s.bg(p.amber_bg_hover))
                                     .child(icon(
                                         "radio",
                                         11.0,
                                         if is_tab_selected_bc {
-                                            rgb(AMBER_TEXT)
+                                            p.amber_text
                                         } else {
-                                            rgb(TEXT_DIM)
+                                            c.text_dim
                                         },
                                     ))
                                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {
@@ -303,7 +310,7 @@ pub fn render_tab_bar(
                                     }),
                             )
                         })
-                        .child(render_tab_status_icon(&tab.status, is_tab_active))
+                        .child(render_tab_status_icon(&tab.status, is_tab_active, c, p))
                         .when(is_tab_recording, |el| {
                             el.child(
                                 div()
@@ -311,7 +318,7 @@ pub fn render_tab_bar(
                                     .w(px(7.0))
                                     .h(px(7.0))
                                     .rounded_full()
-                                    .bg(rgb(DANGER_SOLID)),
+                                    .bg(p.danger_solid),
                             )
                         })
                         .child(
@@ -320,9 +327,9 @@ pub fn render_tab_bar(
                                 .min_w_0()
                                 .text_xs()
                                 .text_color(if is_tab_active {
-                                    rgb(TEXT_PRIMARY)
+                                    c.text_primary
                                 } else {
-                                    rgb(TEXT_SECONDARY)
+                                    c.text_secondary
                                 })
                                 .truncate()
                                 .child(tab.title.clone()),
@@ -331,7 +338,7 @@ pub fn render_tab_bar(
                             el.child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(latency_badge_color(ms)))
+                                    .text_color(latency_badge_color(ms, &p))
                                     .child(format!("{ms}ms")),
                             )
                         })
@@ -341,8 +348,8 @@ pub fn render_tab_bar(
                                 .p_0p5()
                                 .rounded_sm()
                                 .cursor_pointer()
-                                .hover(|s| s.bg(rgba(DANGER_BG_STRONG)))
-                                .child(icon("x", 11.0, rgb(TEXT_DIM)))
+                                .hover(|s| s.bg(p.danger_bg_strong))
+                                .child(icon("x", 11.0, c.text_dim))
                                 .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                     ws_close.update(cx, |w, cx| {
                                         w.request_close_tab(&pid_close, &tid_close, cx)
@@ -365,8 +372,8 @@ pub fn render_tab_bar(
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
-                        .child(icon("plus", 14.0, rgb(TEXT_MUTED)))
+                        .hover(|s| s.bg(c.surface_hover))
+                        .child(icon("plus", 14.0, c.text_muted))
                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                             ws_add.update(cx, |w, cx| {
                                 w.add_tab(Some(pid_add.clone()), def_prof.clone(), cx)

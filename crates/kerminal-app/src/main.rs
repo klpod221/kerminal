@@ -8,6 +8,7 @@ mod bridge;
 mod components;
 mod ipc;
 mod notifications;
+mod palette;
 mod security;
 mod shortcuts;
 mod single_instance;
@@ -293,6 +294,8 @@ fn main() {
             )]) {
                 log::warn!("Failed to register bundled FiraCode Nerd Font: {err}");
             }
+
+            klpod221_gpui::apply_theme(cx, false, palette::DEFAULT_ACCENT_HEX);
 
             let shutdown_state = app_state_for_app.clone();
             let shutdown_mcp = mcp_for_app.clone();

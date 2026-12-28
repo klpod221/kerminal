@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::app_store;
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{alert_box, empty_state, icon, render_markdown, AlertKind, Badge, Button};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -152,6 +152,8 @@ impl UpdaterModal {
 
 impl Render for UpdaterModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let entity = cx.entity().clone();
         let ent_check = entity.clone();
 
@@ -174,9 +176,9 @@ impl Render for UpdaterModal {
             let status_card = div()
                 .p_3p5()
                 .rounded_xl()
-                .bg(rgb(BG_SECONDARY))
+                .bg(c.bg_secondary)
                 .border_1()
-                .border_color(rgb(BORDER_GRAY_800))
+                .border_color(c.border_subtle)
                 .flex()
                 .items_center()
                 .justify_between()
@@ -195,7 +197,7 @@ impl Render for UpdaterModal {
                                     div()
                                         .text_sm()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(TEXT_PRIMARY))
+                                        .text_color(c.text_primary)
                                         .child(if info.available {
                                             format!("Update Available: v{}", info.latest_version)
                                         } else {
@@ -217,7 +219,7 @@ impl Render for UpdaterModal {
                                 .unwrap_or_default();
                             div()
                                 .text_xs()
-                                .text_color(rgb(TEXT_DIM))
+                                .text_color(c.text_dim)
                                 .child(format!(
                                     "Current: v{}  •  Latest: v{}{}",
                                     info.current_version, info.latest_version, date_suffix
@@ -259,21 +261,21 @@ impl Render for UpdaterModal {
                 div()
                     .p_3()
                     .rounded_lg()
-                    .bg(rgb(BG_SECONDARY))
+                    .bg(c.bg_secondary)
                     .border_1()
-                    .border_color(rgb(BORDER_GRAY_800))
+                    .border_color(c.border_subtle)
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().text_xs().text_color(rgb(TEXT_PRIMARY)).child(label))
+                    .child(div().text_xs().text_color(c.text_primary).child(label))
                     .child(
                         div()
                             .w_full()
                             .h_1p5()
                             .rounded_full()
-                            .bg(rgb(BG_PRIMARY))
+                            .bg(c.bg_primary)
                             .overflow_hidden()
-                            .child(div().h_full().w(relative(pct)).bg(rgb(ACCENT_BLUE))),
+                            .child(div().h_full().w(relative(pct)).bg(c.accent)),
                     )
             });
 
@@ -294,7 +296,7 @@ impl Render for UpdaterModal {
                             div()
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(TEXT_SECONDARY))
+                                .text_color(c.text_secondary)
                                 .child("Release Notes"),
                         )
                         .child(
@@ -305,13 +307,13 @@ impl Render for UpdaterModal {
                                 .gap_1()
                                 .cursor_pointer()
                                 .text_xs()
-                                .text_color(rgb(TEXT_DIM))
-                                .hover(|s| s.text_color(rgb(ACCENT_BLUE)))
+                                .text_color(c.text_dim)
+                                .hover(|s| s.text_color(c.accent))
                                 .on_mouse_down(MouseButton::Left, move |_, _, _| {
                                     let _ = open::that(&release_url_header);
                                 })
                                 .child("View on GitHub")
-                                .child(icon("external-link", 11.0, rgb(TEXT_DIM))),
+                                .child(icon("external-link", 11.0, c.text_dim)),
                         ),
                 )
                 .child(
@@ -321,9 +323,9 @@ impl Render for UpdaterModal {
                         .min_h(px(140.0))
                         .p_3p5()
                         .rounded_lg()
-                        .bg(rgb(BG_PRIMARY))
+                        .bg(c.bg_primary)
                         .border_1()
-                        .border_color(rgb(BORDER_GRAY_800))
+                        .border_color(c.border_subtle)
                         .overflow_y_scroll()
                         .flex()
                         .flex_col()
@@ -373,7 +375,7 @@ impl Render for UpdaterModal {
                     .px_5()
                     .py_3()
                     .border_t_1()
-                    .border_color(rgb(BORDER_GRAY_800))
+                    .border_color(c.border_subtle)
                     .flex()
                     .items_center()
                     .justify_between()

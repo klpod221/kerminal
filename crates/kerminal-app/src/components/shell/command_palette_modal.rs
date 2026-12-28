@@ -3,7 +3,7 @@
 
 use crate::shortcuts::{fuzzy_score, ShortcutAction};
 use crate::state::app_store;
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{Badge, Kbd, ListRow, Modal, TextInput, TextInputAction};
 use gpui::{
     div, px, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
@@ -114,6 +114,8 @@ impl Focusable for CommandPaletteModal {
 
 impl Render for CommandPaletteModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let store = app_store(cx);
         let query = self.input.read(cx).value().to_string();
         let items = Self::filtered_actions(&query, cx);
@@ -141,7 +143,7 @@ impl Render for CommandPaletteModal {
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(TEXT_PRIMARY))
+                                    .text_color(c.text_primary)
                                     .child(label),
                             ),
                     )

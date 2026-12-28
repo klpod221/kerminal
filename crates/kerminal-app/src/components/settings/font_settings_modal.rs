@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::app_store;
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{icon, Badge, Button, TextInput, TextInputAction};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -53,6 +53,8 @@ impl Focusable for FontSettingsModal {
 
 impl Render for FontSettingsModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let store = app_store(cx);
         let (active_font, font_size, ui_scale, eff_size, palette) = {
             let s = &store.read(cx).settings;
@@ -95,17 +97,17 @@ impl Render for FontSettingsModal {
                     .items_center()
                     .justify_between()
                     .bg(if is_active {
-                        rgb(SURFACE_HOVER)
+                        c.surface_hover
                     } else {
-                        rgb(BG_SECONDARY)
+                        c.bg_secondary
                     })
                     .border_1()
                     .border_color(if is_active {
-                        rgba(BORDER_ACCENT_ACTIVE_RGBA)
+                        c.accent_border
                     } else {
-                        rgba(ZINC_700_60)
+                        c.border_subtle
                     })
-                    .hover(|s| s.border_color(rgba(BORDER_ACCENT_HOVER_RGBA)))
+                    .hover(|s| s.border_color(c.accent_border))
                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                         let name = name_for_click.clone();
                         store_click.update(cx, |s, cx| s.set_font_family(name, cx));
@@ -119,12 +121,12 @@ impl Render for FontSettingsModal {
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(TEXT_PRIMARY))
+                                    .text_color(c.text_primary)
                                     .child(font_name),
                             )
                             .when(is_mono, |el| el.child(Badge::new("Mono").success())),
                     )
-                    .when(is_active, |el| el.child(icon("check", 14.0, rgb(ACCENT_BLUE))))
+                    .when(is_active, |el| el.child(icon("check", 14.0, c.accent)))
             })
             .collect();
 
@@ -149,7 +151,7 @@ impl Render for FontSettingsModal {
                     .rounded_md()
                     .bg(palette.background)
                     .border_1()
-                    .border_color(rgb(BORDER_GRAY_700))
+                    .border_color(c.border_strong)
                     .font_family(active_font)
                     .text_size(px(eff_size))
                     .text_color(palette.foreground)
@@ -168,7 +170,7 @@ impl Render for FontSettingsModal {
                         div()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT_SECONDARY))
+                            .text_color(c.text_secondary)
                             .child(format!("Font Size: {:.0}px", font_size)),
                     )
                     .child(
@@ -202,7 +204,7 @@ impl Render for FontSettingsModal {
                         div()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT_SECONDARY))
+                            .text_color(c.text_secondary)
                             .child(format!("Display Scale: {ui_scale}%")),
                     )
                     .child(
@@ -245,7 +247,7 @@ impl Render for FontSettingsModal {
                     .px_5()
                     .py_3()
                     .border_t_1()
-                    .border_color(rgb(BORDER_GRAY_800))
+                    .border_color(c.border_subtle)
                     .flex()
                     .items_center()
                     .justify_end()

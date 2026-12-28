@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::components::terminal::TerminalView;
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{icon, Badge};
 use crate::workspace::workspace_store;
 use gpui::{
@@ -39,6 +39,8 @@ impl DetachedTabWindow {
 
 impl Render for DetachedTabWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let title = workspace_store(cx)
             .read(cx)
             .detached_tabs
@@ -53,7 +55,7 @@ impl Render for DetachedTabWindow {
             .flex()
             .flex_col()
             .size_full()
-            .bg(rgb(BG_PRIMARY))
+            .bg(c.bg_primary)
             .font_family("FiraCode Nerd Font")
             .child(
                 div()
@@ -64,9 +66,9 @@ impl Render for DetachedTabWindow {
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .bg(rgb(BG_PRIMARY))
+                    .bg(c.bg_primary)
                     .border_b_1()
-                    .border_color(rgb(BORDER_GRAY_800))
+                    .border_color(c.border_subtle)
                     .child(
                         div()
                             .flex_1()
@@ -74,11 +76,11 @@ impl Render for DetachedTabWindow {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(icon("terminal", 13.0, rgb(ACCENT_BLUE)))
+                            .child(icon("terminal", 13.0, c.accent))
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_PRIMARY))
+                                    .text_color(c.text_primary)
                                     .truncate()
                                     .child(title),
                             )
@@ -90,19 +92,19 @@ impl Render for DetachedTabWindow {
                             .px_2p5()
                             .py_1()
                             .rounded_sm()
-                            .bg(rgb(BG_SECONDARY))
+                            .bg(c.bg_secondary)
                             .border_1()
-                            .border_color(rgb(BORDER_GRAY_800))
-                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                            .border_color(c.border_subtle)
+                            .hover(|s| s.bg(c.surface_hover))
                             .flex()
                             .items_center()
                             .gap_1p5()
                             .cursor_pointer()
-                            .child(icon("arrow-left", 12.0, rgb(TEXT_SECONDARY)))
+                            .child(icon("arrow-left", 12.0, c.text_secondary))
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_SECONDARY))
+                                    .text_color(c.text_secondary)
                                     .child("Re-attach"),
                             )
                             .on_mouse_down(

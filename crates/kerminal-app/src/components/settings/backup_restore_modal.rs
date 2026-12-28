@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{Button, TextInput};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -197,6 +197,8 @@ impl BackupRestoreModal {
 
 impl Render for BackupRestoreModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let needs_import_pw = self.pending_import_content.is_some();
         let this_export = cx.entity().clone();
         let this_import = cx.entity().clone();
@@ -214,9 +216,9 @@ impl Render for BackupRestoreModal {
                 div()
                     .p_3()
                     .rounded_md()
-                    .bg(rgb(BG_SECONDARY))
+                    .bg(c.bg_secondary)
                     .border_1()
-                    .border_color(rgb(BORDER_GRAY_700))
+                    .border_color(c.border_strong)
                     .flex()
                     .flex_col()
                     .gap_2p5()
@@ -224,13 +226,13 @@ impl Render for BackupRestoreModal {
                         div()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT_PRIMARY))
+                            .text_color(c.text_primary)
                             .child("Export Backup (AES-256-GCM Optional)"),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(TEXT_MUTED))
+                            .text_color(c.text_muted)
                             .child("Leave password blank for plain JSON (.json), or enter a password for encrypted (.kbak)."),
                     )
                     .child(self.export_pw_input.clone())
@@ -254,9 +256,9 @@ impl Render for BackupRestoreModal {
                 div()
                     .p_3()
                     .rounded_md()
-                    .bg(rgb(BG_SECONDARY))
+                    .bg(c.bg_secondary)
                     .border_1()
-                    .border_color(rgb(BORDER_GRAY_700))
+                    .border_color(c.border_strong)
                     .flex()
                     .flex_col()
                     .gap_2p5()
@@ -264,13 +266,13 @@ impl Render for BackupRestoreModal {
                         div()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT_PRIMARY))
+                            .text_color(c.text_primary)
                             .child("Import Backup"),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(TEXT_MUTED))
+                            .text_color(c.text_muted)
                             .child("Supports plain .json and password-encrypted .kbak backups."),
                     )
                     .when(needs_import_pw, |el| el.child(self.import_pw_input.clone()))

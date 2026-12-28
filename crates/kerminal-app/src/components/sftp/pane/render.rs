@@ -5,7 +5,8 @@ use super::super::types::{
     format_file_size, format_permissions, format_timestamp, icon_for_entry, BrowserEntry, PaneEndpoint, PaneSide, SortField, SortOrder,
 };
 use super::{SftpBrowserView, SftpOverlay};
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{
     context_menu_store, icon, Button, ContextMenuItem, TextInput, TextInputAction,
 };
@@ -20,6 +21,9 @@ use super::{render_checkbox, DraggedSftpGhost, DraggedSftpItems};
 
 impl SftpBrowserView {
     pub(super) fn render_endpoint_row(&self, side: PaneSide, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let entity = cx.entity().clone();
         let pane = self.pane(side);
         let prefix = side.prefix();
@@ -28,7 +32,7 @@ impl SftpBrowserView {
         let is_remote = ep.is_remote();
 
         let (icon_name, icon_color, label, subtitle) = match ep {
-            PaneEndpoint::Local => ("laptop", BLUE_400, "Local".to_string(), None),
+            PaneEndpoint::Local => ("laptop", c.accent, "Local".to_string(), None),
             PaneEndpoint::Remote {
                 profile_id,
                 profile_name,
@@ -39,10 +43,10 @@ impl SftpBrowserView {
                     .iter()
                     .find(|p| &p.base.id == profile_id)
                     .map(|p| format!("{}@{}:{}", p.username, p.host, p.port));
-                ("server", SUCCESS_TEXT, profile_name.clone(), sub)
+                ("server", p.success_text, profile_name.clone(), sub)
             }
             PaneEndpoint::Disconnected => {
-                ("server", TEXT_MUTED, "Select host...".to_string(), None)
+                ("server", c.text_muted, "Select host...".to_string(), None)
             }
         };
 
@@ -52,9 +56,9 @@ impl SftpBrowserView {
         div()
             .h(px(36.0))
             .px_2()
-            .bg(rgb(BG_SECONDARY))
+            .bg(c.bg_secondary)
             .border_b_1()
-            .border_color(rgb(BORDER_GRAY_800))
+            .border_color(c.border_subtle)
             .flex()
             .items_center()
             .gap_1p5()
@@ -68,19 +72,19 @@ impl SftpBrowserView {
                     .h(px(26.0))
                     .px_2()
                     .rounded_md()
-                    .bg(rgb(BG_PRIMARY))
+                    .bg(c.bg_primary)
                     .border_1()
                     .border_color(if pane.host_picker_open {
-                        rgba(BORDER_ACCENT_ACTIVE_RGBA)
+                        c.accent_border
                     } else {
-                        rgb(BORDER_GRAY_800).into()
+                        c.border_subtle.into()
                     })
                     .flex()
                     .items_center()
                     .justify_between()
                     .gap_2()
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                    .hover(|s| s.bg(c.surface_hover))
                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                         ent_sel.update(cx, |this, cx| {
                             this.active_side = side;
@@ -98,15 +102,15 @@ impl SftpBrowserView {
                             .flex()
                             .items_center()
                             .gap_1p5()
-                            .child(icon(icon_name, 13.0, rgb(icon_color)))
+                            .child(icon(icon_name, 13.0, icon_color))
                             .child(
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(if is_connected {
-                                        rgb(TEXT_PRIMARY)
+                                        c.text_primary
                                     } else {
-                                        rgb(TEXT_MUTED)
+                                        c.text_muted
                                     })
                                     .truncate()
                                     .child(label),
@@ -115,13 +119,13 @@ impl SftpBrowserView {
                                 el.child(
                                     div()
                                         .text_xs()
-                                        .text_color(rgb(TEXT_DIM))
+                                        .text_color(c.text_dim)
                                         .truncate()
                                         .child(sub),
                                 )
                             }),
                     )
-                    .child(icon("chevron-down", 12.0, rgb(TEXT_DIM))),
+                    .child(icon("chevron-down", 12.0, c.text_dim)),
             )
             .when(is_remote, |el| {
                 el.child(
@@ -139,6 +143,9 @@ impl SftpBrowserView {
     }
 
     pub(super) fn render_path_row(&self, side: PaneSide, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let entity = cx.entity().clone();
         let pane = self.pane(side);
         let prefix = side.prefix();
@@ -152,9 +159,9 @@ impl SftpBrowserView {
         div()
             .h(px(34.0))
             .px_2()
-            .bg(rgb(BG_PRIMARY))
+            .bg(c.bg_primary)
             .border_b_1()
-            .border_color(rgb(BORDER_GRAY_800))
+            .border_color(c.border_subtle)
             .flex()
             .items_center()
             .gap_1p5()
@@ -163,7 +170,7 @@ impl SftpBrowserView {
                     div()
                         .pl_0p5()
                         .text_xs()
-                        .text_color(rgb(TEXT_DIM))
+                        .text_color(c.text_dim)
                         .flex_shrink_0()
                         .child(proto),
                 )
@@ -221,6 +228,9 @@ impl SftpBrowserView {
         opposite_connected: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let entity = cx.entity().clone();
         let pane = self.pane(side);
         let prefix = side.prefix();
@@ -255,9 +265,9 @@ impl SftpBrowserView {
         div()
             .h(px(30.0))
             .px_2()
-            .bg(rgb(BG_PRIMARY))
+            .bg(c.bg_primary)
             .border_b_1()
-            .border_color(rgb(BORDER_GRAY_800))
+            .border_color(c.border_subtle)
             .flex()
             .items_center()
             .justify_between()
@@ -298,7 +308,7 @@ impl SftpBrowserView {
                             });
                         }),
                     )
-                    .child(div().mx_1().w(px(1.0)).h(px(14.0)).bg(rgb(BORDER_GRAY_800)))
+                    .child(div().mx_1().w(px(1.0)).h(px(14.0)).bg(c.border_subtle))
                     .child(
                         Button::icon_only(
                             SharedString::from(format!("sftp-{prefix}-mkdir")),
@@ -319,15 +329,15 @@ impl SftpBrowserView {
                             .justify_center()
                             .when(!can_delete, |el| el.opacity(0.45))
                             .when(can_delete, |el| {
-                                el.cursor_pointer().hover(|s| s.bg(rgba(DANGER_BG_HOVER)))
+                                el.cursor_pointer().hover(|s| s.bg(p.danger_bg_hover))
                             })
                             .child(icon(
                                 "trash-2",
                                 13.0,
                                 if can_delete {
-                                    rgb(ROSE_TEXT)
+                                    p.rose_text
                                 } else {
-                                    rgb(TEXT_DIM)
+                                    c.text_dim
                                 },
                             ))
                             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
@@ -345,7 +355,7 @@ impl SftpBrowserView {
                                 cx.stop_propagation();
                             }),
                     )
-                    .child(div().mx_1().w(px(1.0)).h(px(14.0)).bg(rgb(BORDER_GRAY_800)))
+                    .child(div().mx_1().w(px(1.0)).h(px(14.0)).bg(c.border_subtle))
                     .child(
                         div().when(!can_transfer, |el| el.opacity(0.4)).child(
                             Button::icon_only(
@@ -374,9 +384,9 @@ impl SftpBrowserView {
                         div()
                             .text_xs()
                             .text_color(if selected_count > 0 {
-                                rgb(BLUE_400)
+                                c.accent
                             } else {
-                                rgb(TEXT_DIM)
+                                c.text_dim
                             })
                             .child(item_label),
                     )
@@ -404,8 +414,8 @@ impl SftpBrowserView {
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
-                            .child(icon("menu", 13.0, rgb(TEXT_DIM)))
+                            .hover(|s| s.bg(c.surface_hover))
+                            .child(icon("menu", 13.0, c.text_dim))
                             .on_mouse_down(MouseButton::Left, move |event, _, cx| {
                                 let pos = event.position;
                                 let ent_for_menu = ent_menu.clone();
@@ -486,6 +496,9 @@ impl SftpBrowserView {
     }
 
     pub(super) fn render_host_picker_dropdown(&self, side: PaneSide, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let sp = StatusPalette::for_theme(&theme);
         let entity = cx.entity().clone();
         let prefix = side.prefix();
         let query = self
@@ -525,9 +538,9 @@ impl SftpBrowserView {
             .w(px(300.0))
             .max_h(px(340.0))
             .rounded_md()
-            .bg(rgb(BG_SECONDARY))
+            .bg(c.bg_secondary)
             .border_1()
-            .border_color(rgb(BORDER_GRAY_800))
+            .border_color(c.border_subtle)
             .shadow_lg()
             .flex()
             .flex_col()
@@ -536,7 +549,7 @@ impl SftpBrowserView {
                 div()
                     .p_1p5()
                     .border_b_1()
-                    .border_color(rgb(BORDER_GRAY_800))
+                    .border_color(c.border_subtle)
                     .child(host_search_input),
             )
             .child(
@@ -564,26 +577,26 @@ impl SftpBrowserView {
                             .justify_between()
                             .gap_2()
                             .bg(if is_local_active {
-                                rgba(BLUE_500_20)
+                                c.accent_bg
                             } else {
-                                rgba(0x00000000)
+                                gpui::rgba(0x00000000)
                             })
-                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                            .hover(|s| s.bg(c.surface_hover))
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .child(icon("laptop", 13.0, rgb(BLUE_400)))
+                                    .child(icon("laptop", 13.0, c.accent))
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .text_color(c.text_primary)
                                             .child("Local"),
                                     ),
                             )
                             .when(is_local_active, |el| {
-                                el.child(icon("check", 12.0, rgb(BLUE_400)))
+                                el.child(icon("check", 12.0, c.accent))
                             })
                             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                 ent_local.update(cx, |this, cx| {
@@ -592,14 +605,14 @@ impl SftpBrowserView {
                                 cx.stop_propagation();
                             }),
                     )
-                    .child(div().my_0p5().h(px(1.0)).bg(rgb(BORDER_GRAY_800)))
+                    .child(div().my_0p5().h(px(1.0)).bg(c.border_subtle))
                     .when(filtered_profiles.is_empty(), |el| {
                         el.child(
                             div()
                                 .px_2()
                                 .py_2()
                                 .text_xs()
-                                .text_color(rgb(TEXT_MUTED))
+                                .text_color(c.text_muted)
                                 .child("No matching SSH hosts"),
                         )
                     })
@@ -623,11 +636,11 @@ impl SftpBrowserView {
                             .justify_between()
                             .gap_2()
                             .bg(if is_selected {
-                                rgba(BLUE_500_20)
+                                c.accent_bg
                             } else {
-                                rgba(0x00000000)
+                                gpui::rgba(0x00000000)
                             })
-                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                            .hover(|s| s.bg(c.surface_hover))
                             .child(
                                 div()
                                     .flex_1()
@@ -635,7 +648,7 @@ impl SftpBrowserView {
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .child(icon("server", 13.0, rgb(SUCCESS_TEXT)))
+                                    .child(icon("server", 13.0, sp.success_text))
                                     .child(
                                         div()
                                             .flex_1()
@@ -645,21 +658,21 @@ impl SftpBrowserView {
                                             .child(
                                                 div()
                                                     .text_xs()
-                                                    .text_color(rgb(TEXT_PRIMARY))
+                                                    .text_color(c.text_primary)
                                                     .truncate()
                                                     .child(name),
                                             )
                                             .child(
                                                 div()
                                                     .text_xs()
-                                                    .text_color(rgb(TEXT_DIM))
+                                                    .text_color(c.text_dim)
                                                     .truncate()
                                                     .child(subtitle),
                                             ),
                                     ),
                             )
                             .when(is_selected, |el| {
-                                el.child(icon("check", 12.0, rgb(BLUE_400)))
+                                el.child(icon("check", 12.0, c.accent))
                             })
                             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                 let pid = pid.clone();
@@ -669,7 +682,7 @@ impl SftpBrowserView {
                                 cx.stop_propagation();
                             })
                     }))
-                    .child(div().my_0p5().h(px(1.0)).bg(rgb(BORDER_GRAY_800)))
+                    .child(div().my_0p5().h(px(1.0)).bg(c.border_subtle))
                     .child(
                         div()
                             .id(SharedString::from(format!("sftp-{prefix}-hp-close")))
@@ -678,9 +691,9 @@ impl SftpBrowserView {
                             .rounded_sm()
                             .cursor_pointer()
                             .text_xs()
-                            .text_color(rgb(TEXT_DIM))
+                            .text_color(c.text_dim)
                             .text_center()
-                            .hover(|s| s.bg(rgb(SURFACE_HOVER)).text_color(rgb(TEXT_PRIMARY)))
+                            .hover(|s| s.bg(c.surface_hover).text_color(c.text_primary))
                             .child("Close")
                             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                 ent_close.update(cx, |this, cx| {
@@ -695,6 +708,9 @@ impl SftpBrowserView {
     }
 
     pub(super) fn render_history_dropdown(&self, side: PaneSide, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let entity = cx.entity().clone();
         let prefix = side.prefix();
         let history = self.pane(side).path_history.clone();
@@ -710,9 +726,9 @@ impl SftpBrowserView {
             .right(px(8.0))
             .max_h(px(240.0))
             .rounded_md()
-            .bg(rgb(BG_SECONDARY))
+            .bg(c.bg_secondary)
             .border_1()
-            .border_color(rgb(BORDER_GRAY_800))
+            .border_color(c.border_subtle)
             .shadow_lg()
             .overflow_y_scroll()
             .p_1()
@@ -725,7 +741,7 @@ impl SftpBrowserView {
                         .px_2()
                         .py_2()
                         .text_xs()
-                        .text_color(rgb(TEXT_MUTED))
+                        .text_color(c.text_muted)
                         .child("No recent paths"),
                 )
             })
@@ -739,9 +755,9 @@ impl SftpBrowserView {
                     .rounded_sm()
                     .cursor_pointer()
                     .text_xs()
-                    .text_color(rgb(TEXT_SECONDARY))
+                    .text_color(c.text_secondary)
                     .truncate()
-                    .hover(|s| s.bg(rgb(SURFACE_HOVER)).text_color(rgb(TEXT_PRIMARY)))
+                    .hover(|s| s.bg(c.surface_hover).text_color(c.text_primary))
                     .child(p_show)
                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                         let p = path.clone();
@@ -763,6 +779,9 @@ impl SftpBrowserView {
         visible_entries: &[BrowserEntry],
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let prefix = side.prefix();
         let ent_all = cx.entity().clone();
         let visible_paths: Vec<String> = visible_entries.iter().map(|e| e.path.clone()).collect();
@@ -788,11 +807,11 @@ impl SftpBrowserView {
                     .text_xs()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if is_active {
-                        rgb(TEXT_PRIMARY)
+                        c.text_primary
                     } else {
-                        rgb(TEXT_DIM)
+                        c.text_dim
                     })
-                    .hover(|s| s.text_color(rgb(TEXT_PRIMARY)))
+                    .hover(|s| s.text_color(c.text_primary))
                     .child(format!("{label}{arrow}"))
                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                         ent.update(cx, |this, cx| {
@@ -815,9 +834,9 @@ impl SftpBrowserView {
         div()
             .h(px(26.0))
             .px_2p5()
-            .bg(rgb(BG_SECONDARY))
+            .bg(c.bg_secondary)
             .border_b_1()
-            .border_color(rgb(BORDER_GRAY_800))
+            .border_color(c.border_subtle)
             .flex()
             .items_center()
             .gap_2p5()
@@ -825,7 +844,7 @@ impl SftpBrowserView {
                 div()
                     .id(SharedString::from(format!("sftp-{prefix}-select-all")))
                     .cursor_pointer()
-                    .child(render_checkbox(all_selected))
+                    .child(render_checkbox(all_selected, c.accent, c.accent_bg))
                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                         let paths = visible_paths.clone();
                         ent_all.update(cx, |this, cx| {
@@ -849,7 +868,7 @@ impl SftpBrowserView {
                     .text_right()
                     .text_xs()
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(TEXT_DIM))
+                    .text_color(c.text_dim)
                     .child("Permissions"),
             )
             .child(col_btn("size", "Size", SortField::Size, Some(72.0)))
@@ -857,6 +876,9 @@ impl SftpBrowserView {
     }
 
     pub(super) fn render_parent_row(&self, side: PaneSide, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let prefix = side.prefix();
         let ent = cx.entity().clone();
         div()
@@ -868,8 +890,8 @@ impl SftpBrowserView {
             .gap_2p5()
             .cursor_pointer()
             .border_b_1()
-            .border_color(rgba(ZINC_800_70))
-            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+            .border_color(c.bg_tertiary)
+            .hover(|s| s.bg(c.surface_hover))
             .child(div().w(px(13.0)).flex_shrink_0())
             .child(
                 div()
@@ -878,12 +900,12 @@ impl SftpBrowserView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(icon("folder", 14.0, rgb(BLUE_400)))
+                    .child(icon("folder", 14.0, c.accent))
                     .child(
                         div()
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(TEXT_PRIMARY))
+                            .text_color(c.text_primary)
                             .child(".."),
                     ),
             )
@@ -892,7 +914,7 @@ impl SftpBrowserView {
                     .w(px(86.0))
                     .text_right()
                     .text_xs()
-                    .text_color(rgb(TEXT_DIM))
+                    .text_color(c.text_dim)
                     .child("—"),
             )
             .child(
@@ -900,7 +922,7 @@ impl SftpBrowserView {
                     .w(px(72.0))
                     .text_right()
                     .text_xs()
-                    .text_color(rgb(TEXT_DIM))
+                    .text_color(c.text_dim)
                     .child("—"),
             )
             .child(
@@ -908,7 +930,7 @@ impl SftpBrowserView {
                     .w(px(92.0))
                     .text_right()
                     .text_xs()
-                    .text_color(rgb(TEXT_DIM))
+                    .text_color(c.text_dim)
                     .child("—"),
             )
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
@@ -923,10 +945,13 @@ impl SftpBrowserView {
         entry: &BrowserEntry,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let prefix = side.prefix();
         let selected_set = &self.pane(side).selected;
         let is_selected = selected_set.contains(&entry.path);
-        let (icon_name, icon_col) = icon_for_entry(entry);
+        let (icon_name, icon_col) = icon_for_entry(entry, &theme);
         let size_str = if entry.is_directory() {
             String::new()
         } else {
@@ -968,17 +993,17 @@ impl SftpBrowserView {
             .gap_2p5()
             .cursor_pointer()
             .border_b_1()
-            .border_color(rgba(ZINC_800_70))
+            .border_color(c.bg_tertiary)
             .bg(if is_selected {
-                rgba(BLUE_500_20)
+                c.accent_bg
             } else {
-                rgb(BG_PRIMARY)
+                c.bg_primary
             })
             .hover(|s| {
                 if is_selected {
-                    s.bg(rgba(BLUE_500_20))
+                    s.bg(c.accent_bg)
                 } else {
-                    s.bg(rgb(SURFACE_HOVER))
+                    s.bg(c.surface_hover)
                 }
             })
             .on_drag(drag_payload, |dragged, _, _, cx| {
@@ -990,7 +1015,7 @@ impl SftpBrowserView {
             .child(
                 div()
                     .id(SharedString::from(format!("sftp-{prefix}-chk-{idx}")))
-                    .child(render_checkbox(is_selected))
+                    .child(render_checkbox(is_selected, c.accent, c.accent_bg))
                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                         let path = entry_path_chk.clone();
                         ent_chk.update(cx, |this, cx| {
@@ -1011,7 +1036,7 @@ impl SftpBrowserView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(icon(icon_name, 14.0, rgb(icon_col)))
+                    .child(icon(icon_name, 14.0, icon_col))
                     .child(
                         div()
                             .flex_1()
@@ -1019,9 +1044,9 @@ impl SftpBrowserView {
                             .truncate()
                             .text_xs()
                             .text_color(if is_selected {
-                                rgb(TEXT_PRIMARY)
+                                c.text_primary
                             } else {
-                                rgb(TEXT_SECONDARY)
+                                c.text_secondary
                             })
                             .child(if let Some(target) = &entry.symlink_target {
                                 format!("{} → {target}", entry.name)
@@ -1035,7 +1060,7 @@ impl SftpBrowserView {
                     .w(px(86.0))
                     .text_right()
                     .text_xs()
-                    .text_color(rgb(TEXT_DIM))
+                    .text_color(c.text_dim)
                     .child(perm_str),
             )
             .child(
@@ -1043,7 +1068,7 @@ impl SftpBrowserView {
                     .w(px(72.0))
                     .text_right()
                     .text_xs()
-                    .text_color(rgb(TEXT_DIM))
+                    .text_color(c.text_dim)
                     .truncate()
                     .child(size_str),
             )
@@ -1052,7 +1077,7 @@ impl SftpBrowserView {
                     .w(px(92.0))
                     .text_right()
                     .text_xs()
-                    .text_color(rgb(TEXT_DIM))
+                    .text_color(c.text_dim)
                     .truncate()
                     .child(mod_str),
             )

@@ -5,6 +5,8 @@ use super::*;
 
 impl SyncManagerModal {
     pub(super) fn render_logs_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::active(cx);
+        let tc = theme.colors;
         let entity = cx.entity().clone();
         let ent_db = entity.clone();
         let ent_clean = entity;
@@ -29,7 +31,7 @@ impl SyncManagerModal {
                         div()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT_PRIMARY))
+                            .text_color(tc.text_primary)
                             .child(format!("Unresolved Conflicts ({})", self.conflicts.len())),
                     )
                     .child(
@@ -51,9 +53,9 @@ impl SyncManagerModal {
                             div()
                                 .p_2p5()
                                 .rounded_lg()
-                                .bg(rgb(BG_SECONDARY))
+                                .bg(tc.bg_secondary)
                                 .border_1()
-                                .border_color(rgb(BORDER_GRAY_800))
+                                .border_color(tc.border_subtle)
                                 .flex()
                                 .items_center()
                                 .justify_between()
@@ -66,7 +68,7 @@ impl SyncManagerModal {
                                         .child(
                                             div()
                                                 .text_xs()
-                                                .text_color(rgb(TEXT_SECONDARY))
+                                                .text_color(tc.text_secondary)
                                                 .child(c.entity_id.clone()),
                                         ),
                                 )
@@ -97,7 +99,7 @@ impl SyncManagerModal {
                         div()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT_PRIMARY))
+                            .text_color(tc.text_primary)
                             .child("Recent Sync Logs"),
                     )
                     .when(!db_options.is_empty(), |el| {
@@ -140,9 +142,9 @@ impl SyncManagerModal {
                         div()
                             .p_2p5()
                             .rounded_lg()
-                            .bg(rgb(BG_SECONDARY))
+                            .bg(tc.bg_secondary)
                             .border_1()
-                            .border_color(rgb(BORDER_GRAY_800))
+                            .border_color(tc.border_subtle)
                             .flex()
                             .items_center()
                             .justify_between()
@@ -157,14 +159,14 @@ impl SyncManagerModal {
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_SECONDARY))
+                                            .text_color(tc.text_secondary)
                                             .child(format!("{} records", log.records_synced)),
                                     )
                                     .when_some(log.error_message.clone(), |el, err| {
                                         el.child(
                                             div()
                                                 .text_xs()
-                                                .text_color(rgb(0xf87171))
+                                                .text_color(gpui::rgb(0xf87171))
                                                 .truncate()
                                                 .child(err),
                                         )
@@ -173,7 +175,7 @@ impl SyncManagerModal {
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_DIM))
+                                    .text_color(tc.text_dim)
                                     .child(log.started_at.format("%Y-%m-%d %H:%M:%S").to_string()),
                             )
                     }))

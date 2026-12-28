@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::app_store;
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{icon, Button, Modal};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
@@ -34,6 +35,9 @@ impl Focusable for CloseTabConfirmModal {
 
 impl Render for CloseTabConfirmModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let store = app_store(cx);
         let Some(pending) = store.read(cx).pending_close_tab.clone() else {
             return div().into_any_element();
@@ -59,7 +63,7 @@ impl Render for CloseTabConfirmModal {
                     .flex()
                     .items_start()
                     .gap_2p5()
-                    .child(icon("triangle-alert", 16.0, rgb(AMBER_TEXT)))
+                    .child(icon("triangle-alert", 16.0, p.amber_text))
                     .child(
                         div()
                             .flex()
@@ -69,13 +73,13 @@ impl Render for CloseTabConfirmModal {
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(TEXT_PRIMARY))
+                                    .text_color(c.text_primary)
                                     .child(format!("Close \"{}\"?", pending.title)),
                             )
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_SECONDARY))
+                                    .text_color(c.text_secondary)
                                     .child(format!(
                                         "Closing this tab will terminate the active {kind_label}."
                                     )),
@@ -103,24 +107,24 @@ impl Render for CloseTabConfirmModal {
                             .rounded(px(3.0))
                             .border_1()
                             .border_color(if checked {
-                                rgb(BLUE_400)
+                                c.accent
                             } else {
-                                rgba(0x71717a88)
+                                gpui::rgba(0x71717a88)
                             })
                             .bg(if checked {
-                                rgba(BLUE_500_20)
+                                c.accent_bg
                             } else {
-                                rgba(0x00000000)
+                                gpui::rgba(0x00000000)
                             })
                             .flex()
                             .items_center()
                             .justify_center()
-                            .when(checked, |el| el.child(icon("check", 10.0, rgb(BLUE_400)))),
+                            .when(checked, |el| el.child(icon("check", 10.0, c.accent))),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(TEXT_SECONDARY))
+                            .text_color(c.text_secondary)
                             .child("Don't ask again when closing active tabs"),
                     ),
             );

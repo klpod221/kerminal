@@ -3,7 +3,7 @@
 
 use crate::shortcuts::ShortcutCategory;
 use crate::state::app_store;
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{Badge, Button, Kbd, ListRow};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -23,6 +23,8 @@ impl KeyboardShortcutsModal {
 
 impl Render for KeyboardShortcutsModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let store = app_store(cx);
         let shortcuts_reg = &store.read(cx).shortcuts;
         let conflicts = shortcuts_reg.detect_conflicts();
@@ -42,7 +44,7 @@ impl Render for KeyboardShortcutsModal {
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(div().text_xs().text_color(rgb(TEXT_SECONDARY)).child(sc.label))
+                                .child(div().text_xs().text_color(c.text_secondary).child(sc.label))
                                 .when(is_custom, |el| el.child(Badge::new("Custom").accent())),
                         )
                         .trailing(Kbd::new(binding_text))
@@ -58,7 +60,7 @@ impl Render for KeyboardShortcutsModal {
                         div()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT_MUTED))
+                            .text_color(c.text_muted)
                             .child(category.as_str()),
                     )
                     .children(rows),
@@ -82,11 +84,11 @@ impl Render for KeyboardShortcutsModal {
                         .px_3()
                         .py_2()
                         .rounded_md()
-                        .bg(rgb(0x450a0a))
+                        .bg(gpui::rgb(0x450a0a))
                         .border_1()
-                        .border_color(rgb(0x991b1b))
+                        .border_color(gpui::rgb(0x991b1b))
                         .text_xs()
-                        .text_color(rgb(0xfca5a5))
+                        .text_color(gpui::rgb(0xfca5a5))
                         .child(format!("Shortcut conflict(s): {conflict_summary}")),
                 )
             })
@@ -114,7 +116,7 @@ impl Render for KeyboardShortcutsModal {
                     .px_5()
                     .py_3()
                     .border_t_1()
-                    .border_color(rgb(BORDER_GRAY_800))
+                    .border_color(c.border_subtle)
                     .flex()
                     .items_center()
                     .justify_end()

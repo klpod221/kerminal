@@ -4,7 +4,8 @@
 use super::actions::TransferAction;
 use super::types::{format_eta, format_file_size, format_speed};
 use super::SftpBrowserView;
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{empty_state, icon, Badge, Button, ProgressBar, ProgressTone, ResizeHandle};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -16,6 +17,9 @@ use std::path::Path;
 
 impl SftpBrowserView {
     pub(super) fn render_transfers_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let entity = cx.entity().clone();
         let active_count = self.transfers.iter().filter(|t| t.is_active()).count();
         let total_count = self.transfers.len();
@@ -29,9 +33,9 @@ impl SftpBrowserView {
         let header = div()
             .h(px(36.0))
             .px_3()
-            .bg(rgb(BG_SECONDARY))
+            .bg(c.bg_secondary)
             .border_b_1()
-            .border_color(rgb(BORDER_GRAY_800))
+            .border_color(c.border_subtle)
             .flex()
             .items_center()
             .justify_between()
@@ -40,12 +44,12 @@ impl SftpBrowserView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(icon("arrow-up-down", 14.0, rgb(BLUE_400)))
+                    .child(icon("arrow-up-down", 14.0, c.accent))
                     .child(
                         div()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT_PRIMARY))
+                            .text_color(c.text_primary)
                             .child("Transfer Queue"),
                     )
                     .when(active_count > 0, |el| {
@@ -119,14 +123,14 @@ impl SftpBrowserView {
                     let (dir_icon, dir_bg, dir_col, target_label) = match t.direction {
                         TransferDirection::Upload => (
                             "upload",
-                            BLUE_500_20,
-                            BLUE_400,
+                            c.accent_bg,
+                            c.accent,
                             format!("→ {}", t.remote_path),
                         ),
                         TransferDirection::Download => (
                             "download",
-                            SUCCESS_BG,
-                            SUCCESS_BRIGHT,
+                            p.success_bg,
+                            p.success_bright,
                             format!("→ {}", t.local_path),
                         ),
                     };
@@ -181,9 +185,9 @@ impl SftpBrowserView {
                         .id(SharedString::from(format!("sftp-tx-{tid}")))
                         .p_2p5()
                         .rounded_lg()
-                        .bg(rgb(BG_SECONDARY))
+                        .bg(c.bg_secondary)
                         .border_1()
-                        .border_color(rgb(BORDER_GRAY_800))
+                        .border_color(c.border_subtle)
                         .flex()
                         .flex_col()
                         .gap_2()
@@ -205,12 +209,12 @@ impl SftpBrowserView {
                                                 .w(px(28.0))
                                                 .h(px(28.0))
                                                 .rounded_md()
-                                                .bg(rgba(dir_bg))
+                                                .bg(dir_bg)
                                                 .flex_shrink_0()
                                                 .flex()
                                                 .items_center()
                                                 .justify_center()
-                                                .child(icon(dir_icon, 14.0, rgb(dir_col))),
+                                                .child(icon(dir_icon, 14.0, dir_col)),
                                         )
                                         .child(
                                             div()
@@ -228,7 +232,7 @@ impl SftpBrowserView {
                                                             div()
                                                                 .text_xs()
                                                                 .font_weight(FontWeight::SEMIBOLD)
-                                                                .text_color(rgb(TEXT_PRIMARY))
+                                                                .text_color(c.text_primary)
                                                                 .truncate()
                                                                 .child(file_name),
                                                         )
@@ -237,13 +241,13 @@ impl SftpBrowserView {
                                                 .child(if let Some(err) = t.error.clone() {
                                                     div()
                                                         .text_xs()
-                                                        .text_color(rgb(DANGER_TEXT))
+                                                        .text_color(p.danger_text)
                                                         .truncate()
                                                         .child(err)
                                                 } else {
                                                     div()
                                                         .text_xs()
-                                                        .text_color(rgb(TEXT_DIM))
+                                                        .text_color(c.text_dim)
                                                         .truncate()
                                                         .child(target_label)
                                                 }),
@@ -258,7 +262,7 @@ impl SftpBrowserView {
                                         .child(
                                             div()
                                                 .text_xs()
-                                                .text_color(rgb(TEXT_MUTED))
+                                                .text_color(c.text_muted)
                                                 .child(stats_text),
                                         )
                                         .when(
@@ -381,7 +385,7 @@ impl SftpBrowserView {
         div()
             .h(px(self.transfers_height))
             .w_full()
-            .bg(rgb(BG_PRIMARY))
+            .bg(c.bg_primary)
             .flex()
             .flex_col()
             .child(

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{icon, toggle_switch, Badge, Button, TextInput, TextInputAction};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -214,6 +215,9 @@ impl Focusable for McpSettingsModal {
 
 impl Render for McpSettingsModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let store = app_store(cx);
         let controller = store.read(cx).mcp_controller.clone();
         let snap = controller.snapshot();
@@ -280,19 +284,19 @@ impl Render for McpSettingsModal {
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .child(icon("server", 15.0, rgb(BLUE_400)))
+                                    .child(icon("server", 15.0, c.accent))
                                     .child(
                                         div()
                                             .text_sm()
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .text_color(c.text_primary)
                                             .child("MCP Server (Streamable HTTP & stdio)"),
                                     ),
                             )
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_DIM))
+                                    .text_color(c.text_dim)
                                     .child("Expose live PTY, SSH, SFTP, and Tunnel sessions to external AI agents over localhost."),
                             ),
                     )
@@ -304,9 +308,9 @@ impl Render for McpSettingsModal {
                     .min_w_0()
                     .p_3p5()
                     .rounded_lg()
-                    .bg(rgb(BG_SECONDARY))
+                    .bg(c.bg_secondary)
                     .border_1()
-                    .border_color(rgb(BORDER_GRAY_800))
+                    .border_color(c.border_subtle)
                     .flex()
                     .flex_col()
                     .gap_3()
@@ -328,13 +332,13 @@ impl Render for McpSettingsModal {
                                         div()
                                             .text_xs()
                                             .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .text_color(c.text_primary)
                                             .child("Enable Local HTTP Server"),
                                     )
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_DIM))
+                                            .text_color(c.text_dim)
                                             .child(format!("Bound to 127.0.0.1 only • Endpoint: {endpoint_text}")),
                                     ),
                             )
@@ -348,7 +352,7 @@ impl Render for McpSettingsModal {
                                 },
                             )),
                     )
-                    .child(div().h(px(1.0)).w_full().bg(rgb(BORDER_GRAY_800)))
+                    .child(div().h(px(1.0)).w_full().bg(c.border_subtle))
                     .child(
                         div()
                             .w_full()
@@ -367,13 +371,13 @@ impl Render for McpSettingsModal {
                                         div()
                                             .text_xs()
                                             .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .text_color(c.text_primary)
                                             .child("Management Tools (CRUD & Sync)"),
                                     )
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_DIM))
+                                            .text_color(c.text_dim)
                                             .child("Allow agents to create/edit/delete SSH profiles, tunnels, saved commands, and trigger sync."),
                                     ),
                             )
@@ -392,7 +396,7 @@ impl Render for McpSettingsModal {
                                 },
                             )),
                     )
-                    .child(div().h(px(1.0)).w_full().bg(rgb(BORDER_GRAY_800)))
+                    .child(div().h(px(1.0)).w_full().bg(c.border_subtle))
                     .child({
                         let auto_inject = snap.settings.auto_inject_to_agent;
                         div()
@@ -412,13 +416,13 @@ impl Render for McpSettingsModal {
                                         div()
                                             .text_xs()
                                             .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .text_color(c.text_primary)
                                             .child("Auto-Inject into AI Agent Sidecar"),
                                     )
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_DIM))
+                                            .text_color(c.text_dim)
                                             .child("Automatically wire this MCP server into Antigravity, Claude, and Codex when running."),
                                     ),
                             )
@@ -440,7 +444,7 @@ impl Render for McpSettingsModal {
                                 },
                             ))
                     })
-                    .child(div().h(px(1.0)).w_full().bg(rgb(BORDER_GRAY_800)))
+                    .child(div().h(px(1.0)).w_full().bg(c.border_subtle))
                     .child(
                         div()
                             .w_full()
@@ -455,7 +459,7 @@ impl Render for McpSettingsModal {
                                     .min_w_0()
                                     .text_xs()
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(TEXT_PRIMARY))
+                                    .text_color(c.text_primary)
                                     .child("Listen Port"),
                             )
                             .child(
@@ -481,11 +485,11 @@ impl Render for McpSettingsModal {
                         .px_3()
                         .py_2()
                         .rounded_md()
-                        .bg(rgb(BG_TERTIARY))
+                        .bg(c.bg_tertiary)
                         .border_1()
-                        .border_color(rgb(DANGER_SOLID))
+                        .border_color(p.danger_solid)
                         .text_xs()
-                        .text_color(rgb(DANGER_TEXT))
+                        .text_color(p.danger_text)
                         .child(format!("Error: {reason}")),
                 )
             })
@@ -495,9 +499,9 @@ impl Render for McpSettingsModal {
                     .min_w_0()
                     .p_3p5()
                     .rounded_lg()
-                    .bg(rgb(BG_SECONDARY))
+                    .bg(c.bg_secondary)
                     .border_1()
-                    .border_color(rgb(BORDER_GRAY_800))
+                    .border_color(c.border_subtle)
                     .flex()
                     .flex_col()
                     .gap_2p5()
@@ -515,7 +519,7 @@ impl Render for McpSettingsModal {
                                     .min_w_0()
                                     .text_xs()
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(TEXT_PRIMARY))
+                                    .text_color(c.text_primary)
                                     .child("Client Configuration (Bearer Auth)"),
                             )
                             .child(
@@ -583,17 +587,17 @@ impl Render for McpSettingsModal {
                             .min_w_0()
                             .p_2p5()
                             .rounded_md()
-                            .bg(rgb(BG_PRIMARY))
+                            .bg(c.bg_primary)
                             .border_1()
-                            .border_color(rgb(BORDER_GRAY_800))
+                            .border_color(c.border_subtle)
                             .text_xs()
-                            .text_color(rgb(TEXT_SECONDARY))
+                            .text_color(c.text_secondary)
                             .child(preview_json),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(TEXT_DIM))
+                            .text_color(c.text_dim)
                             .child(if is_running {
                                 "Paste into Claude Code, Cursor, or Codex MCP config. Headless stdio is also available via `kerminal-mcp --stdio`."
                             } else {

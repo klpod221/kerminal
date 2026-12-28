@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{confirm_delete_button, empty_state, icon, Badge, Button, Modal};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -151,6 +151,8 @@ impl SshKeyManagerModal {
 
 impl Render for SshKeyManagerModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let entity_import = cx.entity().clone();
         let pending_del = self.pending_delete_id.clone();
 
@@ -184,9 +186,9 @@ impl Render for SshKeyManagerModal {
                         .id(SharedString::from(format!("ssh-key-row-{}", key.base.id)))
                         .p_3()
                         .rounded_lg()
-                        .bg(rgb(BG_SECONDARY))
+                        .bg(c.bg_secondary)
                         .border_1()
-                        .border_color(rgb(BORDER_GRAY_800))
+                        .border_color(c.border_subtle)
                         .flex()
                         .items_center()
                         .justify_between()
@@ -202,12 +204,12 @@ impl Render for SshKeyManagerModal {
                                         .flex()
                                         .items_center()
                                         .gap_2()
-                                        .child(icon("key", 14.0, rgb(BLUE_400)))
+                                        .child(icon("key", 14.0, c.accent))
                                         .child(
                                             div()
                                                 .text_xs()
                                                 .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(TEXT_PRIMARY))
+                                                .text_color(c.text_primary)
                                                 .truncate()
                                                 .child(key.name.clone()),
                                         )
@@ -219,7 +221,7 @@ impl Render for SshKeyManagerModal {
                                 .child(
                                     div()
                                         .text_xs()
-                                        .text_color(rgb(TEXT_DIM))
+                                        .text_color(c.text_dim)
                                         .truncate()
                                         .child(format!("SHA256: {}", key.fingerprint)),
                                 ),
@@ -235,8 +237,8 @@ impl Render for SshKeyManagerModal {
                                         .p_1p5()
                                         .rounded_sm()
                                         .cursor_pointer()
-                                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
-                                        .child(icon("pencil", 13.0, rgb(TEXT_MUTED)))
+                                        .hover(|s| s.bg(c.surface_hover))
+                                        .child(icon("pencil", 13.0, c.text_muted))
                                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                             app_store(cx).update(cx, |s, cx| {
                                                 s.open_ssh_key_editor(Some(kid_edit.clone()), cx);

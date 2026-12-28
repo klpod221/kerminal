@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{confirm_delete_button, empty_state, icon, Badge, Button, Modal};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -160,6 +161,9 @@ impl TunnelListModal {
 
 impl Render for TunnelListModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let entity_refresh = cx.entity().clone();
         let pending_del = self.pending_delete_id.clone();
         let busy_id = self.busy_tunnel_id.clone();
@@ -235,9 +239,9 @@ impl Render for TunnelListModal {
                         .id(SharedString::from(format!("tunnel-row-{tid}")))
                         .p_3()
                         .rounded_lg()
-                        .bg(rgb(BG_SECONDARY))
+                        .bg(c.bg_secondary)
                         .border_1()
-                        .border_color(rgb(BORDER_GRAY_800))
+                        .border_color(c.border_subtle)
                         .flex()
                         .items_center()
                         .justify_between()
@@ -257,7 +261,7 @@ impl Render for TunnelListModal {
                                             div()
                                                 .text_xs()
                                                 .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(TEXT_PRIMARY))
+                                                .text_color(c.text_primary)
                                                 .truncate()
                                                 .child(t.name.clone()),
                                         )
@@ -267,7 +271,7 @@ impl Render for TunnelListModal {
                                 .child(
                                     div()
                                         .text_xs()
-                                        .text_color(rgb(TEXT_DIM))
+                                        .text_color(c.text_dim)
                                         .truncate()
                                         .child(route_desc),
                                 )
@@ -275,7 +279,7 @@ impl Render for TunnelListModal {
                                     el.child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(ROSE_TEXT))
+                                            .text_color(p.rose_text)
                                             .truncate()
                                             .child(err),
                                     )
@@ -292,14 +296,14 @@ impl Render for TunnelListModal {
                                         .p_1p5()
                                         .rounded_sm()
                                         .cursor_pointer()
-                                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                        .hover(|s| s.bg(c.surface_hover))
                                         .child(icon(
                                             if is_running { "square" } else { "play" },
                                             13.0,
                                             if is_running {
-                                                rgb(AMBER_TEXT)
+                                                p.amber_text
                                             } else {
-                                                rgb(SUCCESS_TEXT)
+                                                p.success_text
                                             },
                                         ))
                                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
@@ -318,8 +322,8 @@ impl Render for TunnelListModal {
                                         .p_1p5()
                                         .rounded_sm()
                                         .cursor_pointer()
-                                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
-                                        .child(icon("pencil", 13.0, rgb(TEXT_MUTED)))
+                                        .hover(|s| s.bg(c.surface_hover))
+                                        .child(icon("pencil", 13.0, c.text_muted))
                                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                             app_store(cx).update(cx, |s, cx| {
                                                 s.open_tunnel_editor(Some(tid_edit.clone()), cx);

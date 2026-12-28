@@ -8,7 +8,7 @@ mod transfers;
 pub mod types;
 
 use crate::state::app_store;
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{icon, Badge, Button, CodeEditor, TextInput, TextInputAction};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -317,6 +317,8 @@ impl SftpBrowserView {
     }
 
     fn render_workspace_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let entity = cx.entity().clone();
         let left_label = self.panes[0].endpoint.display_label();
         let right_label = self.panes[1].endpoint.display_label();
@@ -329,9 +331,9 @@ impl SftpBrowserView {
             .h(px(34.0))
             .w_full()
             .px_3()
-            .bg(rgb(BG_SECONDARY))
+            .bg(c.bg_secondary)
             .border_b_1()
-            .border_color(rgb(BORDER_GRAY_800))
+            .border_color(c.border_subtle)
             .flex()
             .items_center()
             .justify_between()
@@ -342,18 +344,18 @@ impl SftpBrowserView {
                     .items_center()
                     .gap_2()
                     .min_w_0()
-                    .child(icon("arrow-up-down", 13.0, rgb(BLUE_400)))
+                    .child(icon("arrow-up-down", 13.0, c.accent))
                     .child(
                         div()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT_PRIMARY))
+                            .text_color(c.text_primary)
                             .child("Transfers"),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(TEXT_DIM))
+                            .text_color(c.text_dim)
                             .truncate()
                             .child(format!("{left_label} ↔ {right_label}")),
                     )
@@ -398,6 +400,8 @@ impl Focusable for SftpBrowserView {
 
 impl Render for SftpBrowserView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let vw = f32::from(window.viewport_size().width);
         if vw > 200.0 {
             self.container_width = vw;
@@ -418,7 +422,7 @@ impl Render for SftpBrowserView {
             .min_h_0()
             .flex()
             .flex_col()
-            .bg(rgb(BG_PRIMARY))
+            .bg(c.bg_primary)
             .track_focus(&self.focus_handle)
             .on_mouse_move(move |event, _, cx| {
                 ent_move.update(cx, |this, cx| {
@@ -479,13 +483,13 @@ impl Render for SftpBrowserView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .hover(|s| s.bg(rgba(BLUE_500_20)))
-                            .when(is_resizing_split, |el| el.bg(rgba(BLUE_500_20)))
+                            .hover(|s| s.bg(c.accent_bg))
+                            .when(is_resizing_split, |el| el.bg(c.accent_bg))
                             .child(
                                 div()
                                     .w(px(1.0))
                                     .h_full()
-                                    .bg(rgb(BORDER_GRAY_800)),
+                                    .bg(c.border_subtle),
                             )
                             .on_mouse_down(MouseButton::Left, move |event, _, cx| {
                                 let x = f32::from(event.position.x);

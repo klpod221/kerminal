@@ -5,6 +5,8 @@ use super::*;
 
 impl SyncManagerModal {
     pub(super) fn render_settings_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let entity = cx.entity().clone();
         let ent_act = entity.clone();
         let ent_auto = entity.clone();
@@ -39,7 +41,7 @@ impl SyncManagerModal {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(TEXT_SECONDARY))
+                            .text_color(c.text_secondary)
                             .child("Enable Multi-Device Sync"),
                     )
                     .child(crate::ui::toggle_switch(
@@ -62,7 +64,7 @@ impl SyncManagerModal {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(TEXT_SECONDARY))
+                            .text_color(c.text_secondary)
                             .child("Enable Automatic Background Sync"),
                     )
                     .child(crate::ui::toggle_switch(

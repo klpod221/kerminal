@@ -3,7 +3,7 @@
 
 use super::SshProfileDrawer;
 use crate::state::app_store;
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{confirm_delete_button, icon, parse_hex_color, Badge};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
@@ -19,11 +19,13 @@ impl SshProfileDrawer {
         prof: &SSHProfile,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let dot_col = prof
             .color
             .as_deref()
             .and_then(parse_hex_color)
-            .unwrap_or(BLUE_400);
+            .unwrap_or(0x60a5fa);
         let prof_connect = prof.clone();
         let pid_sftp = prof.base.id.clone();
         let pid_edit = prof.base.id.clone();
@@ -35,10 +37,10 @@ impl SshProfileDrawer {
             .id(SharedString::from(format!("ssh-prof-{}", prof.base.id)))
             .p_2p5()
             .rounded_md()
-            .bg(rgb(BG_TERTIARY))
+            .bg(c.bg_tertiary)
             .border_1()
-            .border_color(rgb(BORDER_GRAY_800))
-            .hover(|s| s.border_color(rgba(BORDER_ACCENT_HOVER_RGBA)))
+            .border_color(c.border_subtle)
+            .hover(|s| s.border_color(c.accent_border))
             .cursor_pointer()
             .flex()
             .items_center()
@@ -54,7 +56,7 @@ impl SshProfileDrawer {
                     .items_center()
                     .gap_2p5()
                     .min_w_0()
-                    .child(icon("server", 14.0, rgb(dot_col)))
+                    .child(icon("server", 14.0, gpui::rgb(dot_col)))
                     .child(
                         div()
                             .flex()
@@ -64,14 +66,14 @@ impl SshProfileDrawer {
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(TEXT_PRIMARY))
+                                    .text_color(c.text_primary)
                                     .truncate()
                                     .child(prof.display_name()),
                             )
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_DIM))
+                                    .text_color(c.text_dim)
                                     .truncate()
                                     .child(format!("{}@{}:{}", prof.username, prof.host, prof.port)),
                             ),
@@ -87,8 +89,8 @@ impl SshProfileDrawer {
                             .id(SharedString::from(format!("ssh-sftp-{}", prof.base.id)))
                             .p_1()
                             .rounded_sm()
-                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
-                            .child(icon("folder-open", 13.0, rgb(BLUE_400)))
+                            .hover(|s| s.bg(c.surface_hover))
+                            .child(icon("folder-open", 13.0, c.accent))
                             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                 app_store(cx).update(cx, |s, cx| {
                                     s.open_sftp_with_profile(pid_sftp.clone(), cx);
@@ -101,8 +103,8 @@ impl SshProfileDrawer {
                             .id(SharedString::from(format!("ssh-edit-{}", prof.base.id)))
                             .p_1()
                             .rounded_sm()
-                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
-                            .child(icon("pencil", 13.0, rgb(TEXT_MUTED)))
+                            .hover(|s| s.bg(c.surface_hover))
+                            .child(icon("pencil", 13.0, c.text_muted))
                             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                 app_store(cx).update(cx, |s, cx| {
                                     s.open_ssh_profile_editor(Some(pid_edit.clone()), cx);
@@ -136,6 +138,8 @@ impl SshProfileDrawer {
         group_profiles: Vec<&SSHProfile>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let is_collapsed = self.collapsed_groups.contains(&grp.base.id);
         let gid_toggle = grp.base.id.clone();
         let gid_edit = grp.base.id.clone();
@@ -145,7 +149,7 @@ impl SshProfileDrawer {
             .color
             .as_deref()
             .and_then(parse_hex_color)
-            .unwrap_or(BLUE_400);
+            .unwrap_or(0x60a5fa);
         let ent_toggle = cx.entity().clone();
         let ent_del = cx.entity().clone();
 
@@ -159,7 +163,7 @@ impl SshProfileDrawer {
                     .px_2()
                     .py_1()
                     .rounded_md()
-                    .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                    .hover(|s| s.bg(c.surface_hover))
                     .cursor_pointer()
                     .flex()
                     .items_center()
@@ -184,7 +188,7 @@ impl SshProfileDrawer {
                                     "chevron-down"
                                 },
                                 13.0,
-                                rgb(TEXT_MUTED),
+                                c.text_muted,
                             ))
                             .child(icon(
                                 if is_collapsed {
@@ -193,13 +197,13 @@ impl SshProfileDrawer {
                                     "folder-open"
                                 },
                                 13.0,
-                                rgb(grp_color),
+                                gpui::rgb(grp_color),
                             ))
                             .child(
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(TEXT_SECONDARY))
+                                    .text_color(c.text_secondary)
                                     .child(format!("{} ({})", grp.name, group_profiles.len())),
                             ),
                     )
@@ -213,8 +217,8 @@ impl SshProfileDrawer {
                                     .id(SharedString::from(format!("grp-edit-{}", grp.base.id)))
                                     .p_1()
                                     .rounded_sm()
-                                    .hover(|s| s.bg(rgb(BG_TERTIARY)))
-                                    .child(icon("pencil", 12.0, rgb(TEXT_MUTED)))
+                                    .hover(|s| s.bg(c.bg_tertiary))
+                                    .child(icon("pencil", 12.0, c.text_muted))
                                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                         app_store(cx).update(cx, |s, cx| {
                                             s.open_ssh_group_editor(Some(gid_edit.clone()), cx);
@@ -264,6 +268,8 @@ impl SshProfileDrawer {
         host: SSHConfigHost,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let host_conn = host.clone();
         let host_imp = host.clone();
         let ent_i = cx.entity().clone();
@@ -272,10 +278,10 @@ impl SshProfileDrawer {
             .id(SharedString::from(format!("ssh-cfg-{idx}")))
             .p_2()
             .rounded_md()
-            .bg(rgb(BG_TERTIARY))
+            .bg(c.bg_tertiary)
             .border_1()
-            .border_color(rgb(BORDER_GRAY_800))
-            .hover(|s| s.border_color(rgba(BORDER_ACCENT_HOVER_RGBA)))
+            .border_color(c.border_subtle)
+            .hover(|s| s.border_color(c.accent_border))
             .cursor_pointer()
             .flex()
             .items_center()
@@ -299,7 +305,7 @@ impl SshProfileDrawer {
                     .items_center()
                     .gap_2()
                     .min_w_0()
-                    .child(icon("server", 13.0, rgb(TEXT_MUTED)))
+                    .child(icon("server", 13.0, c.text_muted))
                     .child(
                         div()
                             .flex()
@@ -308,14 +314,14 @@ impl SshProfileDrawer {
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_PRIMARY))
+                                    .text_color(c.text_primary)
                                     .truncate()
                                     .child(host.name.clone()),
                             )
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_DIM))
+                                    .text_color(c.text_dim)
                                     .truncate()
                                     .child(format!(
                                         "{}@{}:{}",
@@ -337,8 +343,8 @@ impl SshProfileDrawer {
                             .id(SharedString::from(format!("cfg-imp-{idx}")))
                             .p_1()
                             .rounded_sm()
-                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
-                            .child(icon("download", 12.0, rgb(BLUE_400)))
+                            .hover(|s| s.bg(c.surface_hover))
+                            .child(icon("download", 12.0, c.accent))
                             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                 ent_i.update(cx, |this, cx| {
                                     this.import_config_host(&host_imp, cx);

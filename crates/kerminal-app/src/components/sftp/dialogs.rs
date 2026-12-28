@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::{SftpBrowserView, SftpOverlay};
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{alert_box, chip, empty_state, form_field, AlertKind, Badge, Button, Modal};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -13,6 +13,8 @@ use kerminal_core::models::sftp::sync::{DiffType, SyncDirection};
 
 impl SftpBrowserView {
     pub(super) fn render_overlay(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let entity = cx.entity().clone();
         match &self.overlay {
             SftpOverlay::None => div().into_any_element(),
@@ -166,7 +168,7 @@ impl SftpBrowserView {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(TEXT_DIM))
+                            .text_color(c.text_dim)
                             .truncate()
                             .child(path.clone()),
                     )
@@ -257,7 +259,7 @@ impl SftpBrowserView {
                                     .flex_1()
                                     .min_w_0()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_DIM))
+                                    .text_color(c.text_dim)
                                     .truncate()
                                     .child(path.clone()),
                             ),
@@ -374,7 +376,7 @@ impl SftpBrowserView {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(TEXT_DIM))
+                            .text_color(c.text_dim)
                             .child("Ctrl+F Find  •  Ctrl+S Save"),
                     )
                     .child(
@@ -482,23 +484,23 @@ impl SftpBrowserView {
                                     .id(SharedString::from(format!("sftp-sr-{i}")))
                                     .p_2()
                                     .rounded_md()
-                                    .bg(rgb(BG_SECONDARY))
+                                    .bg(c.bg_secondary)
                                     .border_1()
-                                    .border_color(rgb(BORDER_GRAY_800))
+                                    .border_color(c.border_subtle)
                                     .flex()
                                     .flex_col()
                                     .gap_0p5()
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(BLUE_400))
+                                            .text_color(c.accent)
                                             .truncate()
                                             .child(format!("{}:{}", r.file_path, r.line_number)),
                                     )
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_SECONDARY))
+                                            .text_color(c.text_secondary)
                                             .truncate()
                                             .child(r.content.clone()),
                                     )
@@ -588,7 +590,7 @@ impl SftpBrowserView {
                             .items_center()
                             .justify_center()
                             .text_xs()
-                            .text_color(rgb(TEXT_MUTED))
+                            .text_color(c.text_muted)
                             .child("Comparing local and remote directories...")
                             .into_any_element()
                     } else if non_identical.is_empty() {
@@ -622,9 +624,9 @@ impl SftpBrowserView {
                                     .px_2p5()
                                     .py_1p5()
                                     .rounded_md()
-                                    .bg(rgb(BG_SECONDARY))
+                                    .bg(c.bg_secondary)
                                     .border_1()
-                                    .border_color(rgb(BORDER_GRAY_800))
+                                    .border_color(c.border_subtle)
                                     .flex()
                                     .items_center()
                                     .justify_between()
@@ -634,7 +636,7 @@ impl SftpBrowserView {
                                             .flex_1()
                                             .min_w_0()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .text_color(c.text_primary)
                                             .truncate()
                                             .child(d.path.clone()),
                                     )

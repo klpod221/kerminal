@@ -8,7 +8,8 @@ use super::super::skill::{
     check_skill_status, SkillStatus, KERMINAL_CTL_SKILL_VERSION,
 };
 use crate::state::{app_store, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{
     context_menu_store, form_field, icon, Button, ContextMenuItem,
 };
@@ -35,6 +36,9 @@ impl Focusable for AiAgentPanel {
 
 impl Render for AiAgentPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         if self.pending_focus_agent {
             self.pending_focus_agent = false;
             if let Some(view) = &self.agent_view {
@@ -61,9 +65,9 @@ impl Render for AiAgentPanel {
             .w_full()
             .px_3()
             .py_2()
-            .bg(rgb(BG_SECONDARY))
+            .bg(c.bg_secondary)
             .border_b_1()
-            .border_color(rgb(BORDER_GRAY_800))
+            .border_color(c.border_subtle)
             .flex()
             .items_center()
             .justify_between()
@@ -75,12 +79,12 @@ impl Render for AiAgentPanel {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(icon("bot", 14.0, rgb(BLUE_400)))
+                    .child(icon("bot", 14.0, c.accent))
                     .child(
                         div()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT_PRIMARY))
+                            .text_color(c.text_primary)
                             .child("AI Agent"),
                     )
                     .when(is_running, |el| {
@@ -91,9 +95,9 @@ impl Render for AiAgentPanel {
                                     .px_1p5()
                                     .py_0p5()
                                     .rounded_sm()
-                                    .bg(rgb(BG_TERTIARY))
+                                    .bg(c.bg_tertiary)
                                     .text_xs()
-                                    .text_color(rgb(TEXT_DIM))
+                                    .text_color(c.text_dim)
                                     .truncate()
                                     .child(format!("Bound: {title}")),
                             )
@@ -208,9 +212,9 @@ impl Render for AiAgentPanel {
                 None => "Custom command".to_string(),
             };
             let status_color = if current_installed {
-                SUCCESS_TEXT
+                p.success_text
             } else {
-                ROSE_TEXT
+                p.rose_text
             };
 
             let total_count = self.sessions.len();
@@ -245,11 +249,11 @@ impl Render for AiAgentPanel {
             let installed_snapshot = self.installed.clone();
             let selected_provider = self.provider;
             let skill_badge = match &self.skill_status {
-                SkillStatus::CustomPrompt => (ACCENT_BLUE, "Skill / Prompt".to_string()),
-                SkillStatus::NotInstalled => (ACCENT_BLUE, "Inject Skill".to_string()),
-                SkillStatus::Outdated { .. } => (AMBER_TEXT, "Update Skill".to_string()),
+                SkillStatus::CustomPrompt => (c.accent, "Skill / Prompt".to_string()),
+                SkillStatus::NotInstalled => (c.accent, "Inject Skill".to_string()),
+                SkillStatus::Outdated { .. } => (p.amber_text, "Update Skill".to_string()),
                 SkillStatus::UpToDate => (
-                    SUCCESS_TEXT,
+                    p.success_text,
                     format!("Skill v{KERMINAL_CTL_SKILL_VERSION}"),
                 ),
             };
@@ -261,11 +265,11 @@ impl Render for AiAgentPanel {
                     .flex_col()
                     .items_center()
                     .gap_1p5()
-                    .child(icon("bot", 22.0, rgb(TEXT_DIM)))
+                    .child(icon("bot", 22.0, c.text_dim))
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(TEXT_MUTED))
+                            .text_color(c.text_muted)
                             .child(if self.filter_current_tab {
                                 "No sessions for this tab yet"
                             } else {
@@ -275,7 +279,7 @@ impl Render for AiAgentPanel {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(TEXT_DIM))
+                            .text_color(c.text_dim)
                             .child("Click Launch above to start an AI session."),
                     )
                     .into_any_element()
@@ -304,10 +308,10 @@ impl Render for AiAgentPanel {
                             .px_3()
                             .py_2()
                             .rounded_md()
-                            .bg(rgb(BG_SECONDARY))
+                            .bg(c.bg_secondary)
                             .border_1()
-                            .border_color(rgb(BORDER_GRAY_800))
-                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                            .border_color(c.border_subtle)
+                            .hover(|s| s.bg(c.surface_hover))
                             .cursor_pointer()
                             .flex()
                             .flex_col()
@@ -342,7 +346,7 @@ impl Render for AiAgentPanel {
                                             .min_w_0()
                                             .text_xs()
                                             .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .text_color(c.text_primary)
                                             .truncate()
                                             .child(sess.title)
                                             .into_any_element()
@@ -360,9 +364,9 @@ impl Render for AiAgentPanel {
                                                     )))
                                                     .p_1()
                                                     .rounded_sm()
-                                                    .hover(|s| s.bg(rgb(BG_TERTIARY)))
+                                                    .hover(|s| s.bg(c.bg_tertiary))
                                                     .cursor_pointer()
-                                                    .child(icon("pencil", 12.0, rgb(TEXT_MUTED)))
+                                                    .child(icon("pencil", 12.0, c.text_muted))
                                                     .on_mouse_down(
                                                         MouseButton::Left,
                                                         move |_, _, cx| {
@@ -384,9 +388,9 @@ impl Render for AiAgentPanel {
                                                     )))
                                                     .p_1()
                                                     .rounded_sm()
-                                                    .hover(|s| s.bg(rgb(BG_TERTIARY)))
+                                                    .hover(|s| s.bg(c.bg_tertiary))
                                                     .cursor_pointer()
-                                                    .child(icon("trash-2", 12.0, rgb(ROSE_TEXT)))
+                                                    .child(icon("trash-2", 12.0, p.rose_text))
                                                     .on_mouse_down(
                                                         MouseButton::Left,
                                                         move |_, _, cx| {
@@ -408,13 +412,13 @@ impl Render for AiAgentPanel {
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_DIM))
+                                            .text_color(c.text_dim)
                                             .child(subtitle),
                                     )
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_DIM))
+                                            .text_color(c.text_dim)
                                             .child("Click to resume"),
                                     ),
                             )
@@ -442,7 +446,7 @@ impl Render for AiAgentPanel {
                                 .flex_1()
                                 .min_w_0()
                                 .text_xs()
-                                .text_color(rgb(TEXT_DIM))
+                                .text_color(c.text_dim)
                                 .truncate()
                                 .child(target_line),
                         )
@@ -461,10 +465,10 @@ impl Render for AiAgentPanel {
                                             .px_2()
                                             .py_0p5()
                                             .rounded_full()
-                                            .bg(rgb(BG_SECONDARY))
+                                            .bg(c.bg_secondary)
                                             .border_1()
-                                            .border_color(rgb(BORDER_GRAY_800))
-                                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                            .border_color(c.border_subtle)
+                                            .hover(|s| s.bg(c.surface_hover))
                                             .cursor_pointer()
                                             .flex()
                                             .items_center()
@@ -474,12 +478,12 @@ impl Render for AiAgentPanel {
                                                     .w(px(6.0))
                                                     .h(px(6.0))
                                                     .rounded_full()
-                                                    .bg(rgb(dot_color)),
+                                                    .bg(dot_color),
                                             )
                                             .child(
                                                 div()
                                                     .text_xs()
-                                                    .text_color(rgb(TEXT_SECONDARY))
+                                                    .text_color(c.text_secondary)
                                                     .child(label),
                                             )
                                             .on_mouse_down(
@@ -498,9 +502,9 @@ impl Render for AiAgentPanel {
                                                 .id("agent-skill-reinject")
                                                 .p_1()
                                                 .rounded_sm()
-                                                .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                                .hover(|s| s.bg(c.surface_hover))
                                                 .cursor_pointer()
-                                                .child(icon("refresh-cw", 12.0, rgb(TEXT_MUTED)))
+                                                .child(icon("refresh-cw", 12.0, c.text_muted))
                                                 .on_mouse_down(
                                                     MouseButton::Left,
                                                     move |_, _, cx| {
@@ -529,10 +533,10 @@ impl Render for AiAgentPanel {
                                 .px_2p5()
                                 .py_1p5()
                                 .rounded_md()
-                                .bg(rgb(BG_SECONDARY))
+                                .bg(c.bg_secondary)
                                 .border_1()
-                                .border_color(rgb(BORDER_GRAY_800))
-                                .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                .border_color(c.border_subtle)
+                                .hover(|s| s.bg(c.surface_hover))
                                 .cursor_pointer()
                                 .flex()
                                 .items_center()
@@ -596,7 +600,7 @@ impl Render for AiAgentPanel {
                                         .flex()
                                         .items_center()
                                         .gap_2()
-                                        .child(icon("terminal", 14.0, rgb(TEXT_MUTED)))
+                                        .child(icon("terminal", 14.0, c.text_muted))
                                         .child(
                                             div()
                                                 .flex_1()
@@ -607,7 +611,7 @@ impl Render for AiAgentPanel {
                                                     div()
                                                         .text_xs()
                                                         .font_weight(FontWeight::MEDIUM)
-                                                        .text_color(rgb(TEXT_PRIMARY))
+                                                        .text_color(c.text_primary)
                                                         .truncate()
                                                         .child(self.provider.label()),
                                                 )
@@ -621,19 +625,19 @@ impl Render for AiAgentPanel {
                                                                 .w(px(6.0))
                                                                 .h(px(6.0))
                                                                 .rounded_full()
-                                                                .bg(rgb(status_color)),
+                                                                .bg(status_color),
                                                         )
                                                         .child(
                                                             div()
                                                                 .text_xs()
-                                                                .text_color(rgb(TEXT_DIM))
+                                                                .text_color(c.text_dim)
                                                                 .truncate()
                                                                 .child(status_text),
                                                         ),
                                                 ),
                                         ),
                                 )
-                                .child(icon("chevron-down", 13.0, rgb(TEXT_MUTED))),
+                                .child(icon("chevron-down", 13.0, c.text_muted)),
                         )
                         .child(
                             div().flex_shrink_0().child(
@@ -664,9 +668,9 @@ impl Render for AiAgentPanel {
                             div()
                                 .p_3()
                                 .rounded_md()
-                                .bg(rgb(BG_SECONDARY))
+                                .bg(c.bg_secondary)
                                 .border_1()
-                                .border_color(rgb(BORDER_GRAY_800))
+                                .border_color(c.border_subtle)
                                 .flex()
                                 .flex_col()
                                 .gap_2()
@@ -680,7 +684,7 @@ impl Render for AiAgentPanel {
                                             div()
                                                 .text_xs()
                                                 .font_weight(FontWeight::MEDIUM)
-                                                .text_color(rgb(TEXT_PRIMARY))
+                                                .text_color(c.text_primary)
                                                 .child(if is_installing_current {
                                                     format!("Installing {current_label}...")
                                                 } else {
@@ -690,7 +694,7 @@ impl Render for AiAgentPanel {
                                         .child(
                                             div()
                                                 .text_xs()
-                                                .text_color(rgb(TEXT_DIM))
+                                                .text_color(c.text_dim)
                                                 .child(if is_installing_current {
                                                     "Detecting binary..."
                                                 } else {
@@ -703,11 +707,11 @@ impl Render for AiAgentPanel {
                                         .px_2p5()
                                         .py_1p5()
                                         .rounded_sm()
-                                        .bg(rgb(BG_PRIMARY))
+                                        .bg(c.bg_primary)
                                         .border_1()
-                                        .border_color(rgb(BORDER_GRAY_800))
+                                        .border_color(c.border_subtle)
                                         .text_xs()
-                                        .text_color(rgb(TEXT_SECONDARY))
+                                        .text_color(c.text_secondary)
                                         .truncate()
                                         .child(cmd),
                                 )
@@ -759,11 +763,11 @@ impl Render for AiAgentPanel {
                             .px_3()
                             .py_2()
                             .rounded_md()
-                            .bg(rgb(BG_TERTIARY))
+                            .bg(c.bg_tertiary)
                             .border_1()
-                            .border_color(rgb(DANGER_SOLID))
+                            .border_color(p.danger_solid)
                             .text_xs()
-                            .text_color(rgb(DANGER_TEXT))
+                            .text_color(p.danger_text)
                             .child(err),
                     )
                 })
@@ -784,7 +788,7 @@ impl Render for AiAgentPanel {
                                     div()
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(TEXT_PRIMARY))
+                                        .text_color(c.text_primary)
                                         .child("Sessions"),
                                 )
                                 .child(
@@ -792,9 +796,9 @@ impl Render for AiAgentPanel {
                                         .id("agent-sessions-refresh")
                                         .p_1()
                                         .rounded_sm()
-                                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                        .hover(|s| s.bg(c.surface_hover))
                                         .cursor_pointer()
-                                        .child(icon("refresh-cw", 12.0, rgb(TEXT_MUTED)))
+                                        .child(icon("refresh-cw", 12.0, c.text_muted))
                                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                             ent_refresh.update(cx, |this, cx| {
                                                 this.installed = probe_installed_providers();
@@ -818,9 +822,9 @@ impl Render for AiAgentPanel {
                                 .items_center()
                                 .p_0p5()
                                 .rounded_md()
-                                .bg(rgb(BG_SECONDARY))
+                                .bg(c.bg_secondary)
                                 .border_1()
-                                .border_color(rgb(BORDER_GRAY_800))
+                                .border_color(c.border_subtle)
                                 .child(
                                     div()
                                         .id("agent-filter-tab")
@@ -829,16 +833,16 @@ impl Render for AiAgentPanel {
                                         .rounded_sm()
                                         .cursor_pointer()
                                         .bg(if self.filter_current_tab {
-                                            rgb(BG_TERTIARY)
+                                            c.bg_tertiary
                                         } else {
-                                            rgb(BG_SECONDARY)
+                                            c.bg_secondary
                                         })
                                         .text_xs()
-                                        .text_color(rgb(if self.filter_current_tab {
-                                            TEXT_PRIMARY
+                                        .text_color(if self.filter_current_tab {
+                                            c.text_primary
                                         } else {
-                                            TEXT_DIM
-                                        }))
+                                            c.text_dim
+                                        })
                                         .child(format!("Current Tab {current_tab_count}"))
                                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                             ent_filter_tab.update(cx, |this, cx| {
@@ -856,16 +860,16 @@ impl Render for AiAgentPanel {
                                         .rounded_sm()
                                         .cursor_pointer()
                                         .bg(if !self.filter_current_tab {
-                                            rgb(BG_TERTIARY)
+                                            c.bg_tertiary
                                         } else {
-                                            rgb(BG_SECONDARY)
+                                            c.bg_secondary
                                         })
                                         .text_xs()
-                                        .text_color(rgb(if !self.filter_current_tab {
-                                            TEXT_PRIMARY
+                                        .text_color(if !self.filter_current_tab {
+                                            c.text_primary
                                         } else {
-                                            TEXT_DIM
-                                        }))
+                                            c.text_dim
+                                        })
                                         .child(format!("All {total_count}"))
                                         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                             ent_filter_all.update(cx, |this, cx| {
@@ -891,7 +895,7 @@ impl Render for AiAgentPanel {
         div()
             .w_full()
             .h_full()
-            .bg(rgb(BG_PRIMARY))
+            .bg(c.bg_primary)
             .flex()
             .flex_col()
             .child(header)

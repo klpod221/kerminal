@@ -1,3 +1,5 @@
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -14,6 +16,9 @@ use super::TerminalView;
 
 impl Render for TerminalView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let store = app_store(cx).read(cx);
         let palette = store.settings.palette.clone();
         let font_family = SharedString::from(store.settings.font_family.clone());
@@ -76,21 +81,21 @@ impl Render for TerminalView {
                         .px_2p5()
                         .py_0p5()
                         .rounded_full()
-                        .bg(gpui::rgba(crate::theme::ui_tokens::BLUE_500_20))
+                        .bg(c.accent_bg)
                         .border_1()
-                        .border_color(gpui::rgba(crate::theme::ui_tokens::BLUE_500_40))
+                        .border_color(c.accent_border)
                         .flex()
                         .items_center()
                         .gap_2()
                         .text_xs()
                         .child(
                             div()
-                                .text_color(rgb(crate::theme::ui_tokens::ACCENT_BLUE))
+                                .text_color(c.accent)
                                 .child("QUICK SELECT"),
                         )
                         .child(
                             div()
-                                .text_color(rgb(crate::theme::ui_tokens::TEXT_MUTED))
+                                .text_color(c.text_muted)
                                 .child("A–Z · click · Esc"),
                         ),
                 )
@@ -114,7 +119,7 @@ impl Render for TerminalView {
                         .child(div().text_color(rgb(0xfbbf24)).child(vi_mode_label))
                         .child(
                             div()
-                                .text_color(rgb(crate::theme::ui_tokens::TEXT_MUTED))
+                                .text_color(c.text_muted)
                                 .child("hjkl · w/b · v/V · y · Esc"),
                         ),
                 )
@@ -130,12 +135,12 @@ impl Render for TerminalView {
                         .py_0p5()
                         .rounded_full()
                         .cursor_pointer()
-                        .bg(gpui::rgba(crate::theme::ui_tokens::DANGER_BG))
+                        .bg(p.danger_bg)
                         .border_1()
-                        .border_color(gpui::rgba(crate::theme::ui_tokens::DANGER_BORDER))
-                        .hover(|s| s.bg(gpui::rgba(crate::theme::ui_tokens::DANGER_BG_HOVER)))
+                        .border_color(p.danger_border)
+                        .hover(|s| s.bg(p.danger_bg_hover))
                         .text_xs()
-                        .text_color(rgb(crate::theme::ui_tokens::ROSE_TEXT))
+                        .text_color(p.rose_text)
                         .child("● REC  •  Stop")
                         .on_mouse_down(
                             MouseButton::Left,
@@ -175,7 +180,7 @@ impl Render for TerminalView {
                                         background: palette.background,
                                         foreground: palette.foreground,
                                         cursor: palette.cursor,
-                                        accent: rgb(crate::theme::ui_tokens::ACCENT_BLUE).into(),
+                                        accent: c.accent.into(),
                                         ansi: palette.ansi,
                                         is_light: palette.is_light,
                                     }),
@@ -206,11 +211,11 @@ impl Render for TerminalView {
                                             .top(top)
                                             .px_1()
                                             .rounded_sm()
-                                            .bg(rgb(crate::theme::ui_tokens::AMBER_TEXT))
+                                            .bg(p.amber_text)
                                             .border_1()
-                                            .border_color(rgb(crate::theme::ui_tokens::BG_PRIMARY))
+                                            .border_color(c.bg_primary)
                                             .text_xs()
-                                            .text_color(rgb(crate::theme::ui_tokens::BG_PRIMARY))
+                                            .text_color(c.bg_primary)
                                             .cursor_pointer()
                                             .shadow_md()
                                             .child(hint)

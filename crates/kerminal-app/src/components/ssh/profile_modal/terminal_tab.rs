@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::SshProfileModal;
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{form_field, toggle_switch};
 use gpui::{div, AnyElement, Context, IntoElement, ParentElement, Styled};
 
 impl SshProfileModal {
     pub(super) fn render_terminal_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        let c = Theme::active(cx).colors;
         let ent_ka = cx.entity().clone();
         let ent_comp = cx.entity().clone();
 
@@ -30,7 +31,7 @@ impl SshProfileModal {
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_SECONDARY))
+                                    .text_color(c.text_secondary)
                                     .child("Keep Alive"),
                             )
                             .child(toggle_switch("ssh-keep-alive", self.keep_alive, move |_, cx| {
@@ -48,7 +49,7 @@ impl SshProfileModal {
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_SECONDARY))
+                                    .text_color(c.text_secondary)
                                     .child("Compression"),
                             )
                             .child(toggle_switch(

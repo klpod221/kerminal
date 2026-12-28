@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{icon, Badge, Button, Modal};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
@@ -87,6 +87,8 @@ impl SshHostKeyModal {
 
 impl Render for SshHostKeyModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let store = app_store(cx);
         let Some(pending) = store.read(cx).pending_ssh_host_key.clone() else {
             return div().into_any_element();
@@ -113,8 +115,8 @@ impl Render for SshHostKeyModal {
                 div()
                     .rounded_lg()
                     .border_1()
-                    .border_color(rgba(if is_danger { 0xef444466 } else { 0xf59e0b66 }))
-                    .bg(rgba(if is_danger { 0xef444420 } else { 0xf59e0b18 }))
+                    .border_color(gpui::rgba(if is_danger { 0xef444466 } else { 0xf59e0b66 }))
+                    .bg(gpui::rgba(if is_danger { 0xef444420 } else { 0xf59e0b18 }))
                     .p_3()
                     .flex()
                     .items_center()
@@ -124,12 +126,12 @@ impl Render for SshHostKeyModal {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(icon("shield-alert", 16.0, rgb(warn_color)))
+                            .child(icon("shield-alert", 16.0, gpui::rgb(warn_color)))
                             .child(
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(TEXT_PRIMARY))
+                                    .text_color(c.text_primary)
                                     .child(format!("{}:{}", pending.host, pending.port)),
                             ),
                     )
@@ -139,8 +141,8 @@ impl Render for SshHostKeyModal {
                 div()
                     .rounded_lg()
                     .border_1()
-                    .border_color(rgba(ZINC_700_60))
-                    .bg(rgb(BG_PRIMARY))
+                    .border_color(c.border_subtle)
+                    .bg(c.bg_primary)
                     .p_3()
                     .flex()
                     .flex_col()
@@ -150,10 +152,10 @@ impl Render for SshHostKeyModal {
                         div()
                             .flex()
                             .justify_between()
-                            .child(div().text_color(rgb(ZINC_400)).child("Algorithm"))
+                            .child(div().text_color(c.text_muted).child("Algorithm"))
                             .child(
                                 div()
-                                    .text_color(rgb(TEXT_PRIMARY))
+                                    .text_color(c.text_primary)
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(pending.inspection.algorithm.clone()),
                             ),
@@ -163,10 +165,10 @@ impl Render for SshHostKeyModal {
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(div().text_color(rgb(ZINC_400)).child("Fingerprint"))
+                            .child(div().text_color(c.text_muted).child("Fingerprint"))
                             .child(
                                 div()
-                                    .text_color(rgb(ACCENT_BLUE))
+                                    .text_color(c.accent)
                                     .child(pending.inspection.fingerprint.clone()),
                             ),
                     ),
@@ -176,11 +178,11 @@ impl Render for SshHostKeyModal {
                     div()
                         .rounded_md()
                         .border_1()
-                        .border_color(rgba(0xef444466))
-                        .bg(rgba(0xef444418))
+                        .border_color(gpui::rgba(0xef444466))
+                        .bg(gpui::rgba(0xef444418))
                         .p_2p5()
                         .text_xs()
-                        .text_color(rgb(0xfca5a5))
+                        .text_color(gpui::rgb(0xfca5a5))
                         .child("This host key is explicitly marked @revoked in known_hosts and cannot be trusted."),
                 )
             });

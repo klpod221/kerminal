@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{icon, Badge, Button, Modal, TextInput, TextInputAction};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -243,6 +243,8 @@ impl Focusable for HistorySearchModal {
 
 impl Render for HistorySearchModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let mut list = div()
             .id("history-results-scroll")
             .max_h(px(360.0))
@@ -257,7 +259,7 @@ impl Render for HistorySearchModal {
                     .py_8()
                     .text_center()
                     .text_xs()
-                    .text_color(rgb(TEXT_MUTED))
+                    .text_color(c.text_muted)
                     .child("Loading shell history..."),
             );
         } else if let Some(err) = &self.error {
@@ -266,7 +268,7 @@ impl Render for HistorySearchModal {
                     .py_6()
                     .text_center()
                     .text_xs()
-                    .text_color(rgb(0xf87171))
+                    .text_color(gpui::rgb(0xf87171))
                     .child(err.clone()),
             );
         } else if self.results.is_empty() {
@@ -275,7 +277,7 @@ impl Render for HistorySearchModal {
                     .py_8()
                     .text_center()
                     .text_xs()
-                    .text_color(rgb(TEXT_MUTED))
+                    .text_color(c.text_muted)
                     .child("No matching commands found."),
             );
         } else {
@@ -296,16 +298,16 @@ impl Render for HistorySearchModal {
                         .rounded_lg()
                         .border_1()
                         .border_color(if is_selected {
-                            rgba(BLUE_500_40)
+                            c.accent_border
                         } else {
-                            rgba(ZINC_700_40)
+                            c.border_subtle
                         })
                         .bg(if is_selected {
-                            rgba(BLUE_500_20)
+                            c.accent_bg
                         } else {
-                            rgba(ZINC_800_40)
+                            c.bg_tertiary
                         })
-                        .hover(|s| s.bg(rgba(ZINC_700_40)))
+                        .hover(|s| s.bg(c.border_subtle))
                         .cursor_pointer()
                         .flex()
                         .items_center()
@@ -328,7 +330,7 @@ impl Render for HistorySearchModal {
                                     div()
                                         .text_xs()
                                         .font_weight(FontWeight::MEDIUM)
-                                        .text_color(rgb(TEXT_PRIMARY))
+                                        .text_color(c.text_primary)
                                         .truncate()
                                         .child(entry.command.clone()),
                                 )
@@ -336,7 +338,7 @@ impl Render for HistorySearchModal {
                                     el.child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_DIM))
+                                            .text_color(c.text_dim)
                                             .child(ts_label),
                                     )
                                 }),
@@ -346,7 +348,7 @@ impl Render for HistorySearchModal {
                                 .id(("history-copy", idx))
                                 .p_1p5()
                                 .rounded_md()
-                                .hover(|s| s.bg(rgba(ZINC_700_60)))
+                                .hover(|s| s.bg(c.border_subtle))
                                 .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(
                                         cmd_copy.clone(),
@@ -360,7 +362,7 @@ impl Render for HistorySearchModal {
                                     });
                                     cx.stop_propagation();
                                 })
-                                .child(icon("copy", 13.0, rgb(ZINC_400))),
+                                .child(icon("copy", 13.0, c.text_muted)),
                         ),
                 );
             }

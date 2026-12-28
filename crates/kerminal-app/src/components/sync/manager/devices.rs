@@ -5,6 +5,8 @@ use super::*;
 
 impl SyncManagerModal {
     pub(super) fn render_devices_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let entity = cx.entity().clone();
         let current_id = self.current_device.as_ref().map(|d| d.device_id.clone());
 
@@ -17,9 +19,9 @@ impl SyncManagerModal {
                 div()
                     .p_3p5()
                     .rounded_xl()
-                    .bg(rgb(BG_SECONDARY))
+                    .bg(c.bg_secondary)
                     .border_1()
-                    .border_color(rgb(BORDER_GRAY_800))
+                    .border_color(c.border_subtle)
                     .flex()
                     .items_end()
                     .gap_3()
@@ -62,9 +64,9 @@ impl SyncManagerModal {
                         div()
                             .p_3()
                             .rounded_xl()
-                            .bg(rgb(BG_SECONDARY))
+                            .bg(c.bg_secondary)
                             .border_1()
-                            .border_color(rgb(BORDER_GRAY_800))
+                            .border_color(c.border_subtle)
                             .flex()
                             .items_center()
                             .justify_between()
@@ -85,7 +87,7 @@ impl SyncManagerModal {
                                                 div()
                                                     .text_xs()
                                                     .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(rgb(TEXT_PRIMARY))
+                                                    .text_color(c.text_primary)
                                                     .child(d.device_name.clone()),
                                             )
                                             .when(is_curr, |el| el.child(Badge::new("Current").success())),
@@ -93,7 +95,7 @@ impl SyncManagerModal {
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_DIM))
+                                            .text_color(c.text_dim)
                                             .child(format!(
                                                 "{} ({}) • {} • v{}",
                                                 d.os_info.os_type,
@@ -106,7 +108,7 @@ impl SyncManagerModal {
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_MUTED))
+                                    .text_color(c.text_muted)
                                     .child(d.last_seen.format("%Y-%m-%d %H:%M").to_string()),
                             )
                     }))

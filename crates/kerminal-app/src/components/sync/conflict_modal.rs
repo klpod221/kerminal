@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, SettingsTab, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{alert_box, AlertKind, Badge, Button, Modal};
 use gpui::{
     div, px, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
@@ -97,6 +98,9 @@ impl ConflictResolutionModal {
 
 impl Render for ConflictResolutionModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let tc = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let entity = cx.entity().clone();
         let body = if let Some(c) = &self.conflict {
             let local_json = self.local_json.clone();
@@ -123,14 +127,14 @@ impl Render for ConflictResolutionModal {
                                 .child(
                                     div()
                                         .text_xs()
-                                        .text_color(rgb(TEXT_SECONDARY))
+                                        .text_color(tc.text_secondary)
                                         .child(format!("ID: {}", c.entity_id)),
                                 ),
                         )
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(TEXT_DIM))
+                                .text_color(tc.text_dim)
                                 .child(c.created_at.format("%Y-%m-%d %H:%M:%S UTC").to_string()),
                         ),
                 )
@@ -157,7 +161,7 @@ impl Render for ConflictResolutionModal {
                                     div()
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(BLUE_400))
+                                        .text_color(tc.accent)
                                         .child("Local Data"),
                                 )
                                 .child(
@@ -167,13 +171,13 @@ impl Render for ConflictResolutionModal {
                                         .min_h_0()
                                         .p_3()
                                         .rounded_lg()
-                                        .bg(rgb(BG_PRIMARY))
+                                        .bg(tc.bg_primary)
                                         .border_1()
-                                        .border_color(rgb(BORDER_GRAY_800))
+                                        .border_color(tc.border_subtle)
                                         .overflow_y_scroll()
                                         .font_family("FiraCode Nerd Font")
                                         .text_xs()
-                                        .text_color(rgb(TEXT_SECONDARY))
+                                        .text_color(tc.text_secondary)
                                         .child(local_json),
                                 ),
                         )
@@ -189,7 +193,7 @@ impl Render for ConflictResolutionModal {
                                     div()
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(AMBER_TEXT))
+                                        .text_color(p.amber_text)
                                         .child("Remote Data"),
                                 )
                                 .child(
@@ -199,13 +203,13 @@ impl Render for ConflictResolutionModal {
                                         .min_h_0()
                                         .p_3()
                                         .rounded_lg()
-                                        .bg(rgb(BG_PRIMARY))
+                                        .bg(tc.bg_primary)
                                         .border_1()
-                                        .border_color(rgb(BORDER_GRAY_800))
+                                        .border_color(tc.border_subtle)
                                         .overflow_y_scroll()
                                         .font_family("FiraCode Nerd Font")
                                         .text_xs()
-                                        .text_color(rgb(TEXT_SECONDARY))
+                                        .text_color(tc.text_secondary)
                                         .child(remote_json),
                                 ),
                         ),

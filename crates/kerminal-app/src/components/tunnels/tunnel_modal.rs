@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{
     checkbox, chip, field_label, form_field, select_field, Button, Modal, SelectOption, TextInput,
     TextInputAction,
@@ -243,6 +244,8 @@ impl Focusable for TunnelModal {
 
 impl Render for TunnelModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let p = StatusPalette::for_theme(&theme);
         let title = if self.editing_id.is_some() {
             "Edit SSH Tunnel"
         } else {
@@ -266,7 +269,7 @@ impl Render for TunnelModal {
                     .child(if self.profiles.is_empty() {
                         div()
                             .text_xs()
-                            .text_color(rgb(ROSE_TEXT))
+                            .text_color(p.rose_text)
                             .child("Create an SSH profile first")
                             .into_any_element()
                     } else {

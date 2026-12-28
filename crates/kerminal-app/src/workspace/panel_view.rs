@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ActiveDrawer, ActiveView};
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{alert_box, empty_state, icon, AlertKind, Button};
 use crate::workspace::layout::{DropEdge, Panel, PanelLayout, SplitDirection, Tab, TabStatus};
 use crate::workspace::tab_bar::{render_tab_bar, DraggedTab};
@@ -101,6 +102,8 @@ impl PanelManagerView {
         has_active_drag: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         match node {
             PanelLayout::Panel(panel) => self
                 .render_panel(
@@ -176,8 +179,8 @@ impl PanelManagerView {
                             .when(!is_horiz, |el| {
                                 el.h(px(3.0)).w_full().cursor_row_resize()
                             })
-                            .bg(rgb(BORDER_GRAY_800))
-                            .hover(|s| s.bg(rgb(0x4b5563)))
+                            .bg(c.border_subtle)
+                            .hover(|s| s.bg(gpui::rgb(0x4b5563)))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
@@ -217,6 +220,9 @@ impl PanelManagerView {
         has_active_drag: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let ws = workspace_store(cx);
         let panel_is_broadcasting = {
             let w = ws.read(cx);
@@ -265,9 +271,9 @@ impl PanelManagerView {
             .size_full()
             .min_w_0()
             .min_h_0()
-            .bg(rgb(BG_PRIMARY))
+            .bg(c.bg_primary)
             .when(panel_is_broadcasting, |el| {
-                el.border_1().border_color(rgba(AMBER_BORDER_HOVER))
+                el.border_1().border_color(p.amber_border_hover)
             })
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                 ws_click.update(cx, |w, cx| w.set_active_panel(&panel_id, cx));
@@ -306,18 +312,18 @@ impl PanelManagerView {
                                 .px_2()
                                 .py_0p5()
                                 .rounded_full()
-                                .bg(rgba(0x451a03cc))
+                                .bg(gpui::rgba(0x451a03cc))
                                 .border_1()
-                                .border_color(rgba(AMBER_BORDER_HOVER))
+                                .border_color(p.amber_border_hover)
                                 .flex()
                                 .items_center()
                                 .gap_1()
-                                .child(icon("radio", 11.0, rgb(AMBER_TEXT)))
+                                .child(icon("radio", 11.0, p.amber_text))
                                 .child(
                                     div()
                                         .text_xs()
                                         .font_weight(FontWeight::BOLD)
-                                        .text_color(rgb(AMBER_TEXT))
+                                        .text_color(p.amber_text)
                                         .child("BROADCASTING"),
                                 ),
                         )
@@ -406,9 +412,9 @@ fn render_drop_preview(edge: DropEdge) -> impl IntoElement {
     let base = div()
         .absolute()
         .rounded_xl()
-        .bg(rgba(0x3b82f61c))
+        .bg(gpui::rgba(0x3b82f61c))
         .border_1()
-        .border_color(rgba(0x74c7ec88))
+        .border_color(gpui::rgba(0x74c7ec88))
         .flex()
         .items_center()
         .justify_center()
@@ -417,19 +423,19 @@ fn render_drop_preview(edge: DropEdge) -> impl IntoElement {
                 .px_3()
                 .py_1p5()
                 .rounded_full()
-                .bg(rgba(0x111827eb))
+                .bg(gpui::rgba(0x111827eb))
                 .border_1()
-                .border_color(rgba(0x74c7ec66))
+                .border_color(gpui::rgba(0x74c7ec66))
                 .shadow_lg()
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .child(icon(icon_name, 13.0, rgb(ACCENT_BLUE)))
+                .child(icon(icon_name, 13.0, gpui::rgb(0x74c7ec)))
                 .child(
                     div()
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(TEXT_PRIMARY))
+                        .text_color(gpui::rgb(0xffffff))
                         .child(label),
                 ),
         );
@@ -569,6 +575,9 @@ fn render_tab_status_view(
     tab: &Tab,
     cx: &gpui::App,
 ) -> AnyElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
     let ws = workspace_store(cx);
     let pid = panel_id.to_string();
     let tid = tab.id.clone();
@@ -590,9 +599,9 @@ fn render_tab_status_view(
                         .max_w(px(420.0))
                         .p_6()
                         .rounded_xl()
-                        .bg(rgb(BG_SECONDARY))
+                        .bg(c.bg_secondary)
                         .border_1()
-                        .border_color(rgb(BORDER_GRAY_800))
+                        .border_color(c.border_subtle)
                         .shadow_lg()
                         .flex()
                         .flex_col()
@@ -602,20 +611,20 @@ fn render_tab_status_view(
                             div()
                                 .p_3()
                                 .rounded_full()
-                                .bg(rgba(BLUE_500_20))
-                                .child(icon("plug-zap", 22.0, rgb(BLUE_400))),
+                                .bg(c.accent_bg)
+                                .child(icon("plug-zap", 22.0, c.accent)),
                         )
                         .child(
                             div()
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(TEXT_PRIMARY))
+                                .text_color(c.text_primary)
                                 .child(format!("Connecting to {}...", tab.title)),
                         )
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(TEXT_MUTED))
+                                .text_color(c.text_muted)
                                 .child("Establishing terminal session..."),
                         )
                         .child(
@@ -650,9 +659,9 @@ fn render_tab_status_view(
                         .max_w(px(460.0))
                         .p_6()
                         .rounded_xl()
-                        .bg(rgb(BG_SECONDARY))
+                        .bg(c.bg_secondary)
                         .border_1()
-                        .border_color(rgb(BORDER_GRAY_800))
+                        .border_color(c.border_subtle)
                         .shadow_lg()
                         .flex()
                         .flex_col()
@@ -666,8 +675,8 @@ fn render_tab_status_view(
                                     div()
                                         .p_2p5()
                                         .rounded_full()
-                                        .bg(rgba(DANGER_BG_STRONG))
-                                        .child(icon("triangle-alert", 20.0, rgb(DANGER_ICON))),
+                                        .bg(p.danger_bg_strong)
+                                        .child(icon("triangle-alert", 20.0, p.danger_icon)),
                                 )
                                 .child(
                                     div()
@@ -680,13 +689,13 @@ fn render_tab_status_view(
                                             div()
                                                 .text_sm()
                                                 .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(TEXT_PRIMARY))
+                                                .text_color(c.text_primary)
                                                 .child("Connection Failed"),
                                         )
                                         .child(
                                             div()
                                                 .text_xs()
-                                                .text_color(rgb(TEXT_MUTED))
+                                                .text_color(c.text_muted)
                                                 .truncate()
                                                 .child(tab.title.clone()),
                                         ),
@@ -762,9 +771,9 @@ fn render_tab_status_view(
                         .max_w(px(440.0))
                         .p_6()
                         .rounded_xl()
-                        .bg(rgb(BG_SECONDARY))
+                        .bg(c.bg_secondary)
                         .border_1()
-                        .border_color(rgb(BORDER_GRAY_800))
+                        .border_color(c.border_subtle)
                         .shadow_lg()
                         .flex()
                         .flex_col()
@@ -774,21 +783,21 @@ fn render_tab_status_view(
                             div()
                                 .p_3()
                                 .rounded_full()
-                                .bg(rgba(AMBER_BG))
-                                .child(icon("unplug", 22.0, rgb(AMBER_TEXT))),
+                                .bg(p.amber_bg)
+                                .child(icon("unplug", 22.0, p.amber_text)),
                         )
                         .child(
                             div()
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(TEXT_PRIMARY))
+                                .text_color(c.text_primary)
                                 .child("Session Disconnected"),
                         )
                         .when_some(reason.clone(), |el, r| {
                             el.child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_MUTED))
+                                    .text_color(c.text_muted)
                                     .child(r),
                             )
                         })
@@ -850,6 +859,9 @@ fn render_disconnected_banner(
     reason: Option<&str>,
     cx: &gpui::App,
 ) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
     let ws_r = workspace_store(cx);
     let ws_c = ws_r.clone();
     let pid_r = panel_id.to_string();
@@ -870,9 +882,9 @@ fn render_disconnected_banner(
         .px_3p5()
         .py_2p5()
         .rounded_lg()
-        .bg(rgb(BG_SECONDARY))
+        .bg(c.bg_secondary)
         .border_1()
-        .border_color(rgb(BORDER_GRAY_700))
+        .border_color(c.border_strong)
         .shadow_lg()
         .flex()
         .items_center()
@@ -885,11 +897,11 @@ fn render_disconnected_banner(
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(icon("unplug", 15.0, rgb(AMBER_TEXT)))
+                .child(icon("unplug", 15.0, p.amber_text))
                 .child(
                     div()
                         .text_xs()
-                        .text_color(rgb(TEXT_PRIMARY))
+                        .text_color(c.text_primary)
                         .truncate()
                         .child(msg),
                 ),

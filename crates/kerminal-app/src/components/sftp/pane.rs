@@ -5,7 +5,8 @@ use super::types::{
     sort_and_filter_entries, PaneSide,
 };
 use super::{SftpBrowserView, SftpOverlay};
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{
     empty_state, icon, Button,
 };
@@ -30,14 +31,17 @@ pub(super) struct DraggedSftpGhost {
 }
 
 impl Render for DraggedSftpGhost {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         div()
             .px_2p5()
             .py_1()
             .rounded_md()
-            .bg(rgba(GHOST_BG))
+            .bg(p.ghost_bg)
             .border_1()
-            .border_color(rgba(BORDER_ACCENT_ACTIVE_RGBA))
+            .border_color(c.accent_border)
             .shadow_md()
             .flex()
             .items_center()
@@ -45,18 +49,18 @@ impl Render for DraggedSftpGhost {
             .child(icon(
                 if self.is_dir { "folder" } else { "file" },
                 13.0,
-                rgb(BLUE_400),
+                c.accent,
             ))
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(TEXT_PRIMARY))
+                    .text_color(c.text_primary)
                     .child(self.label.clone()),
             )
     }
 }
 
-pub(super) fn render_checkbox(checked: bool) -> impl IntoElement {
+pub(super) fn render_checkbox(checked: bool, accent: gpui::Rgba, accent_bg: gpui::Rgba) -> impl IntoElement {
     div()
         .w(px(13.0))
         .h(px(13.0))
@@ -64,23 +68,26 @@ pub(super) fn render_checkbox(checked: bool) -> impl IntoElement {
         .flex_shrink_0()
         .border_1()
         .border_color(if checked {
-            rgb(BLUE_400)
+            accent
         } else {
-            rgba(0x71717a88)
+            gpui::rgba(0x71717a88)
         })
         .bg(if checked {
-            rgba(BLUE_500_20)
+            accent_bg
         } else {
-            rgba(0x00000000)
+            gpui::rgba(0x00000000)
         })
         .flex()
         .items_center()
         .justify_center()
-        .when(checked, |el| el.child(icon("check", 9.0, rgb(BLUE_400))))
+        .when(checked, |el| el.child(icon("check", 9.0, accent)))
 }
 
 impl SftpBrowserView {
     pub(super) fn render_pane(&self, side: PaneSide, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let entity = cx.entity().clone();
         let pane = self.pane(side);
         let opposite = self.pane(side.opposite());
@@ -208,7 +215,7 @@ impl SftpBrowserView {
                 .items_center()
                 .justify_center()
                 .text_xs()
-                .text_color(rgb(TEXT_MUTED))
+                .text_color(c.text_muted)
                 .child("Loading...")
                 .into_any_element()
         } else if visible_entries.is_empty() && !show_parent_row {
@@ -253,7 +260,7 @@ impl SftpBrowserView {
                             .items_center()
                             .justify_center()
                             .text_xs()
-                            .text_color(rgb(TEXT_MUTED))
+                            .text_color(c.text_muted)
                             .child(if query.trim().is_empty() {
                                 "Empty directory"
                             } else {
@@ -269,9 +276,9 @@ impl SftpBrowserView {
         let ent_drop_ext = entity;
 
         let pane_border = if is_active {
-            rgba(BORDER_ACCENT_ACTIVE_RGBA)
+            c.accent_border
         } else {
-            rgb(BORDER_GRAY_800).into()
+            c.border_subtle.into()
         };
 
         div()
@@ -282,7 +289,7 @@ impl SftpBrowserView {
             .h_full()
             .rounded_md()
             .overflow_hidden()
-            .bg(rgb(BG_PRIMARY))
+            .bg(c.bg_primary)
             .flex()
             .flex_col()
             .border_1()
@@ -299,8 +306,8 @@ impl SftpBrowserView {
             .drag_over::<DraggedSftpItems>(move |style, dragged, _, _| {
                 if dragged.source_side != side {
                     style
-                        .border_color(rgba(BORDER_ACCENT_ACTIVE_RGBA))
-                        .bg(rgba(DROP_ZONE_BG))
+                        .border_color(c.accent_border)
+                        .bg(p.drop_zone_bg)
                 } else {
                     style
                 }
@@ -315,10 +322,10 @@ impl SftpBrowserView {
                     this.transfer_paths(source, paths, cx);
                 });
             })
-            .drag_over::<ExternalPaths>(|style, _, _, _| {
+            .drag_over::<ExternalPaths>(move |style, _, _, _| {
                 style
-                    .border_color(rgba(BORDER_ACCENT_ACTIVE_RGBA))
-                    .bg(rgba(DROP_ZONE_BG))
+                    .border_color(c.accent_border)
+                    .bg(p.drop_zone_bg)
             })
             .on_drop::<ExternalPaths>(move |external, _, cx| {
                 let paths: Vec<String> = external
@@ -338,9 +345,9 @@ impl SftpBrowserView {
                     div()
                         .px_2()
                         .py_1()
-                        .bg(rgb(BG_SECONDARY))
+                        .bg(c.bg_secondary)
                         .border_b_1()
-                        .border_color(rgb(BORDER_GRAY_800))
+                        .border_color(c.border_subtle)
                         .child(pane.filter_input.clone()),
                 )
             })

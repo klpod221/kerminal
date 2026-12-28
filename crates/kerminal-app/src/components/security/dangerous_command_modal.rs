@@ -3,7 +3,7 @@
 
 use crate::security::Severity;
 use crate::state::app_store;
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{icon, Badge, Button, Modal};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -33,6 +33,8 @@ impl Focusable for DangerousCommandModal {
 
 impl Render for DangerousCommandModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let store = app_store(cx);
         let pending = store.read(cx).pending_dangerous_command.clone();
 
@@ -57,8 +59,8 @@ impl Render for DangerousCommandModal {
                 div()
                     .rounded_lg()
                     .border_1()
-                    .border_color(rgba(sev_border))
-                    .bg(rgba(sev_bg))
+                    .border_color(gpui::rgba(sev_border))
+                    .bg(gpui::rgba(sev_bg))
                     .p_3()
                     .flex()
                     .flex_col()
@@ -73,12 +75,12 @@ impl Render for DangerousCommandModal {
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .child(icon("shield-alert", 16.0, rgb(sev_text)))
+                                    .child(icon("shield-alert", 16.0, gpui::rgb(sev_text)))
                                     .child(
                                         div()
                                             .text_sm()
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .text_color(c.text_primary)
                                             .child(pending.pattern.name),
                                     ),
                             )
@@ -87,7 +89,7 @@ impl Render for DangerousCommandModal {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(ZINC_200))
+                            .text_color(c.text_secondary)
                             .child(pending.pattern.description),
                     ),
             )
@@ -100,18 +102,18 @@ impl Render for DangerousCommandModal {
                         div()
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(ZINC_400))
+                            .text_color(c.text_muted)
                             .child("Command to execute"),
                     )
                     .child(
                         div()
                             .rounded_lg()
                             .border_1()
-                            .border_color(rgba(ZINC_700_60))
-                            .bg(rgb(BG_PRIMARY))
+                            .border_color(c.border_subtle)
+                            .bg(c.bg_primary)
                             .p_3()
                             .text_xs()
-                            .text_color(rgb(sev_text))
+                            .text_color(gpui::rgb(sev_text))
                             .child(pending.command.clone()),
                     ),
             )
@@ -120,15 +122,15 @@ impl Render for DangerousCommandModal {
                     div()
                         .rounded_lg()
                         .border_1()
-                        .border_color(rgba(0xf59e0b44))
-                        .bg(rgba(0xf59e0b14))
+                        .border_color(gpui::rgba(0xf59e0b44))
+                        .bg(gpui::rgba(0xf59e0b14))
                         .p_2p5()
                         .flex()
                         .items_center()
                         .gap_2()
                         .text_xs()
-                        .text_color(rgb(0xfbbf24))
-                        .child(icon("radio", 14.0, rgb(0xfbbf24)))
+                        .text_color(gpui::rgb(0xfbbf24))
+                        .child(icon("radio", 14.0, gpui::rgb(0xfbbf24)))
                         .child(format!(
                             "Broadcast active: this command affects {affected_count} terminals."
                         )),
@@ -137,7 +139,7 @@ impl Render for DangerousCommandModal {
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(TEXT_DIM))
+                    .text_color(c.text_dim)
                     .child("Press Enter or Esc to safely cancel"),
             );
 

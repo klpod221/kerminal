@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::SshProfileModal;
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{chip, field_label, form_field, select_field, ColorPicker, SelectOption};
 use gpui::prelude::FluentBuilder;
 use gpui::{div, px, AnyElement, Context, IntoElement, ParentElement, Styled};
@@ -10,6 +10,7 @@ use kerminal_core::models::ssh::profile::AuthMethod;
 
 impl SshProfileModal {
     pub(super) fn render_basic_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        let c = Theme::active(cx).colors;
         let ent_pw = cx.entity().clone();
         let ent_key = cx.entity().clone();
         let ent_color = cx.entity().clone();
@@ -111,7 +112,7 @@ impl SshProfileModal {
                         .child(if self.keys.is_empty() {
                             div()
                                 .text_xs()
-                                .text_color(rgb(TEXT_DIM))
+                                .text_color(c.text_dim)
                                 .child("No SSH keys found. Add one in SSH Key Manager.")
                                 .into_any_element()
                         } else {

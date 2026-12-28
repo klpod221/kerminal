@@ -6,7 +6,7 @@ mod network_tab;
 mod terminal_tab;
 
 use crate::state::{app_store, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{Button, EnvVarEditor, Modal, TabItem, Tabs, TextInput, TextInputAction};
 use gpui::{
     div, px, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
@@ -380,6 +380,8 @@ impl Focusable for SshProfileModal {
 
 impl Render for SshProfileModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let title = if self.editing_id.is_some() {
             "Edit SSH Profile"
         } else {
@@ -389,7 +391,7 @@ impl Render for SshProfileModal {
         let tabs_bar = div()
             .pb_2()
             .border_b_1()
-            .border_color(rgb(BORDER_GRAY_800))
+            .border_color(c.border_subtle)
             .child(
                 Tabs::pill().items(
                     [

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ActiveView, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{icon, Drawer, DrawerPosition};
 use crate::workspace::workspace_store;
 use gpui::prelude::FluentBuilder;
@@ -136,6 +137,9 @@ impl Focusable for TerminalToolsDrawer {
 
 impl Render for TerminalToolsDrawer {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let open_terms = workspace_store(cx).read(cx).open_terminals(cx);
         let active_recordings: Vec<_> = open_terms
             .iter()
@@ -159,9 +163,9 @@ impl Render for TerminalToolsDrawer {
             .gap_1()
             .p_1()
             .rounded_md()
-            .bg(rgb(BG_PRIMARY))
+            .bg(c.bg_primary)
             .border_1()
-            .border_color(rgb(BORDER_GRAY_800))
+            .border_color(c.border_subtle)
             .child({
                 let ent = self_entity.clone();
                 let is_sel = active_tab == ToolsTab::Recordings;
@@ -173,9 +177,9 @@ impl Render for TerminalToolsDrawer {
                     .rounded_sm()
                     .cursor_pointer()
                     .bg(if is_sel {
-                        rgb(BG_TERTIARY)
+                        c.bg_tertiary
                     } else {
-                        rgb(BG_PRIMARY)
+                        c.bg_primary
                     })
                     .flex()
                     .items_center()
@@ -184,12 +188,12 @@ impl Render for TerminalToolsDrawer {
                     .child(icon(
                         "video",
                         12.0,
-                        rgb(if is_sel { TEXT_PRIMARY } else { TEXT_DIM }),
+                        if is_sel { c.text_primary } else { c.text_dim },
                     ))
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(if is_sel { TEXT_PRIMARY } else { TEXT_MUTED }))
+                            .text_color(if is_sel { c.text_primary } else { c.text_muted })
                             .child("Recordings"),
                     )
                     .when(recording_count > 0, |el| {
@@ -198,7 +202,7 @@ impl Render for TerminalToolsDrawer {
                                 .w(px(6.0))
                                 .h(px(6.0))
                                 .rounded_full()
-                                .bg(rgb(DANGER_SOLID)),
+                                .bg(p.danger_solid),
                         )
                     })
                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {
@@ -221,9 +225,9 @@ impl Render for TerminalToolsDrawer {
                     .rounded_sm()
                     .cursor_pointer()
                     .bg(if is_sel {
-                        rgb(BG_TERTIARY)
+                        c.bg_tertiary
                     } else {
-                        rgb(BG_PRIMARY)
+                        c.bg_primary
                     })
                     .flex()
                     .items_center()
@@ -232,12 +236,12 @@ impl Render for TerminalToolsDrawer {
                     .child(icon(
                         "terminal",
                         12.0,
-                        rgb(if is_sel { TEXT_PRIMARY } else { TEXT_DIM }),
+                        if is_sel { c.text_primary } else { c.text_dim },
                     ))
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(if is_sel { TEXT_PRIMARY } else { TEXT_MUTED }))
+                            .text_color(if is_sel { c.text_primary } else { c.text_muted })
                             .child(if block_count > 0 {
                                 format!("Commands ({block_count})")
                             } else {
@@ -266,17 +270,17 @@ impl Render for TerminalToolsDrawer {
                         .flex_col()
                         .items_center()
                         .gap_1p5()
-                        .child(icon("video", 22.0, rgb(TEXT_DIM)))
+                        .child(icon("video", 22.0, c.text_dim))
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(TEXT_MUTED))
+                                .text_color(c.text_muted)
                                 .child("No saved recordings yet"),
                         )
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(TEXT_DIM))
+                                .text_color(c.text_dim)
                                 .child("Right-click a terminal to start recording or export scrollback."),
                         )
                         .into_any_element()
@@ -308,12 +312,12 @@ impl Render for TerminalToolsDrawer {
                                 .px_2p5()
                                 .py_2()
                                 .rounded_md()
-                                .bg(rgb(BG_PRIMARY))
+                                .bg(c.bg_primary)
                                 .border_1()
                                 .border_color(if is_confirming {
-                                    rgba(DANGER_BORDER)
+                                    p.danger_border
                                 } else {
-                                    rgb(BORDER_GRAY_800)
+                                    c.border_subtle
                                 })
                                 .flex()
                                 .flex_col()
@@ -329,15 +333,15 @@ impl Render for TerminalToolsDrawer {
                                                 .px_1p5()
                                                 .py_0p5()
                                                 .rounded_sm()
-                                                .bg(rgb(BG_TERTIARY))
+                                                .bg(c.bg_tertiary)
                                                 .border_1()
-                                                .border_color(rgb(BORDER_GRAY_800))
+                                                .border_color(c.border_subtle)
                                                 .text_xs()
-                                                .text_color(rgb(if is_cast {
-                                                    ACCENT_BLUE
+                                                .text_color(if is_cast {
+                                                    c.accent
                                                 } else {
-                                                    TEXT_MUTED
-                                                }))
+                                                    c.text_muted
+                                                })
                                                 .child(format!(".{}", entry.ext)),
                                         )
                                         .child(
@@ -345,7 +349,7 @@ impl Render for TerminalToolsDrawer {
                                                 .flex_1()
                                                 .min_w_0()
                                                 .text_xs()
-                                                .text_color(rgb(TEXT_PRIMARY))
+                                                .text_color(c.text_primary)
                                                 .truncate()
                                                 .child(entry.name.clone()),
                                         ),
@@ -359,7 +363,7 @@ impl Render for TerminalToolsDrawer {
                                         .child(
                                             div()
                                                 .text_xs()
-                                                .text_color(rgb(TEXT_DIM))
+                                                .text_color(c.text_dim)
                                                 .truncate()
                                                 .child(meta_line),
                                         )
@@ -377,11 +381,11 @@ impl Render for TerminalToolsDrawer {
                                                         .px_2()
                                                         .py_0p5()
                                                         .rounded_sm()
-                                                        .bg(rgb(BG_TERTIARY))
+                                                        .bg(c.bg_tertiary)
                                                         .border_1()
-                                                        .border_color(rgb(BORDER_GRAY_800))
+                                                        .border_color(c.border_subtle)
                                                         .text_xs()
-                                                        .text_color(rgb(TEXT_MUTED))
+                                                        .text_color(c.text_muted)
                                                         .cursor_pointer()
                                                         .child("Cancel")
                                                         .on_mouse_down(
@@ -403,11 +407,11 @@ impl Render for TerminalToolsDrawer {
                                                         .px_2()
                                                         .py_0p5()
                                                         .rounded_sm()
-                                                        .bg(rgba(DANGER_BG))
+                                                        .bg(p.danger_bg)
                                                         .border_1()
-                                                        .border_color(rgba(DANGER_BORDER))
+                                                        .border_color(p.danger_border)
                                                         .text_xs()
-                                                        .text_color(rgb(ROSE_TEXT))
+                                                        .text_color(p.rose_text)
                                                         .cursor_pointer()
                                                         .child("Delete")
                                                         .on_mouse_down(
@@ -464,8 +468,8 @@ impl Render for TerminalToolsDrawer {
                                                         .p_1()
                                                         .rounded_sm()
                                                         .cursor_pointer()
-                                                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
-                                                        .child(icon("copy", 12.0, rgb(TEXT_MUTED)))
+                                                        .hover(|s| s.bg(c.surface_hover))
+                                                        .child(icon("copy", 12.0, c.text_muted))
                                                         .on_mouse_down(
                                                             MouseButton::Left,
                                                             move |_, _, cx| {
@@ -504,11 +508,11 @@ impl Render for TerminalToolsDrawer {
                                                         .p_1()
                                                         .rounded_sm()
                                                         .cursor_pointer()
-                                                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                                        .hover(|s| s.bg(c.surface_hover))
                                                         .child(icon(
                                                             if is_cast { "play" } else { "file-text" },
                                                             12.0,
-                                                            rgb(TEXT_MUTED),
+                                                            c.text_muted,
                                                         ))
                                                         .on_mouse_down(
                                                             MouseButton::Left,
@@ -526,11 +530,11 @@ impl Render for TerminalToolsDrawer {
                                                         .p_1()
                                                         .rounded_sm()
                                                         .cursor_pointer()
-                                                        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                                        .hover(|s| s.bg(c.surface_hover))
                                                         .child(icon(
                                                             "trash-2",
                                                             12.0,
-                                                            rgb(ROSE_TEXT),
+                                                            p.rose_text,
                                                         ))
                                                         .on_mouse_down(
                                                             MouseButton::Left,
@@ -562,7 +566,7 @@ impl Render for TerminalToolsDrawer {
                         el.child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(TEXT_MUTED))
+                                .text_color(c.text_muted)
                                 .child(format!("ACTIVE RECORDINGS ({recording_count})")),
                         )
                         .child(
@@ -594,9 +598,9 @@ impl Render for TerminalToolsDrawer {
                                             .px_2p5()
                                             .py_2()
                                             .rounded_md()
-                                            .bg(rgb(BG_PRIMARY))
+                                            .bg(c.bg_primary)
                                             .border_1()
-                                            .border_color(rgba(DANGER_BORDER))
+                                            .border_color(p.danger_border)
                                             .flex()
                                             .items_center()
                                             .justify_between()
@@ -611,14 +615,14 @@ impl Render for TerminalToolsDrawer {
                                                     .child(
                                                         div()
                                                             .text_xs()
-                                                            .text_color(rgb(TEXT_PRIMARY))
+                                                            .text_color(c.text_primary)
                                                             .truncate()
                                                             .child(term.title),
                                                     )
                                                     .child(
                                                         div()
                                                             .text_xs()
-                                                            .text_color(rgb(ROSE_TEXT))
+                                                            .text_color(p.rose_text)
                                                             .child(rec_text),
                                                     ),
                                             )
@@ -637,14 +641,14 @@ impl Render for TerminalToolsDrawer {
                                                                 .px_2()
                                                                 .py_0p5()
                                                                 .rounded_sm()
-                                                                .bg(rgb(BG_TERTIARY))
+                                                                .bg(c.bg_tertiary)
                                                                 .border_1()
-                                                                .border_color(rgb(BORDER_GRAY_800))
+                                                                .border_color(c.border_subtle)
                                                                 .hover(|s| {
-                                                                    s.bg(rgb(SURFACE_HOVER))
+                                                                    s.bg(c.surface_hover)
                                                                 })
                                                                 .text_xs()
-                                                                .text_color(rgb(TEXT_MUTED))
+                                                                .text_color(c.text_muted)
                                                                 .cursor_pointer()
                                                                 .child("Focus")
                                                                 .on_mouse_down(
@@ -682,10 +686,10 @@ impl Render for TerminalToolsDrawer {
                                                             .px_2()
                                                             .py_0p5()
                                                             .rounded_sm()
-                                                            .bg(rgba(DANGER_BG))
+                                                            .bg(p.danger_bg)
                                                             .border_1()
-                                                            .border_color(rgba(DANGER_BORDER))
-                                                            .hover(|s| s.bg(rgba(DANGER_BG_HOVER)))
+                                                            .border_color(p.danger_border)
+                                                            .hover(|s| s.bg(p.danger_bg_hover))
                                                             .flex()
                                                             .items_center()
                                                             .gap_1()
@@ -693,12 +697,12 @@ impl Render for TerminalToolsDrawer {
                                                             .child(icon(
                                                                 "square",
                                                                 10.0,
-                                                                rgb(ROSE_TEXT),
+                                                                p.rose_text,
                                                             ))
                                                             .child(
                                                                 div()
                                                                     .text_xs()
-                                                                    .text_color(rgb(ROSE_TEXT))
+                                                                    .text_color(p.rose_text)
                                                                     .child("Stop"),
                                                             )
                                                             .on_mouse_down(
@@ -725,7 +729,7 @@ impl Render for TerminalToolsDrawer {
                                     },
                                 )),
                         )
-                        .child(div().h(px(1.0)).w_full().bg(rgb(BORDER_GRAY_800)))
+                        .child(div().h(px(1.0)).w_full().bg(c.border_subtle))
                     })
                     .child(
                         div()
@@ -735,7 +739,7 @@ impl Render for TerminalToolsDrawer {
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_MUTED))
+                                    .text_color(c.text_muted)
                                     .child(format!("SAVED FILES ({})", self.entries.len())),
                             )
                             .child(
@@ -748,12 +752,12 @@ impl Render for TerminalToolsDrawer {
                                             .id("tools-open-folder")
                                             .p_1()
                                             .rounded_sm()
-                                            .bg(rgb(BG_PRIMARY))
+                                            .bg(c.bg_primary)
                                             .border_1()
-                                            .border_color(rgb(BORDER_GRAY_800))
-                                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                            .border_color(c.border_subtle)
+                                            .hover(|s| s.bg(c.surface_hover))
                                             .cursor_pointer()
-                                            .child(icon("folder-open", 12.0, rgb(TEXT_MUTED)))
+                                            .child(icon("folder-open", 12.0, c.text_muted))
                                             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                                 let _ = std::fs::create_dir_all(&dir);
                                                 let _ = open::that(&dir);
@@ -765,12 +769,12 @@ impl Render for TerminalToolsDrawer {
                                             .id("tools-refresh")
                                             .p_1()
                                             .rounded_sm()
-                                            .bg(rgb(BG_PRIMARY))
+                                            .bg(c.bg_primary)
                                             .border_1()
-                                            .border_color(rgb(BORDER_GRAY_800))
-                                            .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                            .border_color(c.border_subtle)
+                                            .hover(|s| s.bg(c.surface_hover))
                                             .cursor_pointer()
-                                            .child(icon("refresh-cw", 12.0, rgb(TEXT_MUTED)))
+                                            .child(icon("refresh-cw", 12.0, c.text_muted))
                                             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                                 ent_refresh.update(cx, |this, cx| this.refresh(cx));
                                                 cx.stop_propagation();
@@ -781,7 +785,7 @@ impl Render for TerminalToolsDrawer {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(TEXT_DIM))
+                            .text_color(c.text_dim)
                             .truncate()
                             .child(dir_label),
                     )
@@ -803,17 +807,17 @@ impl Render for TerminalToolsDrawer {
                         .flex_col()
                         .items_center()
                         .gap_2()
-                        .child(icon("terminal", 24.0, rgb(TEXT_DIM)))
+                        .child(icon("terminal", 24.0, c.text_dim))
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(TEXT_MUTED))
+                                .text_color(c.text_muted)
                                 .child("No completed OSC 133 command blocks"),
                         )
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(TEXT_DIM))
+                                .text_color(c.text_dim)
                                 .child("Enable shell integration (OSC 133) in your shell to browse commands, exit codes, and copy output. Shortcuts: Ctrl+Shift+Up/Down/L."),
                         )
                         .into_any_element()
@@ -833,9 +837,9 @@ impl Render for TerminalToolsDrawer {
                                 .map(|c| format!("exit {c}"))
                                 .unwrap_or_else(|| "done".to_string());
                             let code_color = match code {
-                                Some(0) => SUCCESS_TEXT,
-                                Some(_) => ROSE_TEXT,
-                                None => TEXT_DIM,
+                                Some(0) => p.success_text,
+                                Some(_) => p.rose_text,
+                                None => c.text_dim,
                             };
                             let preview = if block.preview.is_empty() {
                                 format!("Command #{}", block.index)
@@ -849,9 +853,9 @@ impl Render for TerminalToolsDrawer {
                                 .px_2p5()
                                 .py_2()
                                 .rounded_md()
-                                .bg(rgb(BG_PRIMARY))
+                                .bg(c.bg_primary)
                                 .border_1()
-                                .border_color(rgb(BORDER_GRAY_800))
+                                .border_color(c.border_subtle)
                                 .flex()
                                 .flex_col()
                                 .gap_1()
@@ -866,7 +870,7 @@ impl Render for TerminalToolsDrawer {
                                                 .flex_1()
                                                 .min_w_0()
                                                 .text_xs()
-                                                .text_color(rgb(TEXT_PRIMARY))
+                                                .text_color(c.text_primary)
                                                 .truncate()
                                                 .child(preview),
                                         )
@@ -874,7 +878,7 @@ impl Render for TerminalToolsDrawer {
                                             div()
                                                 .flex_shrink_0()
                                                 .text_xs()
-                                                .text_color(rgb(code_color))
+                                                .text_color(code_color)
                                                 .child(code_label),
                                         ),
                                 )
@@ -891,7 +895,7 @@ impl Render for TerminalToolsDrawer {
                                                     .flex_1()
                                                     .min_w_0()
                                                     .text_xs()
-                                                    .text_color(rgb(TEXT_DIM))
+                                                    .text_color(c.text_dim)
                                                     .truncate()
                                                     .child(
                                                         output
@@ -909,19 +913,19 @@ impl Render for TerminalToolsDrawer {
                                                     .px_2()
                                                     .py_0p5()
                                                     .rounded_sm()
-                                                    .bg(rgb(BG_TERTIARY))
+                                                    .bg(c.bg_tertiary)
                                                     .border_1()
-                                                    .border_color(rgb(BORDER_GRAY_800))
-                                                    .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+                                                    .border_color(c.border_subtle)
+                                                    .hover(|s| s.bg(c.surface_hover))
                                                     .flex()
                                                     .items_center()
                                                     .gap_1()
                                                     .cursor_pointer()
-                                                    .child(icon("copy", 10.0, rgb(TEXT_MUTED)))
+                                                    .child(icon("copy", 10.0, c.text_muted))
                                                     .child(
                                                         div()
                                                             .text_xs()
-                                                            .text_color(rgb(TEXT_SECONDARY))
+                                                            .text_color(c.text_secondary)
                                                             .child("Copy"),
                                                     )
                                                     .on_mouse_down(

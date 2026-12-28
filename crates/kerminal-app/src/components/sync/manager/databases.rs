@@ -5,6 +5,8 @@ use super::*;
 
 impl SyncManagerModal {
     pub(super) fn render_databases_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let entity = cx.entity().clone();
         let ent_add = entity.clone();
 
@@ -15,7 +17,7 @@ impl SyncManagerModal {
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(TEXT_DIM))
+                    .text_color(c.text_dim)
                     .child(format!("{} external database(s) configured", self.databases.len())),
             )
             .child(
@@ -68,9 +70,9 @@ impl SyncManagerModal {
                         .id(SharedString::from(format!("sync-db-{}", id)))
                         .p_3()
                         .rounded_xl()
-                        .bg(rgb(BG_SECONDARY))
+                        .bg(c.bg_secondary)
                         .border_1()
-                        .border_color(rgb(BORDER_GRAY_800))
+                        .border_color(c.border_subtle)
                         .flex()
                         .items_center()
                         .justify_between()
@@ -91,7 +93,7 @@ impl SyncManagerModal {
                                             div()
                                                 .text_xs()
                                                 .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(TEXT_PRIMARY))
+                                                .text_color(c.text_primary)
                                                 .truncate()
                                                 .child(db.name.clone()),
                                         )
@@ -105,7 +107,7 @@ impl SyncManagerModal {
                                 .child(
                                     div()
                                         .text_xs()
-                                        .text_color(rgb(TEXT_DIM))
+                                        .text_color(c.text_dim)
                                         .child(format!("ID: {}", db.base.id)),
                                 ),
                         )

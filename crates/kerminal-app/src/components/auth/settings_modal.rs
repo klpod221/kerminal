@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ActiveModal, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use crate::ui::{
     form_field, icon, select_field, toggle_switch, Badge, Button, SelectOption, TextInput,
     TextInputAction,
@@ -141,6 +142,9 @@ impl MasterPasswordSettingsModal {
 
 impl Render for MasterPasswordSettingsModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
+        let p = StatusPalette::for_theme(&theme);
         let entity_toggle = cx.entity().clone();
         let entity_save = cx.entity().clone();
         let needs_pw_confirm = !self.initial_auto_unlock && self.auto_unlock;
@@ -154,9 +158,9 @@ impl Render for MasterPasswordSettingsModal {
                 div()
                     .p_3()
                     .rounded_lg()
-                    .bg(rgb(BG_SECONDARY))
+                    .bg(c.bg_secondary)
                     .border_1()
-                    .border_color(rgb(BORDER_GRAY_800))
+                    .border_color(c.border_subtle)
                     .flex()
                     .flex_col()
                     .gap_2p5()
@@ -173,13 +177,13 @@ impl Render for MasterPasswordSettingsModal {
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .text_color(c.text_primary)
                                             .child("Auto-Unlock via Keychain"),
                                     )
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_DIM))
+                                            .text_color(c.text_dim)
                                             .child(if self.keychain_available {
                                                 "Automatically unlock vault on app startup"
                                             } else {
@@ -245,9 +249,9 @@ impl Render for MasterPasswordSettingsModal {
                 div()
                     .p_3()
                     .rounded_lg()
-                    .bg(rgb(BG_SECONDARY))
+                    .bg(c.bg_secondary)
                     .border_1()
-                    .border_color(rgb(BORDER_GRAY_800))
+                    .border_color(c.border_subtle)
                     .flex()
                     .items_center()
                     .justify_between()
@@ -256,11 +260,11 @@ impl Render for MasterPasswordSettingsModal {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(icon("shield-check", 15.0, rgb(SUCCESS_TEXT)))
+                            .child(icon("shield-check", 15.0, p.success_text))
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_SECONDARY))
+                                    .text_color(c.text_secondary)
                                     .child("Vault Status"),
                             )
                             .child(Badge::new("Unlocked").success()),
@@ -291,9 +295,9 @@ impl Render for MasterPasswordSettingsModal {
                 div()
                     .p_3()
                     .rounded_lg()
-                    .bg(rgba(DANGER_BG))
+                    .bg(p.danger_bg)
                     .border_1()
-                    .border_color(rgba(DANGER_BORDER))
+                    .border_color(p.danger_border)
                     .flex()
                     .items_center()
                     .justify_between()
@@ -305,13 +309,13 @@ impl Render for MasterPasswordSettingsModal {
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(DANGER_TEXT))
+                                    .text_color(p.danger_text)
                                     .child("Danger Zone"),
                             )
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(TEXT_DIM))
+                                    .text_color(c.text_dim)
                                     .child("Resetting clears encrypted credentials permanently"),
                             ),
                     )
@@ -344,7 +348,7 @@ impl Render for MasterPasswordSettingsModal {
                     .px_5()
                     .py_3()
                     .border_t_1()
-                    .border_color(rgb(BORDER_GRAY_800))
+                    .border_color(c.border_subtle)
                     .flex()
                     .items_center()
                     .justify_end()

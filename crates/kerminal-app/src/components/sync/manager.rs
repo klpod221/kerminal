@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::state::{app_store, ActiveModal, ToastKind};
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{
     alert_box, confirm_delete_button, empty_state, form_field, select_field,
     AlertKind, Badge, Button, SelectOption, TabItem, Tabs, TextInput,
@@ -500,6 +500,8 @@ impl SyncManagerModal {
 
 impl Render for SyncManagerModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let entity = cx.entity().clone();
         let ent_ref = entity.clone();
 
@@ -520,7 +522,7 @@ impl Render for SyncManagerModal {
             .px_4()
             .py_2p5()
             .border_b_1()
-            .border_color(rgb(BORDER_GRAY_800))
+            .border_color(c.border_subtle)
             .child(
                 Tabs::pill()
                     .item(tab_btn("sync-tab-dbs", "Databases", "database", SyncTab::Databases))

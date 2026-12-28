@@ -1,8 +1,10 @@
 // Copyright (C) 2026 Bùi Thanh Xuân (klpod221)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::theme::ui_tokens::*;
+use crate::palette::StatusPalette;
+use crate::theme::Theme;
 use chrono::{DateTime, Local, Utc};
+use gpui::Rgba;
 use kerminal_core::models::sftp::file_entry::{FileEntry, FileType};
 use std::path::{Path, PathBuf};
 
@@ -356,10 +358,12 @@ pub fn format_timestamp(dt: DateTime<Utc>) -> String {
     dt.with_timezone(&Local).format("%m-%d %H:%M").to_string()
 }
 
-pub fn icon_for_entry(entry: &BrowserEntry) -> (&'static str, u32) {
+pub fn icon_for_entry(entry: &BrowserEntry, theme: &Theme) -> (&'static str, Rgba) {
+    let c = theme.colors;
+    let p = StatusPalette::for_theme(theme);
     match entry.file_type {
-        FileType::Directory => ("folder", BLUE_400),
-        FileType::Symlink => ("link-2", AMBER_TEXT),
+        FileType::Directory => ("folder", c.accent),
+        FileType::Symlink => ("link-2", p.amber_text),
         _ => {
             let ext = Path::new(&entry.name)
                 .extension()
@@ -369,17 +373,17 @@ pub fn icon_for_entry(entry: &BrowserEntry) -> (&'static str, u32) {
             match ext.as_str() {
                 "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "go" | "c" | "cpp" | "h" | "java"
                 | "sh" | "bash" | "zsh" | "vue" | "html" | "css" | "scss" | "json" | "yaml"
-                | "yml" | "toml" | "xml" | "sql" => ("file-code", SUCCESS_TEXT),
+                | "yml" | "toml" | "xml" | "sql" => ("file-code", p.success_text),
                 "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "ico" | "bmp" => {
-                    ("file-image", AMBER_TEXT)
+                    ("file-image", p.amber_text)
                 }
                 "zip" | "tar" | "gz" | "bz2" | "xz" | "7z" | "rar" | "zst" => {
-                    ("file-archive", ROSE_TEXT)
+                    ("file-archive", p.rose_text)
                 }
                 "md" | "txt" | "log" | "csv" | "conf" | "ini" | "env" => {
-                    ("file-text", TEXT_SECONDARY)
+                    ("file-text", c.text_secondary)
                 }
-                _ => ("file", TEXT_MUTED),
+                _ => ("file", c.text_muted),
             }
         }
     }

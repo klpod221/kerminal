@@ -9,7 +9,7 @@ use crate::components::settings::{
 use crate::components::sync::SyncManagerModal;
 use crate::state::{app_store, SettingsTab};
 use kerminal_mcp::McpRuntimeState;
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::ui::{Modal, TabItem, Tabs};
 use gpui::{
     div, px, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
@@ -104,6 +104,8 @@ impl Focusable for SettingsModal {
 
 impl Render for SettingsModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let store = app_store(cx);
         let (active_tab, has_update, mcp_running) = {
             let s = store.read(cx);
@@ -134,9 +136,9 @@ impl Render for SettingsModal {
             .flex_shrink_0()
             .h_full()
             .p_3()
-            .bg(rgb(BG_SECONDARY))
+            .bg(c.bg_secondary)
             .border_r_1()
-            .border_color(rgb(BORDER_GRAY_800))
+            .border_color(c.border_subtle)
             .child(
                 Tabs::vertical()
                     .item(nav_item(

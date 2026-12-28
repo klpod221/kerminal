@@ -4,7 +4,7 @@
 use crate::state::{app_store, SettingsTab, ToastKind};
 use crate::theme::iterm_import::parse_itermcolors;
 use crate::theme::presets::BUILTIN_THEMES;
-use crate::theme::ui_tokens::*;
+use crate::theme::Theme;
 use crate::theme::ThemePalette;
 use crate::ui::{icon, Button};
 use gpui::prelude::FluentBuilder;
@@ -25,6 +25,8 @@ impl ThemeSelectorModal {
 
 impl Render for ThemeSelectorModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::active(cx);
+        let c = theme.colors;
         let store = app_store(cx);
         let (active_name, appearance_mode) = {
             let s = store.read(cx);
@@ -47,18 +49,18 @@ impl Render for ThemeSelectorModal {
                     .p_3()
                     .rounded_md()
                     .bg(if is_active {
-                        rgb(SURFACE_HOVER)
+                        c.surface_hover
                     } else {
-                        rgb(BG_SECONDARY)
+                        c.bg_secondary
                     })
                     .border_1()
                     .border_color(if is_active {
-                        rgba(BORDER_ACCENT_ACTIVE_RGBA)
+                        c.accent_border
                     } else {
-                        rgba(ZINC_700_60)
+                        c.border_subtle
                     })
                     .cursor_pointer()
-                    .hover(|s| s.border_color(rgba(BORDER_ACCENT_HOVER_RGBA)))
+                    .hover(|s| s.border_color(c.accent_border))
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -72,7 +74,7 @@ impl Render for ThemeSelectorModal {
                             .rounded_sm()
                             .bg(palette.background)
                             .border_1()
-                            .border_color(rgb(BORDER_GRAY_700))
+                            .border_color(c.border_strong)
                             .px_2()
                             .flex()
                             .items_center()
@@ -108,13 +110,13 @@ impl Render for ThemeSelectorModal {
                                         div()
                                             .text_xs()
                                             .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .text_color(c.text_primary)
                                             .child(name),
                                     )
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_DIM))
+                                            .text_color(c.text_dim)
                                             .child(if palette.is_light {
                                                 "Light theme"
                                             } else {
@@ -123,7 +125,7 @@ impl Render for ThemeSelectorModal {
                                     ),
                             )
                             .when(is_active, |el| {
-                                el.child(icon("check", 14.0, rgb(ACCENT_BLUE)))
+                                el.child(icon("check", 14.0, c.accent))
                             }),
                     ),
             );
@@ -143,18 +145,18 @@ impl Render for ThemeSelectorModal {
                     .p_3()
                     .rounded_md()
                     .bg(if is_active {
-                        rgb(SURFACE_HOVER)
+                        c.surface_hover
                     } else {
-                        rgb(BG_SECONDARY)
+                        c.bg_secondary
                     })
                     .border_1()
                     .border_color(if is_active {
-                        rgba(BORDER_ACCENT_ACTIVE_RGBA)
+                        c.accent_border
                     } else {
-                        rgba(ZINC_700_60)
+                        c.border_subtle
                     })
                     .cursor_pointer()
-                    .hover(|s| s.border_color(rgba(BORDER_ACCENT_HOVER_RGBA)))
+                    .hover(|s| s.border_color(c.accent_border))
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -169,7 +171,7 @@ impl Render for ThemeSelectorModal {
                             .rounded_sm()
                             .bg(palette.background)
                             .border_1()
-                            .border_color(rgb(BORDER_GRAY_700))
+                            .border_color(c.border_strong)
                             .px_2()
                             .flex()
                             .items_center()
@@ -205,18 +207,18 @@ impl Render for ThemeSelectorModal {
                                         div()
                                             .text_xs()
                                             .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .text_color(c.text_primary)
                                             .child(custom.name),
                                     )
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(TEXT_DIM))
+                                            .text_color(c.text_dim)
                                             .child("Imported theme"),
                                     ),
                             )
                             .when(is_active, |el| {
-                                el.child(icon("check", 14.0, rgb(ACCENT_BLUE)))
+                                el.child(icon("check", 14.0, c.accent))
                             }),
                     ),
             );
@@ -225,9 +227,9 @@ impl Render for ThemeSelectorModal {
         let appearance_card = div()
             .p_3()
             .rounded_md()
-            .bg(rgb(BG_SECONDARY))
+            .bg(c.bg_secondary)
             .border_1()
-            .border_color(rgb(BORDER_GRAY_800))
+            .border_color(c.border_subtle)
             .flex()
             .items_center()
             .justify_between()
@@ -240,13 +242,13 @@ impl Render for ThemeSelectorModal {
                         div()
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(TEXT_PRIMARY))
+                            .text_color(c.text_primary)
                             .child("Appearance Mode"),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(TEXT_DIM))
+                            .text_color(c.text_dim)
                             .child("Follow system appearance or force Dark / Light"),
                     ),
             )
@@ -275,22 +277,22 @@ impl Render for ThemeSelectorModal {
                                 .rounded_sm()
                                 .cursor_pointer()
                                 .bg(if is_sel {
-                                    rgba(BLUE_500_20)
+                                    c.accent_bg
                                 } else {
-                                    rgb(BG_PRIMARY)
+                                    c.bg_primary
                                 })
                                 .border_1()
                                 .border_color(if is_sel {
-                                    rgba(BLUE_500_40)
+                                    c.accent_border
                                 } else {
-                                    rgb(BORDER_GRAY_800)
+                                    c.border_subtle
                                 })
                                 .text_xs()
-                                .text_color(rgb(if is_sel {
-                                    ACCENT_BLUE
+                                .text_color(if is_sel {
+                                    c.accent
                                 } else {
-                                    TEXT_MUTED
-                                }))
+                                    c.text_muted
+                                })
                                 .child(mode.label())
                                 .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                                     st.update(cx, |s, cx| s.set_appearance_mode(mode, cx));
@@ -318,7 +320,7 @@ impl Render for ThemeSelectorModal {
                             .flex_1()
                             .min_w_0()
                             .text_xs()
-                            .text_color(rgb(TEXT_MUTED))
+                            .text_color(c.text_muted)
                             .truncate()
                             .child("28 built-in + imported themes"),
                     )
