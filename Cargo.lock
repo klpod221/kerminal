@@ -3906,7 +3906,7 @@ dependencies = [
 
 [[package]]
 name = "kerminal-app"
-version = "3.2.5"
+version = "3.3.0"
 dependencies = [
  "alacritty_terminal",
  "async-channel",
@@ -3939,7 +3939,7 @@ dependencies = [
 
 [[package]]
 name = "kerminal-cli"
-version = "3.2.5"
+version = "3.3.0"
 dependencies = [
  "dirs 5.0.1",
  "kerminal-core",
@@ -3952,7 +3952,7 @@ dependencies = [
 
 [[package]]
 name = "kerminal-core"
-version = "3.2.5"
+version = "3.3.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",
@@ -3996,7 +3996,7 @@ dependencies = [
 
 [[package]]
 name = "kerminal-mcp"
-version = "3.2.5"
+version = "3.3.0"
 dependencies = [
  "bytes",
  "chrono",
@@ -4020,7 +4020,7 @@ dependencies = [
 
 [[package]]
 name = "kerminal-term"
-version = "3.2.5"
+version = "3.3.0"
 dependencies = [
  "alacritty_terminal",
  "async-channel",
