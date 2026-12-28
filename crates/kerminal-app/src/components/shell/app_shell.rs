@@ -357,6 +357,8 @@ impl Render for AppShell {
             gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight
         );
         let ui_colors = crate::theme::UiThemeColors::for_mode(appearance_mode, system_is_light);
+        // Kept until remaining `ui_tokens::rgb` call sites migrate to `Theme::active(cx)`.
+        #[allow(deprecated)]
         crate::theme::ui_tokens::set_light_theme(ui_colors.is_light);
 
         let agent_panel_view = if agent_panel_open {
