@@ -264,6 +264,8 @@ pub struct AppStore {
     pub confirm_close_tab: bool,
     pub keep_running_in_background: bool,
     pub show_ssh_config_hosts: bool,
+    pub copy_on_select: bool,
+    pub right_click_paste: bool,
     pub agent_panel_open: bool,
     pub latest_update: Option<UpdateInfo>,
     pub toasts: Vec<ToastMessage>,
@@ -295,6 +297,14 @@ impl AppStore {
             .settings_store
             .get::<bool>("show-ssh-config-hosts")
             .unwrap_or(true);
+        let copy_on_select = app_state
+            .settings_store
+            .get::<bool>("copy-on-select")
+            .unwrap_or(false);
+        let right_click_paste = app_state
+            .settings_store
+            .get::<bool>("right-click-paste")
+            .unwrap_or(false);
         Self {
             app_state,
             tokio_rt,
@@ -328,6 +338,8 @@ impl AppStore {
             confirm_close_tab,
             keep_running_in_background,
             show_ssh_config_hosts,
+            copy_on_select,
+            right_click_paste,
             agent_panel_open: false,
             latest_update: None,
             toasts: Vec::new(),
@@ -737,6 +749,24 @@ impl AppStore {
             .app_state
             .settings_store
             .set("show-ssh-config-hosts", &enabled);
+        cx.notify();
+    }
+
+    pub fn set_copy_on_select(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.copy_on_select = enabled;
+        let _ = self
+            .app_state
+            .settings_store
+            .set("copy-on-select", &enabled);
+        cx.notify();
+    }
+
+    pub fn set_right_click_paste(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.right_click_paste = enabled;
+        let _ = self
+            .app_state
+            .settings_store
+            .set("right-click-paste", &enabled);
         cx.notify();
     }
 
