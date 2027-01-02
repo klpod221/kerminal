@@ -220,6 +220,15 @@ impl WorkspaceStore {
     }
 
     pub fn add_ssh_tab(&mut self, profile: SSHProfile, cx: &mut Context<Self>) {
+        self.add_ssh_tab_in(None, profile, cx);
+    }
+
+    pub fn add_ssh_tab_in(
+        &mut self,
+        target_panel_id: Option<String>,
+        profile: SSHProfile,
+        cx: &mut Context<Self>,
+    ) {
         let title = profile.display_name();
         let color = profile.color.clone();
         let ssh_profile_id = Some(profile.base.id.clone());
@@ -237,7 +246,7 @@ impl WorkspaceStore {
         };
 
         let (panel_id, tab_id) =
-            self.insert_connecting_tab(title, color, ssh_profile_id, None, cx);
+            self.insert_connecting_tab(target_panel_id, title, color, ssh_profile_id, None, cx);
 
         let (res_tx, res_rx) = async_channel::bounded::<Result<String, String>>(1);
         let tm = app_state.terminal_manager.clone();
@@ -272,6 +281,16 @@ impl WorkspaceStore {
         password: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        self.add_ssh_config_tab_in(None, host, password, cx);
+    }
+
+    pub fn add_ssh_config_tab_in(
+        &mut self,
+        target_panel_id: Option<String>,
+        host: SSHConfigHost,
+        password: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let title = host.name.clone();
         let host_name = host.name.clone();
         let target_host = host.hostname.clone();
@@ -286,8 +305,14 @@ impl WorkspaceStore {
             )
         };
 
-        let (panel_id, tab_id) =
-            self.insert_connecting_tab(title, None, None, Some(host_name.clone()), cx);
+        let (panel_id, tab_id) = self.insert_connecting_tab(
+            target_panel_id,
+            title,
+            None,
+            None,
+            Some(host_name.clone()),
+            cx,
+        );
 
         let (res_tx, res_rx) = async_channel::bounded::<Result<String, String>>(1);
         let tm = app_state.terminal_manager.clone();
@@ -321,20 +346,126 @@ impl WorkspaceStore {
         );
     }
 
+    /// Opens a new connected tab for the same SSH target (saved profile or `~/.ssh/config` host).
+    pub fn duplicate_tab_connection(
+        &mut self,
+        panel_id: &str,
+        tab_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((ssh_profile_id, ssh_config_host, backend_terminal_id)) =
+            self.layout.as_ref().and_then(|layout| {
+                layout.find_panel(panel_id).and_then(|panel| {
+                    panel.tabs.iter().find(|t| t.id == tab_id).map(|t| {
+                        (
+                            t.ssh_profile_id.clone(),
+                            t.ssh_config_host.clone(),
+                            t.backend_terminal_id.clone(),
+                        )
+                    })
+                })
+            })
+        else {
+            return;
+        };
+
+        let (app_state, tokio_rt) = {
+            let store = app_store(cx).read(cx);
+            (store.app_state.clone(), store.tokio_rt.clone())
+        };
+        let target_panel_id = Some(panel_id.to_string());
+
+        if let Some(profile_id) = ssh_profile_id {
+            let (tx, rx) = async_channel::bounded::<Option<SSHProfile>>(1);
+            let ssh_svc = app_state.ssh_service.clone();
+            tokio_rt.spawn(async move {
+                let profile = ssh_svc.get_ssh_profile(&profile_id).await.ok();
+                let _ = tx.send(profile).await;
+            });
+            cx.spawn(async move |this, cx| {
+                let Ok(profile) = rx.recv().await else {
+                    return;
+                };
+                let _ = this.update(cx, |workspace, cx| {
+                    if let Some(profile) = profile {
+                        workspace.add_ssh_tab_in(target_panel_id, profile, cx);
+                    } else {
+                        app_store(cx).update(cx, |s, cx| {
+                            s.push_toast(ToastKind::Error, "SSH profile not found", cx);
+                        });
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
+
+        if let Some(host_name) = ssh_config_host {
+            let host_name_lookup = host_name.clone();
+            let (tx, rx) = async_channel::bounded::<(Option<SSHConfigHost>, Option<String>)>(1);
+            let tm = app_state.terminal_manager.clone();
+            tokio_rt.spawn(async move {
+                let mut host = None;
+                let mut password = None;
+                if let Some(terminal_id) = backend_terminal_id {
+                    if let Ok(info) = tm.get_terminal_info(terminal_id).await {
+                        host = info.config.ssh_config_host;
+                        password = info.config.ssh_config_password;
+                    }
+                }
+                if host.is_none() {
+                    if let Ok(hosts) = kerminal_core::ssh::parse_ssh_config(None).await {
+                        host = hosts.into_iter().find(|h| h.name == host_name_lookup);
+                    }
+                }
+                let _ = tx.send((host, password)).await;
+            });
+            cx.spawn(async move |this, cx| {
+                let Ok((host, password)) = rx.recv().await else {
+                    return;
+                };
+                let _ = this.update(cx, |workspace, cx| match host {
+                    Some(host) => {
+                        if host.requires_password() && password.is_none() {
+                            app_store(cx).update(cx, |s, cx| {
+                                s.open_ssh_config_password(host, cx);
+                            });
+                        } else {
+                            workspace.add_ssh_config_tab_in(target_panel_id, host, password, cx);
+                        }
+                    }
+                    None => {
+                        app_store(cx).update(cx, |s, cx| {
+                            s.push_toast(
+                                ToastKind::Error,
+                                format!("SSH host '{host_name}' not found in SSH config"),
+                                cx,
+                            );
+                        });
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
     fn insert_connecting_tab(
         &mut self,
+        target_panel_id: Option<String>,
         title: String,
         color: Option<String>,
         ssh_profile_id: Option<String>,
         ssh_config_host: Option<String>,
         cx: &mut Context<Self>,
     ) -> (String, String) {
-        let panel_id = self.active_panel_id.clone().unwrap_or_else(|| {
-            let id = self.next_panel_id();
-            self.layout = Some(PanelLayout::Panel(Panel::new(id.clone())));
-            self.active_panel_id = Some(id.clone());
-            id
-        });
+        let panel_id = target_panel_id
+            .or_else(|| self.active_panel_id.clone())
+            .unwrap_or_else(|| {
+                let id = self.next_panel_id();
+                self.layout = Some(PanelLayout::Panel(Panel::new(id.clone())));
+                self.active_panel_id = Some(id.clone());
+                id
+            });
         if self.layout.is_none() {
             self.layout = Some(PanelLayout::Panel(Panel::new(panel_id.clone())));
             self.active_panel_id = Some(panel_id.clone());

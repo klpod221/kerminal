@@ -3,7 +3,7 @@
 
 use crate::state::{app_store, ActiveDrawer};
 use crate::ui::{context_menu_store, ContextMenuItem};
-use crate::workspace::layout::BroadcastScope;
+use crate::workspace::layout::{BroadcastScope, TabStatus};
 use crate::workspace::workspace_store;
 use gpui::{App, Pixels, Point};
 use kerminal_core::models::terminal::profile::TerminalProfile;
@@ -17,6 +17,19 @@ pub(super) fn open_tab_context_menu(
     cx: &mut App,
 ) {
     let ws_dup = workspace_store(cx);
+    let (is_ssh_tab, is_connected) = ws_dup
+        .read(cx)
+        .layout
+        .as_ref()
+        .and_then(|l| l.find_panel(panel_id))
+        .and_then(|p| p.tabs.iter().find(|t| t.id == tab_id))
+        .map(|t| {
+            (
+                t.ssh_profile_id.is_some() || t.ssh_config_host.is_some(),
+                t.status == TabStatus::Connected,
+            )
+        })
+        .unwrap_or((false, false));
     let ws_bc = ws_dup.clone();
     let ws_others = ws_dup.clone();
     let ws_right = ws_dup.clone();
@@ -37,11 +50,27 @@ pub(super) fn open_tab_context_menu(
     let p_det = p1.clone();
     let t_det = t1.clone();
 
-    let mut items = vec![
-        ContextMenuItem::new("dup", "Duplicate Tab", move |_, cx| {
-            ws_dup.update(cx, |w, cx| w.duplicate_tab(&p1, &t1, cx));
+    let duplicate_item = if is_ssh_tab {
+        is_connected.then(|| {
+            ContextMenuItem::new("dup-connection", "Duplicate Connection", move |_, cx| {
+                ws_dup.update(cx, |w, cx| w.duplicate_tab_connection(&p1, &t1, cx));
+            })
+            .icon("copy-plus")
         })
-        .icon("copy-plus"),
+    } else {
+        Some(
+            ContextMenuItem::new("dup", "Duplicate Tab", move |_, cx| {
+                ws_dup.update(cx, |w, cx| w.duplicate_tab(&p1, &t1, cx));
+            })
+            .icon("copy-plus"),
+        )
+    };
+
+    let mut items = Vec::new();
+    if let Some(item) = duplicate_item {
+        items.push(item);
+    }
+    items.extend([
         ContextMenuItem::new(
             "toggle-bc",
             if in_broadcast {
@@ -76,7 +105,7 @@ pub(super) fn open_tab_context_menu(
             crate::workspace::detached_window::open_detached_tab_window(&p_det, &t_det, cx);
         })
         .icon("maximize-2"),
-    ];
+    ]);
 
     if tab_count > 1 {
         items.push(

@@ -213,6 +213,11 @@ impl TerminalView {
                 self.paste_from_clipboard(cx);
             }
             MouseButton::Right => {
+                if app_store(cx).read(cx).right_click_paste {
+                    self.paste_from_clipboard(cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 use crate::ui::{context_menu_store, ContextMenuItem};
 
                 let has_selection = self.session.selection_to_string().is_some();
@@ -457,10 +462,20 @@ impl TerminalView {
         &mut self,
         event: &MouseUpEvent,
         _window: &mut Window,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) {
         if self.is_selecting {
             self.is_selecting = false;
+            if event.button == MouseButton::Left
+                && app_store(cx).read(cx).copy_on_select
+            {
+                let metrics = *self.grid_metrics.lock();
+                let (row, col, side) = metrics.pixel_to_cell(event.position);
+                self.session.update_selection(row, col, side);
+                if let Some(text) = self.session.selection_to_string() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+            }
         }
         let mode = self.session.mode();
         if mode.intersects(TermMode::MOUSE_MODE) && !event.modifiers.shift {
